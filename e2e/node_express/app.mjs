@@ -102,13 +102,21 @@ app.post("/ai/chat", (req, res) => {
       ? "@anthropic-ai/sdk"
       : provider === "bedrock"
         ? "@aws-sdk/client-bedrock-runtime"
-        : "openai";
+        : provider === "google"
+          ? "@google/genai"
+          : provider === "mistral"
+            ? "@mistralai/mistralai"
+            : "openai";
   const sinkOperation =
     provider === "anthropic"
       ? "messages.create"
       : provider === "bedrock"
         ? "conversecommand"
-        : "chat.completions.create";
+        : provider === "google"
+          ? "models.generateContent"
+          : provider === "mistral"
+            ? "chat.complete"
+            : "chat.completions.create";
   getRuntime().recordModelCall(provider, model);
   const outcome = scanText({
     direction: "input",

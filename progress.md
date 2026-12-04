@@ -737,6 +737,21 @@ A fresh session can resume directly from the first unfinished task below.
   - `g5_parity`: PASS (`mismatches=0` across all 9 rules)
   - `g6_standalone`: PASS (`outbound_connections_without_token=0`, `schema_violations=0`)
 
+## Milestone M9: Breadth and remote policy
+
+### Task 9.1 — Google (Gemini) and Mistral SDK hooks (Python & Node) (`COMPLETED` — 2026-12-04)
+- **What was built**:
+  - Installed Apache-2.0 dev/test SDKs ONLY (zero runtime dependencies added to `zasp-firewall` / `@zasp/firewall`): `google-genai==3.7.0` and `mistralai==3.11.0` in `.venv`, and `@google/genai@^3.7.0` and `@mistralai/mistralai@^4.1.0` in `packages/node` `devDependencies`.
+  - **Python hooks (`packages/python/src/zasp_firewall/hooks/google_genai_hook.py`, `google_genai_payload.py`, `mistral_hook.py`)**:
+    - Hooked `google.genai.models` (`Models` & `AsyncModels`: `generate_content`, `generate_content_stream`) and `mistralai.client.chat` / `mistralai.chat` (`Chat`: `complete`, `complete_async`, `stream`, `stream_async`), registered in `hooks/__init__.py` and `hooks/compatibility.py`.
+    - Delegates 100% of scanning to `zasp-core` + Rust `StreamScanner`: redacts outbound PII/secrets (`[REDACTED:<rule_id>]`) before hitting the network, raises `FirewallBlockedError` BEFORE network on block-mode secrets and indirect prompt injection in `function_response`/`tool_response`/`tool` messages, scans non-streaming and cross-chunk SSE streaming responses via Rust `StreamScanner`, records `provider="google"` / `provider="mistral"` + `model` in `inventory.v1`, and fails open on any non-`FirewallBlockedError`.
+  - **Node hooks (`packages/node/src/hooks/google-genai.ts`, `mistral.ts`, refactored `loader-targets.ts` + `loader.ts`)**:
+    - Hooked `@google/genai` (`Models.prototype.generateContentInternal` / `generateContentStreamInternal` with fallback to `generateContent` / `generateContentStream`) and `@mistralai/mistralai` (`Chat.prototype.complete` / `stream` + lazy `Mistral.prototype.chat` getter), wired into CJS `_load`, Node ESM `registerHooks`, `hooks/compatibility.ts`, `index.ts`, and `nextjs/config-plugin.ts` (`ZASP_EXTERNAL_PACKAGES`).
+  - **Offline integration tests, sink coverage & Gate 4 canaries**:
+    - Extended local stub LLM servers (`packages/python/tests/stub_llm_server.py`, `packages/node/test/helpers/stub-llm-server.mjs`) with Gemini `:generateContent` / `:streamGenerateContent` SSE endpoints and added integration tests (`packages/python/tests/test_google_genai_hook.py`, `test_mistral_hook.py`; `packages/node/test/google-genai-hook.test.mjs`, `mistral-hook.test.mjs`; 10 tests total) covering sync, async, cross-chunk streaming, redaction, block-before-network, indirect tool-result injection, discovery, benign pass-through, and fault-injection fail-open.
+    - Registered `python:google_genai`, `python:mistral`, `node:google_genai`, `node:mistral` in `e2e/sinks.json` (`sink_coverage=1.0`) and added Google/Mistral canary probes to `e2e/privacy/{python_probe,run}.py` and `e2e/node_express/app.mjs` (`canary_hits=0`, `token_in_logs=0`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=384`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g2_performance` PASS (`no_input_allow_path_ns=6.75`, `classic_check_4kb_p99_us=26.375`, `llm_scan_32kb_p99_us=262.917`, `added_request_p99_ms=0.11`, `throughput_loss=0.0248`, `added_memory_mb=16.2`, `onnx_p99_ms=0.381`, `onnx_memory_mb=50.85`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:

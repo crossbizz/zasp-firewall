@@ -13,6 +13,7 @@ import { checkIngressAccess } from "./ingress/access.js";
 import { hookAnthropicModule } from "./hooks/anthropic.js";
 import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
+import { hookGoogleGenAIModule } from "./hooks/google-genai.js";
 import {
   HOOK_COMPATIBILITY_TABLE,
   type HookCompatCheckOptions,
@@ -25,6 +26,7 @@ import {
 import { installNodeModuleHooks } from "./hooks/loader.js";
 import { hookMcpClientModule } from "./hooks/mcp-client.js";
 import { hookMcpServerModule } from "./hooks/mcp-server.js";
+import { hookMistralModule } from "./hooks/mistral.js";
 import { hookMysql2Module } from "./hooks/mysql2.js";
 import { hookOpenAIModule } from "./hooks/openai.js";
 import { hookPgModule } from "./hooks/pg.js";
@@ -96,8 +98,10 @@ export {
   hookBetterSqlite3Module,
   hookExpressModule,
   hookFastifyModule,
+  hookGoogleGenAIModule,
   hookMcpClientModule,
   hookMcpServerModule,
+  hookMistralModule,
   hookMysql2Module,
   hookOpenAIModule,
   hookPgModule,

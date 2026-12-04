@@ -120,6 +120,27 @@ class StubLlmServer:
                         )
                     return
 
+                if ":streamGenerateContent" in self.path:
+                    self._send_gemini_sse(reply_text, chunk_size)
+                    return
+
+                if ":generateContent" in self.path:
+                    self._send_json(
+                        {
+                            "candidates": [
+                                {
+                                    "content": {
+                                        "role": "model",
+                                        "parts": [{"text": reply_text}],
+                                    },
+                                    "finishReason": "STOP",
+                                    "index": 0,
+                                }
+                            ]
+                        }
+                    )
+                    return
+
                 self._send_json({"error": {"message": "not found"}}, status=404)
 
             def _send_json(self, obj: dict[str, Any], status: int = 200) -> None:
@@ -251,6 +272,26 @@ class StubLlmServer:
                 }
                 events.append(f"event: message_delta\ndata: {json.dumps(msg_delta)}\n\n")
                 events.append('event: message_stop\ndata: {"type":"message_stop"}\n\n')
+                self._send_sse(events)
+
+            def _send_gemini_sse(self, text: str, step: int) -> None:
+                events: list[str] = []
+                for idx in range(0, len(text), step):
+                    piece = text[idx : idx + step]
+                    is_last = idx + step >= len(text)
+                    chunk: dict[str, Any] = {
+                        "candidates": [
+                            {
+                                "content": {
+                                    "role": "model",
+                                    "parts": [{"text": piece}],
+                                },
+                                "index": 0,
+                                **({"finishReason": "STOP"} if is_last else {}),
+                            }
+                        ]
+                    }
+                    events.append(f"data: {json.dumps(chunk)}\n\n")
                 self._send_sse(events)
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

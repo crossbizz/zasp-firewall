@@ -214,6 +214,24 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=3.500.0,<4.0.0",
     },
   },
+  "@google/genai": {
+    package: "@google/genai",
+    kind: "llm",
+    versionRange: {
+      minInclusive: [0, 1, 0],
+      maxExclusive: [5, 0, 0],
+      spec: ">=0.1.0,<5.0.0",
+    },
+  },
+  "@mistralai/mistralai": {
+    package: "@mistralai/mistralai",
+    kind: "llm",
+    versionRange: {
+      minInclusive: [1, 0, 0],
+      maxExclusive: [6, 0, 0],
+      spec: ">=1.0.0,<6.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(

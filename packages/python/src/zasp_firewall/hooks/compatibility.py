@@ -142,6 +142,18 @@ HOOK_COMPATIBILITY_TABLE: dict[str, HookCompatibility] = {
         VersionRange((1, 34, 0), (2, 0, 0), ">=1.34.0,<2.0.0"),
         dist_names=("botocore",),
     ),
+    "google-genai": HookCompatibility(
+        "google-genai",
+        "llm",
+        VersionRange((0, 1, 0), (5, 0, 0), ">=0.1.0,<5.0.0"),
+        dist_names=("google-genai",),
+    ),
+    "mistralai": HookCompatibility(
+        "mistralai",
+        "llm",
+        VersionRange((1, 0, 0), (5, 0, 0), ">=1.0.0,<5.0.0"),
+        dist_names=("mistralai",),
+    ),
 }
 
 

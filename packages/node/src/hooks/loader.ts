@@ -11,8 +11,16 @@ import { installChildProcessHook } from "./child-process.js";
 import { installDnsHook } from "./dns.js";
 import { installFetchHook } from "./fetch.js";
 import { installFsHook } from "./fs.js";
+import { hookGoogleGenAIModule } from "./google-genai.js";
+import {
+  ESM_HOOK_RULES,
+  type TargetPackage,
+  matchTargetPackage,
+  normalizePath,
+} from "./loader-targets.js";
 import { hookMcpClientModule } from "./mcp-client.js";
 import { hookMcpServerModule } from "./mcp-server.js";
+import { hookMistralModule } from "./mistral.js";
 import { hookMongodbModule } from "./mongodb.js";
 import { hookMysql2Module } from "./mysql2.js";
 import { installNetHook } from "./net.js";
@@ -23,138 +31,9 @@ import { hookPrismaModule } from "./prisma.js";
 const LOADER_INSTALLED = Symbol.for("zasp.firewall.nodeLoader.v1");
 const ESM_HOOK_CB = Symbol.for("zasp.firewall.applyEsmHook.v1");
 
-type TargetPackage =
-  | "express"
-  | "fastify"
-  | "pg"
-  | "mysql2"
-  | "better-sqlite3"
-  | "mongodb"
-  | "@prisma/client"
-  | "openai"
-  | "@anthropic-ai/sdk"
-  | "@aws-sdk/client-bedrock-runtime"
-  | "@modelcontextprotocol/sdk/client"
-  | "@modelcontextprotocol/sdk/server";
-
 interface CjsModuleConstructor {
   _load: (request: string, parent: unknown, isMain: boolean) => unknown;
   _cache?: Record<string, { exports?: unknown }>;
-}
-
-function normalizePath(specifier: string): string {
-  return specifier.replace(/\\/g, "/");
-}
-
-function matchTargetPackage(specifier: string): TargetPackage | undefined {
-  const norm = normalizePath(specifier);
-  if (
-    norm === "express" ||
-    norm.endsWith("/node_modules/express/index.js") ||
-    norm.endsWith("/node_modules/express")
-  ) {
-    return "express";
-  }
-  if (
-    norm === "fastify" ||
-    norm.endsWith("/node_modules/fastify/fastify.js") ||
-    norm.endsWith("/node_modules/fastify/index.js") ||
-    norm.endsWith("/node_modules/fastify")
-  ) {
-    return "fastify";
-  }
-  if (
-    norm === "pg" ||
-    norm.endsWith("/node_modules/pg/lib/index.js") ||
-    norm.endsWith("/node_modules/pg/index.js") ||
-    norm.endsWith("/node_modules/pg")
-  ) {
-    return "pg";
-  }
-  if (
-    norm === "mysql2" ||
-    norm === "mysql2/promise" ||
-    norm.endsWith("/node_modules/mysql2/index.js") ||
-    norm.endsWith("/node_modules/mysql2/promise.js") ||
-    norm.endsWith("/node_modules/mysql2")
-  ) {
-    return "mysql2";
-  }
-  if (
-    norm === "better-sqlite3" ||
-    norm.endsWith("/node_modules/better-sqlite3/lib/index.js") ||
-    norm.endsWith("/node_modules/better-sqlite3/index.js") ||
-    norm.endsWith("/node_modules/better-sqlite3")
-  ) {
-    return "better-sqlite3";
-  }
-  if (
-    norm === "mongodb" ||
-    norm.endsWith("/node_modules/mongodb/lib/index.js") ||
-    norm.endsWith("/node_modules/mongodb/index.js") ||
-    norm.endsWith("/node_modules/mongodb")
-  ) {
-    return "mongodb";
-  }
-  if (
-    norm === "@prisma/client" ||
-    norm === "@prisma/client/runtime/library.js" ||
-    norm === "@prisma/client/runtime/client.js" ||
-    norm === "@prisma/client/runtime/binary.js" ||
-    norm.endsWith("/runtime/library.js") ||
-    norm.endsWith("/runtime/client.js") ||
-    norm.endsWith("/runtime/binary.js") ||
-    norm.endsWith("/node_modules/@prisma/client/index.js") ||
-    norm.endsWith("/node_modules/@prisma/client/default.js") ||
-    norm.endsWith("/node_modules/.prisma/client/index.js") ||
-    norm.endsWith("/node_modules/.prisma/client/default.js")
-  ) {
-    return "@prisma/client";
-  }
-  if (
-    norm === "openai" ||
-    norm.endsWith("/node_modules/openai/index.js") ||
-    norm.endsWith("/node_modules/openai/index.mjs") ||
-    norm.endsWith("/node_modules/openai")
-  ) {
-    return "openai";
-  }
-  if (
-    norm === "@anthropic-ai/sdk" ||
-    norm.endsWith("/node_modules/@anthropic-ai/sdk/index.js") ||
-    norm.endsWith("/node_modules/@anthropic-ai/sdk/index.mjs") ||
-    norm.endsWith("/node_modules/@anthropic-ai/sdk")
-  ) {
-    return "@anthropic-ai/sdk";
-  }
-  if (
-    norm === "@aws-sdk/client-bedrock-runtime" ||
-    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-cjs/index.js") ||
-    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-es/index.js") ||
-    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime")
-  ) {
-    return "@aws-sdk/client-bedrock-runtime";
-  }
-  if (
-    norm === "@modelcontextprotocol/sdk/client/index.js" ||
-    norm === "@modelcontextprotocol/sdk/client" ||
-    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/cjs/client/index.js") ||
-    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js")
-  ) {
-    return "@modelcontextprotocol/sdk/client";
-  }
-  if (
-    norm === "@modelcontextprotocol/sdk/server/mcp.js" ||
-    norm === "@modelcontextprotocol/sdk/server/index.js" ||
-    norm === "@modelcontextprotocol/sdk/server" ||
-    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/cjs/server/mcp.js") ||
-    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js") ||
-    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/cjs/server/index.js") ||
-    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js")
-  ) {
-    return "@modelcontextprotocol/sdk/server";
-  }
-  return undefined;
 }
 
 function applyHook(
@@ -192,6 +71,12 @@ function applyHook(
         return exportsObj;
       case "@aws-sdk/client-bedrock-runtime":
         hookBedrockModule(exportsObj, opts);
+        return exportsObj;
+      case "@google/genai":
+        hookGoogleGenAIModule(exportsObj, opts);
+        return exportsObj;
+      case "@mistralai/mistralai":
+        hookMistralModule(exportsObj, opts);
         return exportsObj;
       case "@modelcontextprotocol/sdk/client":
         hookMcpClientModule(exportsObj, opts);
@@ -235,7 +120,8 @@ function installCjsLoadHook(): void {
     const exported = origLoad.call(this, request, parent, isMain);
     const target = matchTargetPackage(request);
     if (target) {
-      const resolvedPath = request.includes("/") || request.includes("\\") ? request : undefined;
+      const resolvedPath =
+        request.includes("/") || request.includes("\\") ? request : undefined;
       return applyHook(target, exported, resolvedPath);
     }
     return exported;
@@ -259,7 +145,6 @@ function installEsmRegisterHooks(): void {
     return;
   }
 
-  // Node 22.15+ synchronous ESM hook registry: auto-hooks dual ESM SDK entrypoints.
   (globalThis as Record<symbol, unknown>)[ESM_HOOK_CB] = (
     pkg: TargetPackage,
     exportsObj: unknown,
@@ -284,65 +169,17 @@ function installEsmRegisterHooks(): void {
       };
       if (result && result.format === "module" && result.source) {
         const norm = normalizePath(url);
-        if (norm.endsWith("/node_modules/openai/client.mjs")) {
-          const text =
-            typeof result.source === "string"
-              ? result.source
-              : Buffer.from(result.source).toString("utf8");
-          return {
-            ...result,
-            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("openai", { OpenAI }, ${JSON.stringify(url)});\n`,
-          };
-        }
-        if (norm.endsWith("/node_modules/@anthropic-ai/sdk/client.mjs")) {
-          const text =
-            typeof result.source === "string"
-              ? result.source
-              : Buffer.from(result.source).toString("utf8");
-          return {
-            ...result,
-            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@anthropic-ai/sdk", { Anthropic }, ${JSON.stringify(url)});\n`,
-          };
-        }
-        if (norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-es/BedrockRuntimeClient.js")) {
-          const text =
-            typeof result.source === "string"
-              ? result.source
-              : Buffer.from(result.source).toString("utf8");
-          return {
-            ...result,
-            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@aws-sdk/client-bedrock-runtime", { BedrockRuntimeClient }, ${JSON.stringify(url)});\n`,
-          };
-        }
-        if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js")) {
-          const text =
-            typeof result.source === "string"
-              ? result.source
-              : Buffer.from(result.source).toString("utf8");
-          return {
-            ...result,
-            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@modelcontextprotocol/sdk/client", { Client }, ${JSON.stringify(url)});\n`,
-          };
-        }
-        if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js")) {
-          const text =
-            typeof result.source === "string"
-              ? result.source
-              : Buffer.from(result.source).toString("utf8");
-          return {
-            ...result,
-            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@modelcontextprotocol/sdk/server", { McpServer }, ${JSON.stringify(url)});\n`,
-          };
-        }
-        if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js")) {
-          const text =
-            typeof result.source === "string"
-              ? result.source
-              : Buffer.from(result.source).toString("utf8");
-          return {
-            ...result,
-            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@modelcontextprotocol/sdk/server", { Server }, ${JSON.stringify(url)});\n`,
-          };
+        for (const rule of ESM_HOOK_RULES) {
+          if (norm.endsWith(rule.suffix)) {
+            const text =
+              typeof result.source === "string"
+                ? result.source
+                : Buffer.from(result.source).toString("utf8");
+            return {
+              ...result,
+              source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.(${JSON.stringify(rule.pkg)}, ${rule.exportExpr}, ${JSON.stringify(url)});\n`,
+            };
+          }
         }
       }
       return result;
@@ -371,7 +208,6 @@ function installBuiltinHooks(): void {
 export function installNodeModuleHooks(): void {
   const g = globalThis as Record<symbol, unknown>;
   if (g[LOADER_INSTALLED]) {
-    // Still scan require.cache in case a module was loaded before a repeat protect() call.
     try {
       const req = createRequire(import.meta.url);
       hookAlreadyLoadedCache(req("node:module") as CjsModuleConstructor);

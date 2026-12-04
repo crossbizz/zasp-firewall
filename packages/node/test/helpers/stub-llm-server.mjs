@@ -232,6 +232,51 @@ export async function startStubLlmServer() {
         return;
       }
 
+      const urlPath = req.url ?? "";
+      if (urlPath.includes(":streamGenerateContent")) {
+        const events = [];
+        for (let i = 0; i < text.length; i += step) {
+          const piece = text.slice(i, i + step);
+          const isLast = i + step >= text.length;
+          events.push(
+            `data: ${JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    role: "model",
+                    parts: [{ text: piece }],
+                  },
+                  index: 0,
+                  ...(isLast ? { finishReason: "STOP" } : {}),
+                },
+              ],
+            })}\n\n`,
+          );
+        }
+        res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+        res.end(events.join(""));
+        return;
+      }
+
+      if (urlPath.includes(":generateContent")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text }],
+                },
+                finishReason: "STOP",
+                index: 0,
+              },
+            ],
+          }),
+        );
+        return;
+      }
+
       res.writeHead(404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: { message: "not found" } }));
     });
