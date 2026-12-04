@@ -143,7 +143,7 @@ A blocked HTTP request returns `403` with `{"error": "request_blocked", "request
 
 | Gate | Passes when |
 | --- | --- |
-| 0. Hygiene | Formatters and linters clean; no `unwrap`, `expect`, `panic!` or `unsafe` in `zasp-core`; no skipped tests; test count not below baseline; `thresholds.json` unchanged from the main branch; no detector logic in `packages/` |
+| 0. Hygiene | Formatters and linters clean; no `unwrap`, `expect`, `panic!` or `unsafe` in `zasp-core`; no skipped tests; test count not below baseline; in `thresholds.json` no number differs from the main branch and no gate goes from enabled to disabled; no detector logic in `packages/` |
 | 1. Detection | Every sink in the hook table has an end-to-end attack test and a benign test (a sink with no test fails the gate); attack corpus blocked at 99% or better per classic rule; false-positive suite at zero blocks; guardrail rules at 99% precision and 95% recall; MCP cases at 100% |
 | 2. Performance | No-input allow path under 1 µs; classic check P99 under 50 µs at 4 KB; LLM scan P99 under 1 ms per 32 KB; sample apps lose under 3% throughput and add under 1 ms P99; added memory under 30 MB; no metric more than 10% worse than baseline |
 | 3. Fail-open | Zero application-visible errors with panics injected into every detector, Zasp down, slow, or returning 5xx, 429 or garbage, invalid config, full buffer, fork after start |
@@ -160,7 +160,7 @@ Set-up instructions are in [eval-loop-setup.md](./eval-loop-setup.md).
 ### 3.3 Rules that keep the loop honest
 
 - **Test first.** A task starts by adding corpus cases or tests that fail, then the code.
-- **Thresholds are locked.** `evals/thresholds.json` is owned by a human reviewer. CI compares it to the main branch and fails on any loosening.
+- **Thresholds are locked.** The numbers in `evals/thresholds.json` are set by a person. CI compares the file to the main branch and fails on any changed number or any gate switched off. The building agent may switch a gate on when its milestone is complete, nothing else.
 - **Held-out corpus is outside the repository.** CI fetches it with a secret, and reports only per-rule totals. Case contents never reach the agent.
 - **Baseline ratchet.** `evals/baseline.json` records test count and performance. It is updated only by CI on merge.
 - **No model as judge.** Every gate is deterministic code. New adversarial cases are generated offline, reviewed by a person, and added to the held-out corpus.

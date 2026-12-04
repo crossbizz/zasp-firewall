@@ -1,6 +1,69 @@
 # Prompts for the Coding Agent
 
-Two prompts. Use the first once, to build the evaluation loop. Use the second for every task after that, one task per session and per pull request.
+There are two ways to run the build.
+
+- **One prompt (section 0).** The agent works through every milestone on its own, using `progress.md` to keep its place. If a session ends, paste the same prompt again and it resumes.
+- **Two prompts (sections 1 and 2).** A kickoff prompt, then one prompt per task. More review points, more of your time.
+
+## 0. Single prompt: build everything
+
+```text
+Build zasp-firewall by following docs/implementation-plan.md from start to finish. Work
+on your own, one task after another, until every task in section 4 is done or recorded
+as blocked. Do not wait for me between tasks or milestones.
+
+Start here:
+1. If AGENTS.md is not at the repository root, copy docs/AGENTS.md there unchanged, copy
+   docs/cursor/eval-loop.mdc to .cursor/rules/eval-loop.mdc unchanged, and add a CLAUDE.md
+   containing the single line @AGENTS.md.
+2. Read AGENTS.md, then docs/implementation-plan.md, docs/eval-loop-setup.md,
+   docs/design.md and docs/zasp-platform-api-requirements.md. Section 0 of the plan lists
+   decisions that are final. Where design.md disagrees with the plan, the plan wins.
+3. If progress.md exists, you are resuming: continue from the first unfinished task and
+   do not redo finished work. If it does not exist, begin at task 0.1.
+
+Milestone M0 comes first and builds the evaluation loop itself: the justfile, the
+runner, the seven gate scripts, thresholds.json, baseline.json, the schemas, the mock
+Zasp server and the corpus runner. Use the thresholds in section 3.2 of the plan exactly
+as written. Before leaving M0, prove the loop catches each of these, then remove the
+change: an unwrap() in crates/zasp-core, a loosened threshold, a skipped test, and a
+planted canary value sent to the mock server. Record the four results in progress.md.
+Every later task is judged by this loop, so do not move on until it works.
+
+For every task after that, follow "How to do a task" in AGENTS.md: failing tests or
+corpus cases first, implement, `just check` as you go, `just verify` green, update
+progress.md, one commit per task. At the end of each milestone, enable its gates, run
+`just verify`, open one pull request for the milestone, and carry on with the next
+milestone on top of it.
+
+The loop only means something if you keep it honest. So: never change a number in
+evals/thresholds.json, never switch a gate off, never skip or weaken a test, and never
+write corpus cases to fit your code. If a gate will not go green, that is a finding to
+record, not a problem to make disappear.
+
+Some things need a person and you should not wait on them. Record each under "Blocked"
+in progress.md with exactly what is needed, and continue with tasks that do not depend
+on it:
+- the specification of Zasp's existing sensor ingest path (one exporter adapter in 6.2)
+- the test against a real Zasp deployment (6.6)
+- the held-out corpus repository, branch protection, the CODEOWNERS reviewer name and
+  the dedicated performance runner
+- agreeing the ONNX classifier thresholds after you have measured them (5.4)
+
+If a task is still red after three genuinely different approaches, follow "When you
+cannot finish a task" in AGENTS.md.
+
+Keep progress.md current enough that a fresh session could pick up from it with no
+other context: finished tasks with their report summaries, the task in progress, and
+the Blocked list.
+
+When everything is done or blocked, give me a final report: tasks finished, tasks
+blocked and what each needs, the last `just verify` and `just release` results, every
+place a target in the plan was not met with the measured number, and anything in the
+plan you now think is wrong.
+```
+
+The two-prompt version follows.
 
 ## 1. Kickoff prompt (milestone M0, run once)
 

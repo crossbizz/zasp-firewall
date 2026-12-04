@@ -9,18 +9,20 @@ The full instructions for this repository are in AGENTS.md at the repository roo
 
 ## The loop
 
-1. One task from section 4 of docs/implementation-plan.md per session and per pull request.
+1. Work through section 4 of docs/implementation-plan.md in order. progress.md records what is finished.
 2. Write the failing tests or corpus cases first.
 3. Run `just check` after every meaningful edit.
 4. Run `just verify` before saying a task is done. It must pass in full.
 5. Read evals/reports/latest.json after each run instead of raw logs.
-6. Update progress.md, then open the pull request.
+6. Update progress.md and commit, one commit per task. One pull request per milestone.
 
 ## Do not change
 
 evals/thresholds.json, evals/baseline.json, evals/gates/, .github/, AGENTS.md, .cursor/
 
-If a threshold looks wrong or unreachable, stop and report the numbers you measured.
+Exception: in evals/thresholds.json a gate's `enabled` may go from false to true when its milestone is complete. Never back, and never a number.
+
+If a threshold looks wrong or unreachable, record the numbers you measured under "Blocked" in progress.md.
 
 ## Never
 
