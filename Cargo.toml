@@ -5,6 +5,7 @@ members = [
     "crates/zasp-py",
     "crates/zasp-core-wasm",
 ]
+exclude = ["crates/zasp-core/fuzz"]
 
 [workspace.package]
 version = "0.1.0"

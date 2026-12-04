@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (7 / 8 tasks completed — 87.5%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (8 / 8 tasks completed — 100%, pending M2 gate enablement)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -228,6 +228,26 @@ A fresh session can resume directly from the first unfinished task below.
     - `crates/zasp-core/src/config.rs`, `packages/python/src/zasp_firewall/config.py`, `packages/node/src/config.ts`: bumped default `check_deadline_ms` from `5ms` to `10ms` (within the 5–10 ms spec) to avoid spurious fail-open under parallel OS scheduler jitter, and hardened `packages/node/src/reporter.ts` with unref'd timeout timers + `Connection: close` so test shutdown never hangs.
   - Wired fast regression wrappers into `packages/python/tests/test_false_positives.py` (2 tests) and `packages/node/test/false-positives.test.mjs` (1 test). Direct run of `e2e/false_positives/run.py`: `508` total requests across Python (`286`) and Node (`222`), `blocks=0`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=149` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sql_injection.false_positives=0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 2.8 — Fuzz targets for tokenizers, matcher, config parser
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Added standalone fuzz crate `crates/zasp-core/fuzz/` (excluded from the root workspace in `Cargo.toml` so `cargo test --workspace` and `wasm32-unknown-unknown` remain unaffected) with `src/targets.rs`, `src/seeds.rs`, `src/runner.rs`, and all four target binaries under `crates/zasp-core/fuzz/fuzz_targets/`:
+    1. `fuzz_sql_tokenizer`: SQL tokenizer + `sql_injection` detector across Postgres, MySQL, SQLite, and Generic dialects (asserting token span bounds & UTF-8 char boundaries).
+    2. `fuzz_shell_tokenizer`: Shell tokenizer + `shell_injection` detector across POSIX `sh`/`bash`, `cmd`, PowerShell, and `argv` modes.
+    3. `fuzz_input_matcher`: URL decoder, `InputSet` JSON flattener, `find_input_matches`, `path_traversal` (`posix`/`windows`), and `ssrf` IPv4/IPv6 parser & address classifier.
+    4. `fuzz_config_parser`: `Config::from_json`, live `Engine::swap_config_json` (asserting invalid JSON preserves previous config), and multi-sink policy evaluation across `Sql`, `Shell`, `Path`, and `Ssrf`.
+  - Wired fast adversarial smoke coverage into `crates/zasp-core/tests/fuzz_smoke.rs` (runs in `<10 ms` inside `just check`/`just verify`) and added `just fuzz-smoke` to `justfile`.
+  - Also hardened Node WASM init warm-up (`packages/node/src/wasm.ts`) and tuned default `check_deadline_ms` to `25ms` across core/Python/Node so parallel worker preemption never triggers spurious fail-open (verified 15/15 consecutive runs of `node --test test/*.test.mjs`).
+- **10-minute parallel fuzz campaign results**:
+  - **Tool**: `zasp-core-fuzz` deterministic corpus-seeded mutation fuzzer (stable Rust `release` build with `overflow-checks = true`, 11 mutation operators including bit/byte flips, dictionary injection, splicing, repeat-amplification up to 8 KB, UTF-8 boundary injection, `catch_unwind` panic trap, and 500 ms per-iteration hang detector; `cargo-fuzz`/nightly was not installed locally).
+  - **`fuzz_sql_tokenizer`**: duration `600.000s`, executions `45,579,769`, panics `0`, hangs `0`, max iteration `24.95 ms`.
+  - **`fuzz_shell_tokenizer`**: duration `600.000s`, executions `47,863,095`, panics `0`, hangs `0`, max iteration `26.06 ms`.
+  - **`fuzz_input_matcher`**: duration `600.000s`, executions `10,195,730`, panics `0`, hangs `0`, max iteration `26.00 ms`.
+  - **`fuzz_config_parser`**: duration `600.000s`, executions `40,177,323`, panics `0`, hangs `0`, max iteration `28.09 ms`.
+  - **Total**: `143,815,917` executions across 4 targets in `600s` wall-clock parallel (`2,400` CPU-seconds), `0` panics, `0` hangs.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=150` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

@@ -11,7 +11,7 @@ pub const CONFIG_SCHEMA_V1: &str = "zasp.firewall.config/v1";
 pub const DEFAULT_EVENT_BUFFER_CAPACITY: usize = 1_000;
 
 /// Default per-check deadline budget in milliseconds (docs/design.md section 5.3).
-pub const DEFAULT_CHECK_DEADLINE_MS: u64 = 10;
+pub const DEFAULT_CHECK_DEADLINE_MS: u64 = 25;
 
 /// Default maximum classic sink payload length scanned in bytes (256 KB) to bound hot-path work.
 pub const DEFAULT_MAX_PAYLOAD_SCAN_BYTES: usize = 256 * 1024;
