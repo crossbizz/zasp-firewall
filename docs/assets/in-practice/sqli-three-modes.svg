@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-labelledby="sqli-title sqli-desc">
+  <title id="sqli-title">Direct SQL injection check (Check 17): Same fixed fixture, three rule modes</title>
+  <desc id="sqli-desc">Comparison of rule off, monitor, and block modes on the same SQL candidate and request-tagged comment token with zero database connections, contrasted against Check 17 controls, Check 06 parameterized lookup, and Check 15 tenant IDOR.</desc>
+  <defs>
+    <style>
+      .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#174EA6"/>
+    </marker>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="1" y="1" width="958" height="468" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="font-sans" font-size="18" font-weight="700" fill="#0F172A">Direct SQL injection check (Check 17): Same fixed fixture, three rule modes</text>
+  <text x="28" y="54" class="font-sans" font-size="12" fill="#475569">Evaluated at ZASP's Python SQLite sink check · Zero database connections opened · Zero SQL statements executed</text>
+
+  <!-- Input fixture bar -->
+  <rect x="28" y="70" width="904" height="66" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="44" y="90" class="font-sans" font-size="10.5" font-weight="700" fill="#475569" letter-spacing="0.4">FIXED SQL CANDIDATE</text>
+  <rect x="44" y="97" width="234" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="54" y="115" class="font-mono" font-size="11.5" fill="#0F172A">SELECT 1 /* audit fixture */</text>
+
+  <text x="294" y="116" class="font-sans" font-size="18" font-weight="700" fill="#64748B" text-anchor="middle">+</text>
+
+  <text x="312" y="90" class="font-sans" font-size="10.5" font-weight="700" fill="#475569" letter-spacing="0.4">REQUEST-TAGGED INPUT (body.sample)</text>
+  <rect x="312" y="97" width="212" height="28" rx="6" fill="#FFFBEB" stroke="#F59E0B"/>
+  <text x="322" y="115" class="font-mono" font-size="11.5" fill="#92400E">/* audit fixture */</text>
+
+  <line x1="534" y1="111" x2="574" y2="111" stroke="#174EA6" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+  <rect x="584" y="83" width="332" height="42" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="600" y="101" class="font-sans" font-size="12" font-weight="700" fill="#1E3A8A">ZASP Python SQLite sink check (zasp-core)</text>
+  <text x="600" y="117" class="font-sans" font-size="11" fill="#1D4ED8">0 DB connections · 0 SQL statements · Request ID tracked</text>
+
+  <!-- Branch arrows to 3 mode cards -->
+  <line x1="480" y1="136" x2="480" y2="150" stroke="#64748B" stroke-width="1.5"/>
+  <line x1="172" y1="150" x2="788" y2="150" stroke="#64748B" stroke-width="1.5"/>
+  <line x1="172" y1="150" x2="172" y2="164" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="480" y1="150" x2="480" y2="164" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="788" y1="150" x2="788" y2="164" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+
+  <!-- Card 1: Rule Off -->
+  <rect x="28" y="168" width="288" height="162" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+  <path d="M 28 178 Q 28 168 38 168 L 306 168 Q 316 168 316 178 L 316 204 L 28 204 Z" fill="#F1F5F9"/>
+  <rect x="42" y="177" width="70" height="19" rx="9.5" fill="#475569"/>
+  <text x="77" y="190" class="font-sans" font-size="10" font-weight="700" fill="#FFFFFF" text-anchor="middle">RULE OFF</text>
+  <text x="122" y="190" class="font-mono" font-size="11" fill="#334155">sql_injection = "off"</text>
+  <text x="44" y="232" class="font-sans" font-size="20" font-weight="700" fill="#334155">allow</text>
+  <text x="44" y="256" class="font-sans" font-size="12" fill="#334155">• Returned allow verdict</text>
+  <text x="44" y="276" class="font-sans" font-size="12" fill="#334155">• 0 detection events queued</text>
+  <text x="44" y="296" class="font-sans" font-size="12" fill="#334155">• 0 database connections opened</text>
+  <text x="44" y="316" class="font-sans" font-size="11" fill="#64748B">Baseline: rule turned off on same fixture</text>
+
+  <!-- Card 2: Monitor -->
+  <rect x="336" y="168" width="288" height="162" rx="10" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.5"/>
+  <path d="M 336 178 Q 336 168 346 168 L 614 168 Q 624 168 624 178 L 624 204 L 336 204 Z" fill="#FFFBEB"/>
+  <rect x="350" y="177" width="68" height="19" rx="9.5" fill="#B45309"/>
+  <text x="384" y="190" class="font-sans" font-size="10" font-weight="700" fill="#FFFFFF" text-anchor="middle">MONITOR</text>
+  <text x="426" y="190" class="font-mono" font-size="10.5" fill="#92400E">sql_injection="monitor"</text>
+  <text x="352" y="232" class="font-sans" font-size="20" font-weight="700" fill="#B45309">monitor event</text>
+  <text x="352" y="256" class="font-sans" font-size="12" fill="#334155">• Logged rule sql_injection</text>
+  <text x="352" y="276" class="font-sans" font-size="12" fill="#334155">• Event matched synthetic request ID</text>
+  <text x="352" y="296" class="font-sans" font-size="12" fill="#334155">• Raw SQL evidence omitted; 0 DB conns</text>
+  <text x="352" y="316" class="font-sans" font-size="11" fill="#92400E">Audit visibility without interrupting call</text>
+
+  <!-- Card 3: Block -->
+  <rect x="644" y="168" width="288" height="162" rx="10" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.5"/>
+  <path d="M 644 178 Q 644 168 654 168 L 922 168 Q 932 168 932 178 L 932 204 L 644 204 Z" fill="#FEF2F2"/>
+  <rect x="658" y="177" width="56" height="19" rx="9.5" fill="#B91C1C"/>
+  <text x="686" y="190" class="font-sans" font-size="10" font-weight="700" fill="#FFFFFF" text-anchor="middle">BLOCK</text>
+  <text x="724" y="190" class="font-mono" font-size="11" fill="#991B1B">sql_injection = "block"</text>
+  <text x="660" y="232" class="font-sans" font-size="20" font-weight="700" fill="#B91C1C">Local 403 error</text>
+  <text x="660" y="256" class="font-sans" font-size="12" fill="#334155">• Raised FirewallBlockedError (403)</text>
+  <text x="660" y="276" class="font-sans" font-size="12" fill="#334155">• Block event matched request ID</text>
+  <text x="660" y="296" class="font-sans" font-size="12" fill="#334155">• Stopped at boundary; 0 DB conns</text>
+  <text x="660" y="316" class="font-sans" font-size="11" fill="#991B1B">Execution halted before driver runs SQL</text>
+
+  <!-- Bottom distinction row -->
+  <rect x="28" y="346" width="288" height="106" rx="10" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.2"/>
+  <text x="44" y="368" class="font-sans" font-size="10.5" font-weight="700" fill="#166534" letter-spacing="0.3">CHECK 17 CONTROLS (BLOCK MODE)</text>
+  <text x="44" y="390" class="font-sans" font-size="12" fill="#14532D">• Uncorrelated input -&gt; allow</text>
+  <text x="44" y="410" class="font-sans" font-size="12" fill="#14532D">• Placeholder SELECT ? -&gt; allow</text>
+  <text x="44" y="432" class="font-sans" font-size="11" fill="#15803D">0 events · Input correlation required</text>
+
+  <rect x="336" y="346" width="288" height="106" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="352" y="368" class="font-sans" font-size="10.5" font-weight="700" fill="#1E3A8A" letter-spacing="0.3">DISTINCT: CHECK 06 (PARAMETERIZED)</text>
+  <text x="352" y="390" class="font-sans" font-size="12" fill="#1E3A8A">• GET /users?name=O'Reilly</text>
+  <text x="352" y="410" class="font-sans" font-size="12" fill="#1E3A8A">• HTTP 200, 1 row, 1 SQLite stmt</text>
+  <text x="352" y="432" class="font-sans" font-size="11" fill="#1D4ED8">Identical with ZASP off and ZASP on</text>
+
+  <rect x="644" y="346" width="288" height="106" rx="10" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="660" y="368" class="font-sans" font-size="10.5" font-weight="700" fill="#334155" letter-spacing="0.3">DISTINCT: CHECK 15 (TENANT IDOR)</text>
+  <text x="660" y="390" class="font-sans" font-size="12" fill="#1E293B">• Separate opt-in AST rule (tenant_idor)</text>
+  <text x="660" y="410" class="font-sans" font-size="12" fill="#1E293B">• Unscoped report blocked (0 stmts)</text>
+  <text x="660" y="432" class="font-sans" font-size="11" fill="#475569">Bound tenant_id = ? ran once (1 stmt)</text>
+</svg>

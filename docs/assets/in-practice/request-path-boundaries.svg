@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 490" width="960" height="490" role="img" aria-labelledby="bound-title bound-desc">
+  <title id="bound-title">Where Zasp Firewall intervenes vs. what stays in your application</title>
+  <desc id="bound-desc">Request-path diagram inside an application process showing ZASP ingress middleware, application handler ownership, four hooked sink categories, the Rust zasp-core decision engine, and a side-by-side responsibility split.</desc>
+  <defs>
+    <style>
+      .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#174EA6"/>
+    </marker>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="1" y="1" width="958" height="488" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="font-sans" font-size="18" font-weight="700" fill="#0F172A">Where Zasp Firewall intervenes vs. what stays in your application</text>
+  <text x="28" y="54" class="font-sans" font-size="12" fill="#475569">In-process hooks inspect supported sinks while authentication, parameterization, and process control remain app-owned</text>
+
+  <!-- Application Process Container -->
+  <rect x="28" y="70" width="904" height="258" rx="12" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <text x="44" y="91" class="font-sans" font-size="10.5" font-weight="700" fill="#475569" letter-spacing="0.6">APPLICATION PROCESS (PYTHON / NODE.JS)</text>
+
+  <!-- Stage 1: Ingress Middleware -->
+  <rect x="44" y="104" width="184" height="208" rx="10" fill="#EFF6FF" stroke="#174EA6" stroke-width="1.5"/>
+  <text x="58" y="126" class="font-sans" font-size="11" font-weight="700" fill="#174EA6">1. INGRESS MIDDLEWARE</text>
+  <text x="58" y="144" class="font-sans" font-size="10.5" font-weight="600" fill="#1E3A8A">ZASP runs before handler:</text>
+  <text x="58" y="166" class="font-sans" font-size="11" fill="#1E293B">• CIDR / user block (#01, #05)</text>
+  <text x="58" y="186" class="font-sans" font-size="11" fill="#1E293B">• Per-route quota 429 (#01)</text>
+  <text x="58" y="206" class="font-sans" font-size="11" fill="#1E293B">• Bot &amp; wave hold (#16)</text>
+  <text x="58" y="226" class="font-sans" font-size="11" fill="#1E293B">• Captures request inputs</text>
+  <text x="58" y="246" class="font-sans" font-size="11" fill="#1E293B">• Live TOML reload (#05)</text>
+  <text x="58" y="266" class="font-sans" font-size="11" fill="#1E293B">• Metadata-only JSONL (#05)</text>
+  <rect x="58" y="280" width="156" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="136" y="294" class="font-sans" font-size="10" font-weight="700" fill="#1E40AF" text-anchor="middle">Denies with 403 / 429</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="228" y1="208" x2="250" y2="208" stroke="#475569" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+
+  <!-- Stage 2: Application Handler -->
+  <rect x="256" y="104" width="172" height="208" rx="10" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+  <text x="270" y="126" class="font-sans" font-size="11" font-weight="700" fill="#334155">2. APP HANDLER</text>
+  <text x="270" y="144" class="font-sans" font-size="10.5" font-weight="600" fill="#475569">Application owns:</text>
+  <text x="270" y="166" class="font-sans" font-size="11" fill="#1E293B">• Actor AuthN &amp; roles</text>
+  <text x="270" y="186" class="font-sans" font-size="11" fill="#1E293B">• set_user / set_tenant</text>
+  <text x="270" y="206" class="font-sans" font-size="11" fill="#1E293B">• Bound SQL params (#06)</text>
+  <text x="270" y="226" class="font-sans" font-size="11" fill="#1E293B">• Object-level AuthZ (#15)</text>
+  <text x="270" y="246" class="font-sans" font-size="11" fill="#1E293B">• Stdio peer launch (#10)</text>
+  <text x="270" y="266" class="font-sans" font-size="11" fill="#1E293B">• shell: false argv (#13)</text>
+  <rect x="270" y="280" width="144" height="20" rx="5" fill="#F1F5F9"/>
+  <text x="342" y="294" class="font-sans" font-size="10" font-weight="700" fill="#334155" text-anchor="middle">Primary security owner</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="428" y1="208" x2="450" y2="208" stroke="#475569" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+
+  <!-- Stage 3: Hooked Sinks (4 lanes) -->
+  <rect x="456" y="104" width="242" height="46" rx="8" fill="#FFFFFF" stroke="#174EA6" stroke-width="1.2"/>
+  <text x="470" y="123" class="font-sans" font-size="11.5" font-weight="700" fill="#1E3A8A">Database drivers</text>
+  <text x="470" y="140" class="font-sans" font-size="10.5" fill="#475569">sql_injection (#17) · tenant_idor (#15) · #06</text>
+
+  <rect x="456" y="158" width="242" height="46" rx="8" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.2"/>
+  <text x="470" y="177" class="font-sans" font-size="11.5" font-weight="700" fill="#3730A3">LLM SDKs (OpenAI)</text>
+  <text x="470" y="194" class="font-sans" font-size="10.5" fill="#475569">Secret block (#07) · redact (#03,#08,#09)</text>
+
+  <rect x="456" y="212" width="242" height="46" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
+  <text x="470" y="231" class="font-sans" font-size="11.5" font-weight="700" fill="#115E59">MCP client &amp; server</text>
+  <text x="470" y="248" class="font-sans" font-size="10.5" fill="#475569">Roles, risk, registry (#04,#10,#11,#12)</text>
+
+  <rect x="456" y="266" width="242" height="46" rx="8" fill="#FFFFFF" stroke="#B45309" stroke-width="1.2"/>
+  <text x="470" y="285" class="font-sans" font-size="11.5" font-weight="700" fill="#92400E">Fetch, execFile &amp; fs</text>
+  <text x="470" y="302" class="font-sans" font-size="10.5" fill="#475569">ssrf (#02) · argv (#13) · fail-open fs (#14)</text>
+
+  <!-- Arrows 3 <-> 4 -->
+  <line x1="698" y1="186" x2="730" y2="186" stroke="#174EA6" stroke-width="1.8" marker-end="url(#arr-brand)"/>
+  <line x1="734" y1="226" x2="702" y2="226" stroke="#174EA6" stroke-width="1.8" marker-end="url(#arr-brand)"/>
+  <text x="716" y="178" class="font-sans" font-size="9.5" font-weight="600" fill="#174EA6" text-anchor="middle">check</text>
+  <text x="716" y="241" class="font-sans" font-size="9.5" font-weight="600" fill="#174EA6" text-anchor="middle">verdict</text>
+
+  <!-- Stage 4: Rust Core -->
+  <rect x="736" y="104" width="180" height="208" rx="10" fill="#0F172A"/>
+  <text x="752" y="128" class="font-sans" font-size="11.5" font-weight="700" fill="#93C5FD">RUST CORE (zasp-core)</text>
+  <text x="752" y="148" class="font-sans" font-size="11" fill="#E2E8F0">Pure in-process verdicts:</text>
+  <text x="752" y="170" class="font-sans" font-size="11" fill="#CBD5E1">• No I/O, no threads</text>
+  <text x="752" y="190" class="font-sans" font-size="11" fill="#CBD5E1">• allow / monitor / redact</text>
+  <text x="752" y="210" class="font-sans" font-size="11" fill="#CBD5E1">• block (403 / 429 / isError)</text>
+  <text x="752" y="230" class="font-sans" font-size="11" fill="#CBD5E1">• Input-correlated rules</text>
+  <text x="752" y="250" class="font-sans" font-size="11" fill="#CBD5E1">• Metadata-only events</text>
+  <rect x="752" y="272" width="148" height="26" rx="6" fill="#1E293B" stroke="#334155"/>
+  <text x="826" y="289" class="font-sans" font-size="10.5" font-weight="600" fill="#FDE68A" text-anchor="middle">Fail-open on hook fault</text>
+
+  <!-- Bottom Shared Responsibility Split -->
+  <rect x="28" y="344" width="442" height="128" rx="10" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="44" y="366" class="font-sans" font-size="12" font-weight="700" fill="#1E3A8A">What ZASP adds at hooked boundaries</text>
+  <text x="44" y="388" class="font-sans" font-size="11.5" fill="#1E293B">• Stops correlated SQLi, loopback SSRF, and AWS key IDs before I/O</text>
+  <text x="44" y="408" class="font-sans" font-size="11.5" fill="#1E293B">• Redacts recognized PII &amp; keys across prompts, replies, SSE, and tools</text>
+  <text x="44" y="428" class="font-sans" font-size="11.5" fill="#1E293B">• Gates MCP tools/list &amp; tools/call by role, risk ceiling, and registry</text>
+  <text x="44" y="448" class="font-sans" font-size="11.5" fill="#1E293B">• Enforces ingress CIDR/quota/wave rules &amp; writes metadata-only JSONL</text>
+
+  <rect x="490" y="344" width="442" height="128" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="506" y="366" class="font-sans" font-size="12" font-weight="700" fill="#92400E">What stays owned by your application</text>
+  <text x="506" y="388" class="font-sans" font-size="11.5" fill="#1E293B">• Parameterized SQL (#06) and fixed argv with shell: false (#13)</text>
+  <text x="506" y="408" class="font-sans" font-size="11.5" fill="#1E293B">• Authenticating callers before passing roles or tenants (#04, #12, #15)</text>
+  <text x="506" y="428" class="font-sans" font-size="11.5" fill="#1E293B">• Deciding which stdio MCP peer processes are allowed to start (#10)</text>
+  <text x="506" y="448" class="font-sans" font-size="11.5" fill="#1E293B">• Alerting on hook internal_errors during fail-open fallback (#14)</text>
+</svg>
