@@ -119,6 +119,10 @@ def _wrap_stdio_module(mod: types.ModuleType) -> None:
     @functools.wraps(orig_fn)
     async def zasp_stdio_client(server: Any, *args: Any, **kwargs: Any) -> Any:
         identity = extract_stdio_identity(getattr(server, "command", None))
+        try:
+            get_runtime().record_mcp_server(identity, transport="stdio")
+        except Exception:
+            pass
         fallback_ids: list[int] = []
         async with orig_fn(server, *args, **kwargs) as streams:
             try:
@@ -147,6 +151,10 @@ def _wrap_http_context_fn(
     @functools.wraps(orig_fn)
     async def zasp_http_client(url: Any, *args: Any, **kwargs: Any) -> Any:
         identity = extract_http_identity(url)
+        try:
+            get_runtime().record_mcp_server(identity, transport=transport_kind)
+        except Exception:
+            pass
         fallback_ids: list[int] = []
         async with orig_fn(url, *args, **kwargs) as streams:
             try:
@@ -207,8 +215,13 @@ def _filter_list_tools_result(session: Any, result: Any) -> Any:
     if not isinstance(raw_tools, list) or not raw_tools:
         return result
 
-    server_id, _transport = _session_identity(session)
+    server_id, transport = _session_identity(session)
     wire_items = [_tool_to_wire_item(tool) for tool in raw_tools]
+    try:
+        observed_names = [item["name"] for item in wire_items if item.get("name")]
+        get_runtime().record_mcp_server(server_id, transport=transport, tools=observed_names)
+    except Exception:
+        pass
     outcome = evaluate_mcp_tool_list(
         server_identity=server_id,
         tools=wire_items,
@@ -285,7 +298,8 @@ def _wrap_client_session_class(session_cls: type[Any]) -> None:
             **kwargs: Any,
         ) -> Any:
             try:
-                server_id, _transport = _session_identity(self)
+                server_id, transport = _session_identity(self)
+                get_runtime().record_mcp_server(server_id, transport=transport, tools=[str(name)])
                 verdict, request_id = authorize_mcp_tool(
                     server_identity=server_id,
                     tool_name=str(name),

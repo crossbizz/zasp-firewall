@@ -78,9 +78,15 @@ function wrapToolsCallHandler(
         params?: { name?: unknown; arguments?: unknown };
       };
       const toolName = typeof req.params?.name === "string" ? req.params.name : "";
+      const serverIdentity = resolveServerIdentity(server);
+      getRuntime().recordMcpServer(
+        serverIdentity,
+        "http",
+        toolName ? [toolName] : [],
+      );
       const ann = registeredTools?.[toolName]?.annotations;
       const { verdict, requestId } = authorizeMcpTool({
-        serverIdentity: resolveServerIdentity(server),
+        serverIdentity,
         toolName,
         sinkPackage: "@modelcontextprotocol/sdk",
         sinkOperation: "server.callTool",

@@ -120,6 +120,15 @@ function filterListToolsResult(client: object, result: unknown): unknown {
   const rawTools = rec.tools as unknown[];
   const info = resolveClientIdentity(client);
   const wireItems = rawTools.map(toWireToolListItem);
+  try {
+    getRuntime().recordMcpServer(
+      info.identity,
+      info.transport,
+      wireItems.map((w) => w.name).filter(Boolean),
+    );
+  } catch {
+    // Fail open.
+  }
   const outcome = evaluateMcpToolList({
     serverIdentity: info.identity,
     tools: wireItems,
@@ -187,6 +196,7 @@ export function hookMcpClientModule(
         const info = inferTransportIdentity(transport);
         if (info) {
           CLIENT_IDENTITIES.set(this, info);
+          getRuntime().recordMcpServer(info.identity, info.transport);
         }
       } catch {
         // Fail open.
@@ -217,6 +227,11 @@ export function hookMcpClientModule(
         const p = (params ?? {}) as { name?: unknown; arguments?: unknown };
         const toolName = typeof p.name === "string" ? p.name : "";
         const info = resolveClientIdentity(this);
+        getRuntime().recordMcpServer(
+          info.identity,
+          info.transport,
+          toolName ? [toolName] : [],
+        );
         const { verdict, requestId } = authorizeMcpTool({
           serverIdentity: info.identity,
           toolName,

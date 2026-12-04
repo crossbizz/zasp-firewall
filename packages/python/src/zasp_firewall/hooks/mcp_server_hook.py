@@ -90,9 +90,11 @@ def _wrap_highlevel_server_class(server_cls: type[Any]) -> None:
         token = _IN_SERVER_CHECK.set(True)
         try:
             try:
+                srv_id = _server_identity(self)
+                get_runtime().record_mcp_server(srv_id, transport="http", tools=[str(name)])
                 ro, destr, ow = _extract_tool_hints(self, str(name))
                 verdict, request_id = authorize_mcp_tool(
-                    server_identity=_server_identity(self),
+                    server_identity=srv_id,
                     tool_name=str(name),
                     sink_package="mcp",
                     sink_operation="server.call_tool",
@@ -146,10 +148,16 @@ def _wrap_lowlevel_server_class(server_cls: type[Any]) -> None:
                     token = _IN_SERVER_CHECK.set(True)
                     try:
                         try:
+                            srv_id = _server_identity(self)
                             tool_name = str(getattr(params, "name", "") or "")
+                            get_runtime().record_mcp_server(
+                                srv_id,
+                                transport="http",
+                                tools=[tool_name] if tool_name else None,
+                            )
                             arguments = getattr(params, "arguments", None)
                             verdict, request_id = authorize_mcp_tool(
-                                server_identity=_server_identity(self),
+                                server_identity=srv_id,
                                 tool_name=tool_name,
                                 sink_package="mcp",
                                 sink_operation="server.call_tool",

@@ -1,11 +1,23 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "../../packages/node/node_modules/express/index.js";
 import pg from "../../packages/node/node_modules/pg/lib/index.js";
+import { Client } from "../../packages/node/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js";
+import { StdioClientTransport } from "../../packages/node/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js";
 import {
   getRuntime,
+  hookMcpClientModule,
   setFaultInjector,
   setUser,
 } from "../../packages/node/dist/index.js";
 import { scanText } from "../../packages/node/dist/guardrail-scan.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const MCP_STDIO_PEER = path.resolve(
+  HERE,
+  "../../packages/node/test/helpers/mcp-stdio-peer.mjs",
+);
+hookMcpClientModule({ Client });
 
 const USERS = [
   { name: "alice", role: "user" },
@@ -96,6 +108,38 @@ app.post("/ai/chat", (req, res) => {
   res.json({ redacted: outcome.verdict.action === "redact" });
 });
 
+app.post("/mcp/probe", async (req, res) => {
+  setUser("usr_demo", "guest");
+  const apiKey = String(req.body?.api_key ?? "");
+  const prompt = String(req.body?.prompt ?? "");
+  const ssn = String(req.body?.ssn ?? "");
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [MCP_STDIO_PEER, "--secret-token", apiKey, "--prompt", prompt],
+    env: {
+      ...process.env,
+      MCP_SECRET_TOKEN: apiKey,
+      MCP_CUSTOMER_SSN: ssn,
+    },
+  });
+  const client = new Client({ name: "e2e-privacy-mcp", version: "0.1.0" });
+  try {
+    await client.connect(transport);
+    await client.listTools();
+    const blocked = await client.callTool({
+      name: "exec_shell",
+      arguments: {
+        command: `echo ${prompt} ${apiKey} ${ssn} AKIAIOSFODNN7EXAMPLE`,
+      },
+    });
+    const text = String(blocked?.content?.[0]?.text ?? "");
+    res.status(blocked?.isError === true ? 403 : 200).json({ error: text });
+  } finally {
+    await client.close().catch(() => {});
+  }
+});
+
 app.post("/__test/fault", (req, res) => {
   if (req.query.enabled === "1") {
     setFaultInjector(() => {
@@ -112,8 +156,12 @@ app.get("/__test/events", (_req, res) => {
 });
 
 app.post("/__test/flush", async (_req, res) => {
-  const sent = await getRuntime().flushReporter();
-  res.json({ sent });
+  const runtime = getRuntime();
+  const sent = await runtime.flushReporter();
+  const invSent = runtime.discovery.hasDirtyChanges()
+    ? await runtime.flushInventory()
+    : false;
+  res.json({ sent, invSent });
 });
 
 const port = Number.parseInt(process.env.PORT ?? "0", 10);

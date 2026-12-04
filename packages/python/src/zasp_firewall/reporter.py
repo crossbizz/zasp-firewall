@@ -137,6 +137,7 @@ class EventReporter:
         if not self.is_configured():
             return False
         sent_any = False
+        hit_retry = False
         while True:
             batch = self._next_batch()
             if batch is None:
@@ -151,12 +152,13 @@ class EventReporter:
                 self._requeue_front(batch)
                 delay = self._compute_backoff(retry_after)
                 self._next_allowed_at = time.monotonic() + delay
+                hit_retry = True
                 break
             # Non-retryable 4xx error: drop batch and continue draining.
         if self._runtime.discovery.has_dirty_changes():
-            if self.flush_inventory():
+            if self.flush_inventory() and not hit_retry:
                 sent_any = True
-        return sent_any
+        return sent_any and not hit_retry
 
     def flush_inventory(self) -> bool:
         """Send a schema-valid `inventory.v1` payload to `/api/v1/firewall/inventory`."""

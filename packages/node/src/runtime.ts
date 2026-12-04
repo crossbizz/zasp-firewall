@@ -7,9 +7,11 @@ import {
   logSafe,
 } from "./config.js";
 import {
+  type DiscoveredMcpServer,
   type DiscoveredModel,
   DiscoveryTracker,
   type InventoryPayload,
+  type McpTransport,
 } from "./discovery.js";
 import { EventReporter } from "./reporter.js";
 import { type CoreEventBatch, WasmCoreEngine } from "./wasm.js";
@@ -260,6 +262,18 @@ export class FirewallRuntime {
 
   public getDiscoveredModels(): DiscoveredModel[] {
     return this.discovery.snapshotModels();
+  }
+
+  public recordMcpServer(
+    identity?: string,
+    transport?: McpTransport | string,
+    tools?: Iterable<string>,
+  ): void {
+    this.discovery.recordMcpServer(identity, transport, tools);
+  }
+
+  public getDiscoveredMcpServers(): DiscoveredMcpServer[] {
+    return this.discovery.snapshotMcpServers();
   }
 
   public buildInventoryPayload(agentId?: string): InventoryPayload {

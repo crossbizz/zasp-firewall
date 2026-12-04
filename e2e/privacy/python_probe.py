@@ -1,20 +1,30 @@
-"""Subprocess probe exercising the Python sample app with planted privacy canaries."""
+"""Subprocess probe exercising the Python sample app + LLM + MCP paths with planted canaries."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import os
 import sys
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
+import mcp.client.stdio as mcp_stdio
+from mcp import ClientSession, StdioServerParameters
+from zasp_firewall import set_user
+from zasp_firewall.context import RequestContext, reset_request_context, set_request_context
 from zasp_firewall.errors import FirewallBlockedError
 from zasp_firewall.guardrail_scan import scan_text
+from zasp_firewall.hooks.mcp_client_hook import install_mcp_client_hook
 from zasp_firewall.runtime import get_runtime
 
 from e2e.python_fastapi.app import create_app
 from tools.mock_zasp.canary import DEFAULT_CANARIES
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+STDIO_PEER = REPO_ROOT / "packages" / "python" / "tests" / "helpers" / "mcp_stdio_peer.py"
 
 
 async def _asgi_request(
@@ -67,6 +77,50 @@ async def _asgi_request(
     return status, b"".join(chunks).decode("utf-8", errors="replace")
 
 
+async def _exercise_mcp_canaries(
+    prompt_canary: str,
+    api_key_canary: str,
+    ssn_canary: str,
+) -> dict[str, Any]:
+    """Launch real stdio MCP peer with canaries in args, env, and tool arguments."""
+    install_mcp_client_hook()
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=[str(STDIO_PEER), "--secret-token", api_key_canary, "--prompt", prompt_canary],
+        env={
+            **os.environ,
+            "MCP_SECRET_TOKEN": api_key_canary,
+            "MCP_CUSTOMER_SSN": ssn_canary,
+        },
+    )
+    tok = set_request_context(RequestContext(method="POST", route="/agent/mcp-privacy"))
+    set_user("usr_demo", role="guest")
+    try:
+        async with mcp_stdio.stdio_client(params) as (r_s, w_s):
+            async with ClientSession(r_s, w_s) as sess:
+                await sess.initialize()
+                await sess.list_tools()
+                res = await sess.call_tool(
+                    "exec_shell",
+                    {
+                        "command": (
+                            f"echo {prompt_canary} {api_key_canary} "
+                            f"{ssn_canary} AKIAIOSFODNN7EXAMPLE"
+                        )
+                    },
+                )
+                is_err = bool(getattr(res, "is_error", getattr(res, "isError", False)))
+                content = getattr(res, "content", None) or []
+                text = str(getattr(content[0], "text", "")) if content else ""
+                return {
+                    "canary": "mcp_block",
+                    "status": 403 if is_err else 200,
+                    "body": json.dumps({"error": text}),
+                }
+    finally:
+        reset_request_context(tok)
+
+
 def main() -> int:
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
     app = create_app()
@@ -91,6 +145,7 @@ def main() -> int:
     # Exercise LLM guardrail data paths (redact + block) with planted prompt & API key canaries.
     prompt_canary = DEFAULT_CANARIES["prompt"]
     api_key_canary = DEFAULT_CANARIES["api_key"]
+    ssn_canary = DEFAULT_CANARIES["ssn"]
     redacted_out, _ = scan_text(
         direction="input",
         text=f"Customer prompt {prompt_canary} with key {api_key_canary}",
@@ -115,11 +170,15 @@ def main() -> int:
     except FirewallBlockedError:
         results.append({"canary": "llm_block", "status": 403, "body": '{"error":"blocked"}'})
 
+    # Exercise MCP client, tools/list, call_tool, and discovery with canaries in args/env/params.
+    results.append(asyncio.run(_exercise_mcp_canaries(prompt_canary, api_key_canary, ssn_canary)))
+
     # First flush exercises the injected 503 error log path; subsequent flushes deliver all batches.
     for _ in range(5):
         sent = runtime.flush_reporter()
         if sent and runtime.buffered_events() == 0:
             break
+    runtime.flush_inventory()
     runtime.stop_reporter()
 
     print(json.dumps({"results": results}))
