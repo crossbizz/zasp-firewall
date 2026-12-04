@@ -31,6 +31,8 @@ def _make_blocked_exception_handler(json_response_cls: Any) -> Any:
             route=route,
             method=method,
             handler=get_runtime().block_handler,
+            default_status=getattr(exc, "status_code", 403),
+            retry_after=getattr(exc, "retry_after", None),
         )
         filtered = {
             k: v

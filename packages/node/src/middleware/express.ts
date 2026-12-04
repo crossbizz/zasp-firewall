@@ -75,7 +75,7 @@ interface ExpressModuleLike {
 
 function sendBlockedResponse(
   res: ExpressResponseLike,
-  err: { requestId?: string },
+  err: { requestId?: string; statusCode?: number; retryAfter?: number },
   ctx: RequestContext | undefined,
 ): void {
   if (res.headersSent) {
@@ -87,6 +87,8 @@ function sendBlockedResponse(
     ctx?.resolvedRoute() ?? "",
     ctx?.method ?? "",
     getRuntime().blockHandler,
+    err.statusCode ?? 403,
+    err.retryAfter,
   );
   if (typeof res.setHeader === "function") {
     for (const [k, v] of Object.entries(resolved.headers)) {

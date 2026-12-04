@@ -4,7 +4,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde::Deserialize;
 use zasp_core::event::{ActorInfo, RequestInfo};
-use zasp_core::{Engine, IngressCheckRequest};
+use zasp_core::{Engine, IngressCheckRequest, RateLimitCheckRequest};
 
 #[derive(Debug, Deserialize)]
 struct WireIngressCheckRequest {
@@ -54,5 +54,57 @@ pub(crate) fn check_ingress_json(engine: &Engine, request_json: &str) -> PyResul
             .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_string()),
     };
     let verdict = engine.check_ingress(&req);
+    Ok(serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"action":"allow"}"#.to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+struct WireRateLimitCheckRequest {
+    route: String,
+    #[serde(default)]
+    method: Option<String>,
+    #[serde(default)]
+    client_ip: Option<String>,
+    #[serde(default)]
+    forwarded_for: Option<String>,
+    #[serde(default)]
+    user_id: Option<String>,
+    now_ms: u64,
+    #[serde(default)]
+    user_only: bool,
+    #[serde(default)]
+    service: Option<String>,
+    #[serde(default)]
+    sink_package: Option<String>,
+    #[serde(default)]
+    request: Option<RequestInfo>,
+    #[serde(default)]
+    actor: Option<ActorInfo>,
+    #[serde(default)]
+    event_id: Option<String>,
+    #[serde(default)]
+    timestamp: Option<String>,
+}
+
+pub(crate) fn check_rate_limit_json(engine: &Engine, request_json: &str) -> PyResult<String> {
+    let wire: WireRateLimitCheckRequest = serde_json::from_str(request_json)
+        .map_err(|err| PyValueError::new_err(format!("invalid rate limit check JSON: {err}")))?;
+    let req = RateLimitCheckRequest {
+        route: &wire.route,
+        method: wire.method.as_deref().unwrap_or("GET"),
+        client_ip: wire.client_ip.as_deref(),
+        forwarded_for: wire.forwarded_for.as_deref(),
+        user_id: wire.user_id.as_deref(),
+        now_ms: wire.now_ms,
+        user_only: wire.user_only,
+        service: wire.service.as_deref(),
+        sink_package: wire.sink_package.as_deref().unwrap_or("ingress"),
+        request: wire.request,
+        actor: wire.actor,
+        event_id: wire.event_id.unwrap_or_default(),
+        timestamp: wire
+            .timestamp
+            .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_string()),
+    };
+    let verdict = engine.check_rate_limit(&req);
     Ok(serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"action":"allow"}"#.to_string()))
 }

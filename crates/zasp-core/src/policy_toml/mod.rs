@@ -12,7 +12,7 @@ use helpers::{
     as_array, as_bool, as_f64, as_int, as_str, as_table, non_empty_str, parse_firewall_mode,
     parse_rule_mode, parse_rule_policy_table,
 };
-use ingress::apply_ingress_section;
+use ingress::{apply_ingress_section, apply_rate_limits_section};
 use mcp::apply_mcp_section;
 use std::fmt;
 
@@ -77,6 +77,7 @@ pub fn parse_policy_toml_with_fallback_mode(
                 | "ingress"
                 | "access"
                 | "blocked"
+                | "rate_limits"
                 | "reporting"
                 | "limits"
         ) {
@@ -121,6 +122,9 @@ pub fn parse_policy_toml_with_fallback_mode(
     }
     if let Some(val) = root.get("blocked") {
         apply_ingress_section(&mut cfg, as_table(val, "[blocked]")?, "blocked")?;
+    }
+    if let Some(val) = root.get("rate_limits") {
+        apply_rate_limits_section(&mut cfg, val)?;
     }
     if let Some(val) = root.get("reporting") {
         apply_reporting_section(&mut cfg, as_table(val, "[reporting]")?)?;

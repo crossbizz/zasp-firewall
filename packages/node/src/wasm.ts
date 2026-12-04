@@ -2,24 +2,30 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { WasmStreamScanner } from "./wasm-stream.js";
 import type {
   CoreEventBatch,
   CoreVerdict,
   McpListToolsOutcome,
-  StreamChunkResult,
+  RateLimitVerdict,
   WireCheckRequest,
   WireIngressCheckRequest,
   WireMcpToolListRequest,
   WireMcpToolRequest,
   WireMlScoreRequest,
+  WireRateLimitCheckRequest,
   WireScanTextRequest,
+  ZaspWasmExports,
 } from "./wasm-types.js";
+
+export { WasmStreamScanner } from "./wasm-stream.js";
 
 export type {
   CoreEventBatch,
   CoreVerdict,
   McpListToolsOutcome,
   McpToolListDecision,
+  RateLimitVerdict,
   StreamChunkResult,
   WireActorInfo,
   WireCheckRequest,
@@ -29,61 +35,15 @@ export type {
   WireMcpToolListRequest,
   WireMcpToolRequest,
   WireMlScoreRequest,
+  WireRateLimitCheckRequest,
   WireRequestInfo,
   WireScanTextRequest,
 } from "./wasm-types.js";
 
-interface ZaspWasmExports extends WebAssembly.Exports {
-  memory: WebAssembly.Memory;
-  zasp_alloc(len: number): number;
-  zasp_dealloc(ptr: number, len: number): void;
-  zasp_result_ptr(): number;
-  zasp_result_len(): number;
-  zasp_core_version(): number;
-  zasp_engine_new(cfgPtr: number, cfgLen: number): number;
-  zasp_engine_free(handle: number): number;
-  zasp_engine_swap_config(handle: number, cfgPtr: number, cfgLen: number): number;
-  zasp_engine_apply_policy_toml(
-    handle: number,
-    tomlPtr: number,
-    tomlLen: number,
-    fallbackPtr: number,
-    fallbackLen: number,
-  ): number;
-  zasp_engine_config_json(handle: number): number;
-  zasp_validate_policy_toml(tomlPtr: number, tomlLen: number): number;
-  zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_engine_check_json_fast(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_engine_quick_allow_bin(handle: number, bufPtr: number, bufLen: number): number;
-  zasp_engine_quick_ingress_pp(
-    handle: number,
-    dialectCode: number,
-    bufPtr: number,
-    bufLen: number,
-  ): number;
-  zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_engine_eval_ml_score_json(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_engine_has_ingress_rules(handle: number): number;
-  zasp_engine_check_ingress_json(handle: number, reqPtr: number, reqLen: number): number;
-  zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
-  zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
-  zasp_stream_finish(streamHandle: number): number;
-  zasp_stream_free(streamHandle: number): number;
-  zasp_engine_drain_batch_json(
-    handle: number,
-    instPtr: number,
-    instLen: number,
-    maxEvents: number,
-  ): number;
-  zasp_engine_buffered_events(handle: number): number;
-  zasp_engine_dropped_events(handle: number): number;
-}
-
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const ALLOW_VERDICT: CoreVerdict = Object.freeze({ action: "allow" });
+const ALLOW_RATE_LIMIT: RateLimitVerdict = Object.freeze({ action: "allow" });
 const SCRATCH_CAP = 64 * 1024;
 
 let cachedExports: ZaspWasmExports | undefined;
@@ -457,6 +417,24 @@ export class WasmCoreEngine {
     return JSON.parse(raw) as CoreVerdict;
   }
 
+  public hasRateLimits(): boolean {
+    this.ensureOpen();
+    return this.exp.zasp_engine_has_rate_limits(this.handle) !== 0;
+  }
+
+  public checkRateLimit(request: WireRateLimitCheckRequest): RateLimitVerdict {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    const rc = withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_check_rate_limit_json(this.handle, ptr, len),
+    );
+    if (rc === 0 || rc < 0) {
+      return ALLOW_RATE_LIMIT;
+    }
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as RateLimitVerdict;
+  }
+
   public createStreamScanner(
     direction: "input" | "output" | "tool_result" = "output",
   ): WasmStreamScanner {
@@ -467,7 +445,12 @@ export class WasmCoreEngine {
     if (streamHandle === 0) {
       throw new Error("failed to create WASM stream scanner");
     }
-    return new WasmStreamScanner(this.exp, streamHandle);
+    return new WasmStreamScanner(
+      this.exp,
+      streamHandle,
+      withUtf8Buffer,
+      readLastResult,
+    );
   }
 
   public drainEventBatch(instanceId: string, maxEvents = 100): CoreEventBatch {
@@ -499,45 +482,6 @@ export class WasmCoreEngine {
   private ensureOpen(): void {
     if (this.handle === 0) {
       throw new Error("WasmCoreEngine has already been freed");
-    }
-  }
-}
-
-export class WasmStreamScanner {
-  private readonly exp: ZaspWasmExports;
-  private handle: number;
-
-  public constructor(exp: ZaspWasmExports, handle: number) {
-    this.exp = exp;
-    this.handle = handle;
-  }
-
-  public pushChunk(chunk: string): StreamChunkResult {
-    this.ensureOpen();
-    withUtf8Buffer(this.exp, chunk, (ptr, len) =>
-      this.exp.zasp_stream_push(this.handle, ptr, len),
-    );
-    const raw = readLastResult(this.exp);
-    return JSON.parse(raw) as StreamChunkResult;
-  }
-
-  public finish(): StreamChunkResult {
-    this.ensureOpen();
-    this.exp.zasp_stream_finish(this.handle);
-    const raw = readLastResult(this.exp);
-    return JSON.parse(raw) as StreamChunkResult;
-  }
-
-  public free(): void {
-    if (this.handle !== 0) {
-      this.exp.zasp_stream_free(this.handle);
-      this.handle = 0;
-    }
-  }
-
-  private ensureOpen(): void {
-    if (this.handle === 0) {
-      throw new Error("WasmStreamScanner has already been freed");
     }
   }
 }

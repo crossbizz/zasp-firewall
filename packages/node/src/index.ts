@@ -151,9 +151,13 @@ export function protect(): void {
 export function setUser(id: string, role?: string): void {
   const ctx = getRequestContext();
   if (ctx) {
-    ctx.userId = String(id);
+    const newId = String(id);
+    const changed = ctx.userId !== newId;
+    ctx.userId = newId;
     ctx.userRole = role !== undefined ? String(role) : undefined;
-    checkIngressAccess(ctx, "ingress", { userOnly: true });
+    if (changed) {
+      checkIngressAccess(ctx, "ingress", { userOnly: true });
+    }
   }
 }
 

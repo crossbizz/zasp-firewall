@@ -80,12 +80,16 @@ function buildBlockedPayload(
   requestId: string,
   route: string,
   method: string,
+  statusCode = 403,
+  retryAfter?: number,
 ): BlockedResponsePayload {
   return resolveBlockedResponse(
     requestId,
     route,
     method,
     getRuntime().blockHandler,
+    statusCode,
+    retryAfter,
   );
 }
 
@@ -324,6 +328,8 @@ export function withZaspRoute<
           requestId,
           ctx.resolvedRoute(),
           ctx.method,
+          err.statusCode ?? 403,
+          err.retryAfter,
         );
         return new Response(JSON.stringify(body), {
           status,
@@ -342,6 +348,8 @@ function sendPagesBlockedResponse(
   res: NextApiResponseLike,
   requestId: string,
   ctx: RequestContext,
+  statusCode = 403,
+  retryAfter?: number,
 ): void {
   if (res.headersSent) {
     return;
@@ -350,6 +358,8 @@ function sendPagesBlockedResponse(
     requestId,
     ctx.resolvedRoute(),
     ctx.method,
+    statusCode,
+    retryAfter,
   );
   for (const [k, v] of Object.entries(headers)) {
     if (k.toLowerCase() !== "content-type") {
@@ -399,7 +409,13 @@ export function withZaspPagesApi<
       });
     } catch (err) {
       if (isFirewallBlockedError(err)) {
-        sendPagesBlockedResponse(res, err.requestId ?? ctx.requestId, ctx);
+        sendPagesBlockedResponse(
+          res,
+          err.requestId ?? ctx.requestId,
+          ctx,
+          err.statusCode ?? 403,
+          err.retryAfter,
+        );
         return undefined;
       }
       throw err;

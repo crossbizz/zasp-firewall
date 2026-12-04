@@ -3,6 +3,7 @@
 //! Zero I/O, zero panics, WASM-safe, and zero-cost fast-path when unconfigured.
 
 pub mod cidr;
+pub mod rate_limit;
 
 use crate::config::RuleMode;
 use crate::engine::Engine;

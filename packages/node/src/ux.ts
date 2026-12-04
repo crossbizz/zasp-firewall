@@ -2,6 +2,7 @@ import path from "node:path";
 import type { BlockHandler } from "./runtime.js";
 
 export const DEFAULT_BLOCK_ERROR = "request_blocked";
+export const DEFAULT_RATE_LIMIT_ERROR = "rate_limited";
 export const AGENT_ID_HEADER = "X-Zasp-Agent-Id";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -141,11 +142,18 @@ export function resolveBlockedResponse(
   route: string,
   method: string,
   handler: BlockHandler | undefined,
+  defaultStatus = 403,
+  retryAfter?: number,
 ): ResolvedBlockedResponse {
+  const defaultErr = defaultStatus === 429 ? DEFAULT_RATE_LIMIT_ERROR : DEFAULT_BLOCK_ERROR;
+  const baseHeaders: Record<string, string> = {};
+  if (typeof retryAfter === "number" && Number.isFinite(retryAfter)) {
+    baseHeaders["Retry-After"] = String(Math.max(1, Math.trunc(retryAfter)));
+  }
   const fallback: ResolvedBlockedResponse = {
-    status: 403,
-    body: { error: DEFAULT_BLOCK_ERROR, request_id: requestId },
-    headers: {},
+    status: defaultStatus,
+    body: { error: defaultErr, request_id: requestId },
+    headers: baseHeaders,
   };
   if (!handler) {
     return fallback;
@@ -161,12 +169,12 @@ export function resolveBlockedResponse(
         const status =
           typeof obj.status === "number" && Number.isFinite(obj.status)
             ? Math.trunc(obj.status)
-            : 403;
+            : defaultStatus;
         const body =
           obj.body && typeof obj.body === "object" && !Array.isArray(obj.body)
             ? ({ ...(obj.body as Record<string, unknown>) })
             : fallback.body;
-        const headers: Record<string, string> = {};
+        const headers: Record<string, string> = { ...baseHeaders };
         if (obj.headers && typeof obj.headers === "object" && !Array.isArray(obj.headers)) {
           for (const [k, v] of Object.entries(obj.headers as Record<string, unknown>)) {
             headers[String(k)] = String(v);
@@ -175,9 +183,9 @@ export function resolveBlockedResponse(
         return { status, body, headers };
       }
       return {
-        status: 403,
+        status: defaultStatus,
         body: { ...obj },
-        headers: {},
+        headers: { ...baseHeaders },
       };
     }
   } catch {

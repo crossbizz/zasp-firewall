@@ -44,6 +44,7 @@ class FirewallRuntime:
         self.policy_error_count: int = 0
         self.policy_reload_count: int = 0
         self.has_ingress_rules: bool = False
+        self.has_rate_limits: bool = False
         self.reporting_file_path: str | None = self.config.log_file
         self.heartbeat_seconds: int = 60
         self._engine: Any = None
@@ -105,6 +106,7 @@ class FirewallRuntime:
         self.policy_source = "defaults"
         self.policy_last_error = None
         self.has_ingress_rules = False
+        self.has_rate_limits = False
         self.reporting_file_path = self.config.log_file
         self.heartbeat_seconds = 60
         base_json = self.config.to_core_config_json()
@@ -157,6 +159,9 @@ class FirewallRuntime:
         eng = self._engine
         self.has_ingress_rules = bool(
             eng is not None and hasattr(eng, "has_ingress_rules") and eng.has_ingress_rules()
+        )
+        self.has_rate_limits = bool(
+            eng is not None and hasattr(eng, "has_rate_limits") and eng.has_rate_limits()
         )
 
     def swap_config_json(self, raw_json: str) -> int:

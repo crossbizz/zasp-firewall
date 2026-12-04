@@ -9,9 +9,15 @@ import { FirewallBlockedError } from "../errors.js";
 import { getFaultInjector, isFirewallBlockedError } from "../fail-open.js";
 import { getRuntime } from "../runtime.js";
 import { captureAppCallsite, formatDetectionLine } from "../ux.js";
-import type { CoreVerdict, WireIngressCheckRequest } from "../wasm.js";
+import type {
+  CoreVerdict,
+  RateLimitVerdict,
+  WireIngressCheckRequest,
+  WireRateLimitCheckRequest,
+} from "../wasm.js";
 
 const ALLOW_VERDICT: CoreVerdict = { action: "allow" };
+const ALLOW_RATE_LIMIT: RateLimitVerdict = { action: "allow" };
 
 let cachedIsoSec = -1;
 let cachedIsoStr = "1970-01-01T00:00:00.000Z";
@@ -29,9 +35,58 @@ export interface IngressAccessOptions {
   userOnly?: boolean;
 }
 
+function recordAndMaybeThrow(
+  verdict: CoreVerdict | RateLimitVerdict,
+  ctx: RequestContext,
+  elapsedMs: number,
+  defaultRule: string,
+  statusCode: number,
+): CoreVerdict {
+  const runtime = getRuntime();
+  if (verdict.action === "allow") {
+    return ALLOW_VERDICT;
+  }
+
+  const ruleId = verdict.rule_id ?? defaultRule;
+  runtime.stats.recordSinkCheck({
+    sinkKind: "ingress",
+    checked: true,
+    detected: verdict.action === "block" || verdict.action === "monitor",
+    blocked: verdict.action === "block",
+    latencyUs: elapsedMs * 1000,
+  });
+
+  if (verdict.action === "block" || verdict.action === "monitor") {
+    const line = formatDetectionLine({
+      action: verdict.action,
+      ruleId,
+      method: ctx.method,
+      route: ctx.resolvedRoute(),
+      callsite: captureAppCallsite(),
+      requestId: ctx.requestId,
+      agentId: ctx.agentId,
+    });
+    logSafe("warn", line, runtime.config.zaspToken);
+    runtime.notifyReporter();
+  }
+
+  if (verdict.action === "block") {
+    const retryAfter =
+      "retry_after_secs" in verdict ? verdict.retry_after_secs : undefined;
+    throw new FirewallBlockedError(
+      ruleId,
+      ctx.requestId,
+      undefined,
+      statusCode,
+      retryAfter,
+    );
+  }
+  return { action: verdict.action, rule_id: ruleId };
+}
+
 /**
- * Evaluate active ingress block lists (IP/CIDR, bot UA, user ID) via `zasp-core`.
- * Zero-cost early return when no ingress rules are active (`!runtime.hasIngressRules`).
+ * Evaluate active ingress block lists (IP/CIDR, bot UA, user ID) and route rate limits
+ * via `zasp-core`. Zero-cost early return when neither is active (`!runtime.hasIngressRules`).
  * Always fails open on any error other than an intentional `FirewallBlockedError`.
  */
 export function checkIngressAccess(
@@ -59,40 +114,77 @@ export function checkIngressAccess(
   }
 
   const startedMs = performance.now();
-  let verdict: CoreVerdict;
+  let accessVerdict: CoreVerdict = ALLOW_VERDICT;
+  let rlVerdict: RateLimitVerdict = ALLOW_RATE_LIMIT;
   try {
-    verdict = runSyncBypassingHooks(() => {
+    runSyncBypassingHooks(() => {
       const injector = getFaultInjector();
       if (injector) {
         injector();
       }
 
-      const wireReq: WireIngressCheckRequest = {
-        sink_package: sinkPackage,
-        route: ctx.resolvedRoute(),
-        method: ctx.method,
-        service: runtime.config.service,
-        request: ctx.toWireRequest(),
-        actor: ctx.toWireActor(),
-        event_id: crypto.randomUUID(),
-        timestamp: fastIsoTimestamp(),
-      };
-      if (!opts.userOnly) {
-        if (ctx.clientIp) {
-          wireReq.client_ip = ctx.clientIp;
+      const route = ctx.resolvedRoute();
+      const wireReqMeta = ctx.toWireRequest();
+      const wireActorMeta = ctx.toWireActor();
+      const tsIso = fastIsoTimestamp();
+
+      if (eng.hasIngressRules()) {
+        const wireReq: WireIngressCheckRequest = {
+          sink_package: sinkPackage,
+          route,
+          method: ctx.method,
+          service: runtime.config.service,
+          request: wireReqMeta,
+          actor: wireActorMeta,
+          event_id: crypto.randomUUID(),
+          timestamp: tsIso,
+        };
+        if (!opts.userOnly) {
+          if (ctx.clientIp) {
+            wireReq.client_ip = ctx.clientIp;
+          }
+          if (ctx.forwardedFor) {
+            wireReq.forwarded_for = ctx.forwardedFor;
+          }
+          if (ctx.userAgent) {
+            wireReq.user_agent = ctx.userAgent;
+          }
         }
-        if (ctx.forwardedFor) {
-          wireReq.forwarded_for = ctx.forwardedFor;
+        if (ctx.userId) {
+          wireReq.user_id = ctx.userId;
         }
-        if (ctx.userAgent) {
-          wireReq.user_agent = ctx.userAgent;
+        accessVerdict = eng.checkIngress(wireReq);
+        if (accessVerdict.action === "block") {
+          return;
         }
-      }
-      if (ctx.userId) {
-        wireReq.user_id = ctx.userId;
       }
 
-      return eng.checkIngress(wireReq);
+      if (eng.hasRateLimits()) {
+        const rlReq: WireRateLimitCheckRequest = {
+          route,
+          method: ctx.method,
+          now_ms: Date.now(),
+          user_only: Boolean(opts.userOnly),
+          sink_package: sinkPackage,
+          service: runtime.config.service,
+          request: wireReqMeta,
+          actor: wireActorMeta,
+          event_id: crypto.randomUUID(),
+          timestamp: tsIso,
+        };
+        if (!opts.userOnly) {
+          if (ctx.clientIp) {
+            rlReq.client_ip = ctx.clientIp;
+          }
+          if (ctx.forwardedFor) {
+            rlReq.forwarded_for = ctx.forwardedFor;
+          }
+        }
+        if (ctx.userId) {
+          rlReq.user_id = ctx.userId;
+        }
+        rlVerdict = eng.checkRateLimit(rlReq);
+      }
     });
   } catch (err) {
     if (isFirewallBlockedError(err)) {
@@ -112,35 +204,26 @@ export function checkIngressAccess(
   const elapsedMs = performance.now() - startedMs;
   runtime.recordHookSuccess(sinkPackage);
 
-  if (verdict.action === "allow") {
-    return verdict;
+  if (accessVerdict.action !== "allow") {
+    const out = recordAndMaybeThrow(
+      accessVerdict,
+      ctx,
+      elapsedMs,
+      "ingress.blocked",
+      403,
+    );
+    if (rlVerdict.action === "allow") {
+      return out;
+    }
   }
-
-  const ruleId = verdict.rule_id ?? "ingress.blocked";
-  runtime.stats.recordSinkCheck({
-    sinkKind: "ingress",
-    checked: true,
-    detected: verdict.action === "block" || verdict.action === "monitor",
-    blocked: verdict.action === "block",
-    latencyUs: elapsedMs * 1000,
-  });
-
-  if (verdict.action === "block" || verdict.action === "monitor") {
-    const line = formatDetectionLine({
-      action: verdict.action,
-      ruleId,
-      method: ctx.method,
-      route: ctx.resolvedRoute(),
-      callsite: captureAppCallsite(),
-      requestId: ctx.requestId,
-      agentId: ctx.agentId,
-    });
-    logSafe("warn", line, runtime.config.zaspToken);
-    runtime.notifyReporter();
+  if (rlVerdict.action !== "allow") {
+    return recordAndMaybeThrow(
+      rlVerdict,
+      ctx,
+      elapsedMs,
+      "ingress.rate_limit",
+      429,
+    );
   }
-
-  if (verdict.action === "block") {
-    throw new FirewallBlockedError(ruleId, ctx.requestId);
-  }
-  return verdict;
+  return ALLOW_VERDICT;
 }

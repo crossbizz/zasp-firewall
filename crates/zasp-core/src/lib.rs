@@ -33,6 +33,10 @@ pub use event::{
 };
 pub use guardrails::{ScanDirection, ScanTextRequest, StreamChunkResult, StreamScanner};
 pub use ingress::{
+    rate_limit::{
+        RateLimitCheckRequest, RateLimitKey, RateLimitRule, RateLimitVerdict, RateLimiterState,
+        RULE_RATE_LIMIT,
+    },
     IngressCheckRequest, IngressConfig, RULE_BLOCKED_BOT, RULE_BLOCKED_IP, RULE_BLOCKED_USER,
 };
 pub use input::{InputEntry, InputSet, InputSource};

@@ -24,14 +24,17 @@ def protect() -> None:
 
 
 def set_user(user_id: str, role: str | None = None) -> None:
-    """Attach the authenticated user to the current request context and enforce user block lists."""
+    """Attach the authenticated user to the current request context and enforce user controls."""
     ctx = get_request_context()
     if ctx is not None:
-        ctx.user_id = str(user_id)
+        new_id = str(user_id)
+        changed = ctx.user_id != new_id
+        ctx.user_id = new_id
         ctx.user_role = str(role) if role is not None else None
-        from zasp_firewall.ingress import check_ingress_access
+        if changed:
+            from zasp_firewall.ingress import check_ingress_access
 
-        check_ingress_access(ctx, "ingress", user_only=True)
+            check_ingress_access(ctx, "ingress", user_only=True)
 
 
 def set_agent(agent_id: str) -> None:

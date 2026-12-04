@@ -271,6 +271,8 @@ pub struct Config {
     pub mcp: crate::mcp::McpConfig,
     #[serde(default)]
     pub ingress: crate::ingress::IngressConfig,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_limits: Vec<crate::ingress::rate_limit::RateLimitRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<crate::ingress::LegacyBlockedConfig>,
     #[serde(default)]
@@ -323,6 +325,7 @@ impl Default for Config {
             overrides: Vec::new(),
             mcp: crate::mcp::McpConfig::default(),
             ingress: crate::ingress::IngressConfig::default(),
+            rate_limits: Vec::new(),
             blocked: None,
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
@@ -366,6 +369,9 @@ impl Config {
         self.ingress
             .validate()
             .map_err(ConfigError::InvalidIngressPolicy)?;
+        for rule in &self.rate_limits {
+            rule.validate().map_err(ConfigError::InvalidIngressPolicy)?;
+        }
         Ok(())
     }
 

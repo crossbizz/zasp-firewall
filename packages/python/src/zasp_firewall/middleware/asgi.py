@@ -9,6 +9,7 @@ from typing import Any
 
 from zasp_firewall.context import (
     RequestContext,
+    get_request_context,
     reset_request_context,
     set_request_context,
 )
@@ -34,7 +35,7 @@ class ZaspASGIFirewallMiddleware:
         receive: Callable[[], Awaitable[dict[str, Any]]],
         send: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
-        if scope.get("type") != "http":
+        if scope.get("type") != "http" or get_request_context() is not None:
             await self.app(scope, receive, send)
             return
 
@@ -170,6 +171,8 @@ async def _send_blocked_response(
         route=ctx.route,
         method=ctx.method,
         handler=get_runtime().block_handler,
+        default_status=getattr(exc, "status_code", 403),
+        retry_after=getattr(exc, "retry_after", None),
     )
     body_bytes = json.dumps(body_obj).encode("utf-8")
     headers: list[tuple[bytes, bytes]] = [

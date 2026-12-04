@@ -35,6 +35,8 @@ def build_blocked_response_parts(
         route=ctx.route,
         method=ctx.method,
         handler=get_runtime().block_handler,
+        default_status=getattr(exc, "status_code", 403),
+        retry_after=getattr(exc, "retry_after", None),
     )
     return status, json.dumps(body_obj).encode("utf-8"), extra_headers
 
@@ -120,7 +122,13 @@ class ZaspWSGIFirewallMiddleware:
             if response_started:
                 return [b""]
             status_code, body_bytes, extra_headers = build_blocked_response_parts(exc, ctx)
-            status_text = f"{status_code} Forbidden" if status_code == 403 else str(status_code)
+            status_text = (
+                "403 Forbidden"
+                if status_code == 403
+                else "429 Too Many Requests"
+                if status_code == 429
+                else str(status_code)
+            )
             resp_headers = [
                 ("Content-Type", "application/json"),
                 ("Content-Length", str(len(body_bytes))),

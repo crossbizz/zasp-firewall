@@ -61,6 +61,9 @@ export function deriveStateFromConfigObject(
         (Array.isArray(obj.ip_cidrs) && obj.ip_cidrs.length > 0) ||
         (Array.isArray(obj.bots) && obj.bots.length > 0);
     }
+    if (!hasIngressRules && Array.isArray(parsed.rate_limits) && parsed.rate_limits.length > 0) {
+      hasIngressRules = true;
+    }
   }
 
   const out: DerivedConfigState = {

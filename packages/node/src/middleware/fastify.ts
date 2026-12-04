@@ -61,6 +61,8 @@ function wrapErrorHandler(fallback?: FastifyErrorHandler): FastifyErrorHandler {
         ctx?.resolvedRoute() ?? "",
         ctx?.method ?? "",
         getRuntime().blockHandler,
+        error.statusCode ?? 403,
+        error.retryAfter,
       );
       if (typeof reply.header === "function") {
         for (const [k, v] of Object.entries(resolved.headers)) {

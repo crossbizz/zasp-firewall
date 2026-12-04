@@ -139,6 +139,30 @@ export interface WireIngressCheckRequest {
   timestamp?: string;
 }
 
+export interface WireRateLimitCheckRequest {
+  route: string;
+  method: string;
+  now_ms: number;
+  client_ip?: string;
+  forwarded_for?: string;
+  user_id?: string;
+  user_only?: boolean;
+  service?: string;
+  sink_package?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
+export interface RateLimitVerdict {
+  action: "allow" | "monitor" | "block";
+  rule_id?: string;
+  retry_after_secs?: number;
+  limit?: number;
+  remaining?: number;
+}
+
 export interface CoreVerdict {
   action: "allow" | "monitor" | "redact" | "block";
   rule_id?: string;
@@ -157,4 +181,54 @@ export interface CoreEventBatch {
   schema: string;
   instance_id: string;
   events: Array<Record<string, unknown>>;
+}
+
+export interface ZaspWasmExports extends WebAssembly.Exports {
+  memory: WebAssembly.Memory;
+  zasp_alloc(len: number): number;
+  zasp_dealloc(ptr: number, len: number): void;
+  zasp_result_ptr(): number;
+  zasp_result_len(): number;
+  zasp_core_version(): number;
+  zasp_engine_new(cfgPtr: number, cfgLen: number): number;
+  zasp_engine_free(handle: number): number;
+  zasp_engine_swap_config(handle: number, cfgPtr: number, cfgLen: number): number;
+  zasp_engine_apply_policy_toml(
+    handle: number,
+    tomlPtr: number,
+    tomlLen: number,
+    fallbackPtr: number,
+    fallbackLen: number,
+  ): number;
+  zasp_engine_config_json(handle: number): number;
+  zasp_validate_policy_toml(tomlPtr: number, tomlLen: number): number;
+  zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_check_json_fast(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_quick_allow_bin(handle: number, bufPtr: number, bufLen: number): number;
+  zasp_engine_quick_ingress_pp(
+    handle: number,
+    dialectCode: number,
+    bufPtr: number,
+    bufLen: number,
+  ): number;
+  zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_eval_ml_score_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_has_ingress_rules(handle: number): number;
+  zasp_engine_check_ingress_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_has_rate_limits(handle: number): number;
+  zasp_engine_check_rate_limit_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
+  zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
+  zasp_stream_finish(streamHandle: number): number;
+  zasp_stream_free(streamHandle: number): number;
+  zasp_engine_drain_batch_json(
+    handle: number,
+    instPtr: number,
+    instLen: number,
+    maxEvents: number,
+  ): number;
+  zasp_engine_buffered_events(handle: number): number;
+  zasp_engine_dropped_events(handle: number): number;
 }
