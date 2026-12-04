@@ -9,7 +9,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
-- **M4. MCP governance**: IN_PROGRESS (5 / 5 tasks completed — 100%, pending M4 gate enablement)
+- **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -400,6 +400,12 @@ A fresh session can resume directly from the first unfinished task below.
   - Added end-to-end MCP discovery & canary-leak tests against live `tools/mock_zasp` in Python (`packages/python/tests/test_mcp_discovery.py`) and Node (`packages/node/test/mcp-discovery.test.mjs`) with planted canary secrets in stdio CLI `args`, `env`, HTTP query params, and tool arguments, verifying `spec/inventory.v1.schema.json` compliance and zero canary leaks.
   - Added MCP argument, stdio `args`/`env`, and inventory canary probes into Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`) so Gate 4 continuously audits MCP privacy on every `just verify`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=212`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0` across SQL, LLM, AND MCP probes), `g5_parity` PASS (`mismatches=0`).
+
+### Milestone M4 Gate Enablement
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was enabled**: Flipped `g1_detection.rules.mcp.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=212`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0` across Rust, Python, and Node for all classic + guardrails + MCP corpus cases).
 
 ## M0 Honesty Proofs
 

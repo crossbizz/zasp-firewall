@@ -14,7 +14,7 @@
       "path_traversal": { "enabled": true },
       "ssrf": { "enabled": true },
       "guardrails": { "enabled": true },
-      "mcp": { "enabled": false },
+      "mcp": { "enabled": true },
       "nosql_injection": { "enabled": false },
       "prototype_pollution": { "enabled": false },
       "tenant_idor": { "enabled": false }
