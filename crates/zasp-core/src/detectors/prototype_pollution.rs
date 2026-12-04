@@ -245,10 +245,7 @@ fn is_dangerous_segment_path(segments: &[String]) -> bool {
         }
     }
     // Direct dot/bracket property path targeting `prototype.<prop>` or `prototype[<prop>]`.
-    if segments.len() >= 2 && segments[0] == "prototype" {
-        return true;
-    }
-    false
+    segments.len() >= 2 && segments[0] == "prototype"
 }
 
 fn split_path_segments(decoded: &str) -> Vec<String> {
@@ -384,9 +381,5 @@ fn input_correlates(
     if val_decoded.contains("constructor") && val_decoded.contains("prototype") {
         return true;
     }
-    if is_dangerous_segment_path(&split_path_segments(&val_decoded)) {
-        return true;
-    }
-
-    false
+    is_dangerous_segment_path(&split_path_segments(&val_decoded))
 }
