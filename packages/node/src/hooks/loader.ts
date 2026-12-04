@@ -11,6 +11,7 @@ import { installDnsHook } from "./dns.js";
 import { installFetchHook } from "./fetch.js";
 import { installFsHook } from "./fs.js";
 import { hookMcpClientModule } from "./mcp-client.js";
+import { hookMcpServerModule } from "./mcp-server.js";
 import { hookMysql2Module } from "./mysql2.js";
 import { installNetHook } from "./net.js";
 import { hookOpenAIModule } from "./openai.js";
@@ -27,7 +28,8 @@ type TargetPackage =
   | "better-sqlite3"
   | "openai"
   | "@anthropic-ai/sdk"
-  | "@modelcontextprotocol/sdk/client";
+  | "@modelcontextprotocol/sdk/client"
+  | "@modelcontextprotocol/sdk/server";
 
 interface CjsModuleConstructor {
   _load: (request: string, parent: unknown, isMain: boolean) => unknown;
@@ -104,6 +106,17 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
   ) {
     return "@modelcontextprotocol/sdk/client";
   }
+  if (
+    norm === "@modelcontextprotocol/sdk/server/mcp.js" ||
+    norm === "@modelcontextprotocol/sdk/server/index.js" ||
+    norm === "@modelcontextprotocol/sdk/server" ||
+    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/cjs/server/mcp.js") ||
+    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js") ||
+    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/cjs/server/index.js") ||
+    norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js")
+  ) {
+    return "@modelcontextprotocol/sdk/server";
+  }
   return undefined;
 }
 
@@ -137,6 +150,9 @@ function applyHook(
         return exportsObj;
       case "@modelcontextprotocol/sdk/client":
         hookMcpClientModule(exportsObj, opts);
+        return exportsObj;
+      case "@modelcontextprotocol/sdk/server":
+        hookMcpServerModule(exportsObj, opts);
         return exportsObj;
     }
   } catch {
@@ -251,6 +267,26 @@ function installEsmRegisterHooks(): void {
           return {
             ...result,
             source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@modelcontextprotocol/sdk/client", { Client }, ${JSON.stringify(url)});\n`,
+          };
+        }
+        if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js")) {
+          const text =
+            typeof result.source === "string"
+              ? result.source
+              : Buffer.from(result.source).toString("utf8");
+          return {
+            ...result,
+            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@modelcontextprotocol/sdk/server", { McpServer }, ${JSON.stringify(url)});\n`,
+          };
+        }
+        if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js")) {
+          const text =
+            typeof result.source === "string"
+              ? result.source
+              : Buffer.from(result.source).toString("utf8");
+          return {
+            ...result,
+            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@modelcontextprotocol/sdk/server", { Server }, ${JSON.stringify(url)});\n`,
           };
         }
       }

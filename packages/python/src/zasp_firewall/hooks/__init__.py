@@ -7,6 +7,7 @@ from zasp_firewall.hooks.fastapi_hook import install_fastapi_hook
 from zasp_firewall.hooks.file_hook import install_file_open_hook
 from zasp_firewall.hooks.flask_hook import install_flask_hook
 from zasp_firewall.hooks.mcp_client_hook import install_mcp_client_hook
+from zasp_firewall.hooks.mcp_server_hook import install_mcp_server_hook
 from zasp_firewall.hooks.network_hook import install_network_hooks
 from zasp_firewall.hooks.openai_hook import install_openai_hook
 from zasp_firewall.hooks.os_exec_hook import install_os_exec_hook
@@ -34,6 +35,7 @@ def install_default_hooks() -> None:
     install_openai_hook()
     install_anthropic_hook()
     install_mcp_client_hook()
+    install_mcp_server_hook()
 
 
 __all__ = [
@@ -45,6 +47,7 @@ __all__ = [
     "install_file_open_hook",
     "install_flask_hook",
     "install_mcp_client_hook",
+    "install_mcp_server_hook",
     "install_network_hooks",
     "install_openai_hook",
     "install_os_exec_hook",

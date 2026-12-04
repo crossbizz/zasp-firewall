@@ -55,6 +55,10 @@ fn apply_rule_mode(
     }
 }
 
+fn is_server_side_operation(sink_operation: &str) -> bool {
+    sink_operation.starts_with("server.")
+}
+
 /// Evaluate an MCP tool call or tool-list entry against `cfg`.
 pub fn evaluate_mcp_tool(cfg: &Config, req: &McpToolRequest<'_>) -> McpEvaluationOutcome {
     let (reg_status, reg_entry) = cfg.mcp.lookup_registry(req.server_identity);
@@ -105,11 +109,14 @@ pub fn evaluate_mcp_tool(cfg: &Config, req: &McpToolRequest<'_>) -> McpEvaluatio
         }
     }
 
-    // 2. Unapproved / unknown server policy.
-    if matches!(
-        reg_status,
-        RegistryStatus::Unapproved | RegistryStatus::Unknown
-    ) {
+    // 2. Unapproved / unknown server policy (applies to outbound MCP client calls, not to a
+    // local MCP server handling its own incoming requests per docs/design.md §4).
+    if !is_server_side_operation(req.sink_operation)
+        && matches!(
+            reg_status,
+            RegistryStatus::Unapproved | RegistryStatus::Unknown
+        )
+    {
         let unapproved_verdict = match cfg.mcp.unapproved_servers {
             UnapprovedServerPolicy::Allow => None,
             UnapprovedServerPolicy::Monitor => apply_rule_mode(

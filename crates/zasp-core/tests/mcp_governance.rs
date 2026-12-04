@@ -303,3 +303,62 @@ fn config_v1_json_with_mcp_block_swaps_and_enforces_rules() {
     });
     assert_eq!(v_ok.action, Action::Allow);
 }
+
+#[test]
+fn server_side_handler_skips_unapproved_check_but_enforces_role_and_risk() {
+    let mut cfg = Config::default();
+    cfg.mcp.unapproved_servers = UnapprovedServerPolicy::Refuse;
+    cfg.mcp.denied_tool_risks = vec![ToolRiskClass::Execute];
+    cfg.mcp.roles.insert(
+        "viewer".to_string(),
+        RolePolicy {
+            allow_tools: vec!["local-billing:read_*".to_string()],
+            deny_tools: vec!["delete_invoice".to_string()],
+            ..Default::default()
+        },
+    );
+    let engine = Engine::with_config(cfg);
+
+    let allowed = engine.authorize_mcp_tool(&McpToolRequest {
+        server_identity: "local-billing",
+        tool_name: "read_invoice",
+        role: Some("viewer"),
+        tool_risk: None,
+        read_only_hint: None,
+        destructive_hint: None,
+        open_world_hint: None,
+        tool_description: None,
+        schema_descriptions: &[],
+        arguments_text: None,
+        sink_package: "mcp",
+        sink_operation: "server.call_tool",
+        service: None,
+        request: None,
+        actor: None,
+        event_id: None,
+        timestamp: None,
+    });
+    assert_eq!(allowed.action, Action::Allow);
+
+    let denied = engine.authorize_mcp_tool(&McpToolRequest {
+        server_identity: "local-billing",
+        tool_name: "delete_invoice",
+        role: Some("viewer"),
+        tool_risk: None,
+        read_only_hint: None,
+        destructive_hint: None,
+        open_world_hint: None,
+        tool_description: None,
+        schema_descriptions: &[],
+        arguments_text: None,
+        sink_package: "mcp",
+        sink_operation: "server.call_tool",
+        service: None,
+        request: None,
+        actor: None,
+        event_id: None,
+        timestamp: None,
+    });
+    assert_eq!(denied.action, Action::Block);
+    assert_eq!(denied.rule_id.as_deref(), Some(RULE_MCP_TOOL_ROLE_DENIED));
+}

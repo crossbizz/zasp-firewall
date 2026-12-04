@@ -136,6 +136,15 @@
       "fault_injection_test": "packages/python/tests/test_mcp_client_hook.py::test_mcp_client_fails_open_on_injected_error"
     },
     {
+      "id": "python:mcp_server",
+      "language": "python",
+      "package": "mcp",
+      "kind": "mcp",
+      "attack_test": "packages/python/tests/test_mcp_server_hook.py::test_mcp_server_enforces_role_policy_and_blocks_denied_caller",
+      "benign_test": "packages/python/tests/test_mcp_server_hook.py::test_mcp_server_lowlevel_enforces_role_policy",
+      "fault_injection_test": "packages/python/tests/test_mcp_server_hook.py::test_mcp_server_fails_open_on_injected_error"
+    },
+    {
       "id": "node:pg",
       "language": "node",
       "package": "pg",
@@ -242,6 +251,15 @@
       "attack_test": "packages/node/test/mcp-client-hook.test.mjs::Node MCP client blocks denied tools and allows permitted tools over stdio transport",
       "benign_test": "packages/node/test/mcp-client-hook.test.mjs::Node MCP client blocks denied tools and allows permitted tools over StreamableHTTP transport",
       "fault_injection_test": "packages/node/test/mcp-client-hook.test.mjs::Node MCP client fails open on injected fault"
+    },
+    {
+      "id": "node:mcp_server",
+      "language": "node",
+      "package": "@modelcontextprotocol/sdk",
+      "kind": "mcp",
+      "attack_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook enforces role policy on McpServer over StreamableHTTP",
+      "benign_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook enforces role policy on McpServer over StreamableHTTP",
+      "fault_injection_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook fails open on injected fault"
     }
   ]
 }

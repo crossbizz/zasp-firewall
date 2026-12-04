@@ -9,7 +9,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
-- **M4. MCP governance**: IN_PROGRESS (3 / 5 tasks completed — 60%)
+- **M4. MCP governance**: IN_PROGRESS (4 / 5 tasks completed — 80%)
 - **M5–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -378,6 +378,16 @@ A fresh session can resume directly from the first unfinished task below.
     - Fails open on any internal hook error or deadline overrun by returning the original `tools/list` result unchanged.
   - Added integration & fault-injection tests in Python (`packages/python/tests/test_mcp_list_tools.py`) and Node (`packages/node/test/mcp-list-tools.test.mjs`) over real stdio peers advertising a permitted tool, role-denied tool, risk-denied tool, top-level description-poisoned tool, and parameter-schema-poisoned tool.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=204`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 4.4 — MCP server-side handler hook
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Implemented MCP server-side tool execution hooks in Python (`packages/python/src/zasp_firewall/hooks/mcp_server_hook.py` hooking `MCPServer.call_tool`, `FastMCP.call_tool`, and low-level `Server.add_request_handler("tools/call", ...)`, wired into `hooks/__init__.py`) and Node (`packages/node/src/hooks/mcp-server.ts` hooking `McpServer.prototype.setToolRequestHandlers` and `Server.prototype.setRequestHandler` for `"tools/call"`, wired into `hooks/loader.ts` and `index.ts`).
+  - Refined `crates/zasp-core/src/mcp/evaluator.rs` per `docs/design.md` §4 so local server-side operations (`server.*`) enforce explicit `mcp.server_blocked`, `mcp.tool_risk_denied`, `mcp.tool_role_denied`, description poisoning, and argument guardrails without spuriously triggering outbound `mcp.server_unapproved` on the server's own display name; added unit test `server_side_handler_skips_unapproved_check_but_enforces_role_and_risk`.
+  - Uses caller identity/role strictly from trusted server-side request context (`set_user` / `setUser`), returns a normal MCP tool error (`isError=true` / `is_error=True`) without running the underlying tool callback on denial, and fails open on internal hook errors.
+  - Added integration + fault-injection tests against real MCP SDK servers in Python (`packages/python/tests/test_mcp_server_hook.py`: `MCPServer` over StreamableHTTP + low-level `Server` + fail-open) and Node (`packages/node/test/mcp-server-hook.test.mjs`: `McpServer` over StreamableHTTP + fail-open), and registered `python:mcp_server` and `node:mcp_server` in `e2e/sinks.json`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=210`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 
