@@ -5,7 +5,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 ## Milestone Summary
 
-- **M0. Loop and contracts**: IN_PROGRESS (2 / 5 tasks completed — 40%)
+- **M0. Loop and contracts**: IN_PROGRESS (3 / 5 tasks completed — 60%)
 - **M1–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -32,7 +32,13 @@ A fresh session can resume directly from the first unfinished task below.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=17/17`); `g1_detection`–`g6_standalone` disabled per `evals/thresholds.json`.
 
 ### Task 0.3 — `spec/` JSON Schemas
-- **Status**: TODO
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Draft 2020-12 JSON Schemas in `spec/`: `events.v1.schema.json` (payload `bytes` + `sha256` default, opt-in 128-char `evidence` snippet, max 100 events), `heartbeat.v1.schema.json`, `inventory.v1.schema.json` (discovery for models, MCP servers/tools forbidding `args`/`arguments`/`env`, optional routes), and `config.v1.schema.json` (rules, overrides, MCP registry/roles, SSRF, blocked lists, reporting).
+  - Shared validation helper `spec/validator.py` (enforcing `metadata_only` evidence prohibition on top of schema validation).
+  - Automated tests (`spec/tests/test_schemas.py`) that validate every schema meta-definition, parse and validate all 4 literal JSON example blocks from `docs/zasp-platform-api-requirements.md`, verify forward compatibility for unknown fields, and reject invalid enums/oversized snippets/`metadata_only` evidence/MCP `args` leakage.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=27`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`).
 
 ### Task 0.4 — Mock Zasp server
 - **Status**: TODO

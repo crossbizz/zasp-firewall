@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zasp.io/schemas/firewall/config.v1.schema.json",
+  "title": "Zasp Firewall Policy Config v1",
+  "description": "Resolved firewall policy configuration from GET /api/v1/firewall/config or local policy file.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "version", "enabled", "default_mode", "rules"],
+  "properties": {
+    "schema": {
+      "const": "zasp.firewall.config/v1"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "default_mode": {
+      "$ref": "#/$defs/rule_mode"
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["mode"],
+        "properties": {
+          "mode": { "$ref": "#/$defs/rule_mode" },
+          "failure_mode": {
+            "type": "string",
+            "enum": ["open", "closed"]
+          }
+        }
+      }
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["match", "mode"],
+        "properties": {
+          "match": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "route": { "type": "string" },
+              "rule_id": { "type": "string" },
+              "service": { "type": "string" },
+              "role": { "type": "string" },
+              "sink_package": { "type": "string" }
+            }
+          },
+          "mode": { "$ref": "#/$defs/rule_mode" }
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "registry": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["identity", "status"],
+            "properties": {
+              "identity": { "type": "string", "minLength": 1 },
+              "status": {
+                "type": "string",
+                "enum": ["approved", "blocked", "unapproved"]
+              }
+            }
+          }
+        },
+        "unapproved_servers": {
+          "type": "string",
+          "enum": ["allow", "refuse"]
+        },
+        "denied_tool_risks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["execute", "write", "network", "read", "unclassified"]
+          }
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "allow_tools": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "deny_tools": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ssrf": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "allow_hosts": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "block_metadata_always": {
+          "type": "boolean"
+        }
+      }
+    },
+    "blocked": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "user_ids": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "ip_cidrs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "bots": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "reporting": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["metadata_only", "full"]
+        },
+        "heartbeat_seconds": {
+          "type": "integer",
+          "minimum": 5
+        }
+      }
+    }
+  },
+  "$defs": {
+    "rule_mode": {
+      "type": "string",
+      "enum": ["block", "redact", "monitor", "off"]
+    }
+  }
+}

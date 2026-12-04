@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zasp.io/schemas/firewall/events.v1.schema.json",
+  "title": "Zasp Firewall Events Batch v1",
+  "description": "Batched detection events sent to POST /api/v1/firewall/events. Carries payload size and SHA-256 digest by default; evidence snippet is opt-in (full mode only).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "instance_id", "events"],
+  "properties": {
+    "schema": {
+      "const": "zasp.firewall.events/v1"
+    },
+    "instance_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    }
+  },
+  "$defs": {
+    "event": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "event_id",
+        "at",
+        "rule_id",
+        "category",
+        "severity",
+        "action",
+        "sink",
+        "payload"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "minLength": 1
+        },
+        "rule_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "injection",
+            "ssrf",
+            "path_traversal",
+            "prompt_injection",
+            "sensitive_data",
+            "mcp"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low", "info"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["block", "redact", "monitor"]
+        },
+        "policy_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sink": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["kind", "package", "operation"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["sql", "shell", "path", "ssrf", "llm", "mcp", "nosql", "ingress"]
+            },
+            "package": {
+              "type": "string",
+              "minLength": 1
+            },
+            "operation": {
+              "type": "string",
+              "minLength": 1
+            },
+            "dialect": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["source", "path"],
+          "properties": {
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["bytes", "sha256"],
+          "properties": {
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sha256": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "description": "Opt-in masked snippet sent only when sensor mode is full.",
+          "additionalProperties": true,
+          "required": ["snippet", "truncated"],
+          "properties": {
+            "snippet": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          }
+        },
+        "request": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "id": { "type": "string" },
+            "method": { "type": "string" },
+            "route": { "type": "string" },
+            "client_ip": { "type": "string" },
+            "user_agent": { "type": "string" }
+          }
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "user_id": { "type": "string" },
+            "role": { "type": ["string", "null"] },
+            "tenant_id": { "type": ["string", "null"] }
+          }
+        },
+        "ai": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "provider": { "type": "string" },
+            "model": { "type": "string" },
+            "direction": {
+              "type": "string",
+              "enum": ["input", "output", "tool_result"]
+            },
+            "agent_id": { "type": ["string", "null"] }
+          }
+        },
+        "mcp": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "server_identity": { "type": "string" },
+            "tool": { "type": "string" },
+            "risk": {
+              "type": "string",
+              "enum": ["execute", "write", "network", "read", "unclassified"]
+            }
+          }
+        },
+        "stack": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}
