@@ -14,27 +14,13 @@ default:
     @just --list
 
 # Fast check after every meaningful edit (under 20s)
-check: check-rust check-wasm check-python check-node
+check:
+    {{python}} evals/runner.py --tier check --changed-only
 
 # Full local verification before marking a task done (under 2 min)
-verify: check
+verify:
+    {{python}} evals/runner.py --tier verify
 
 # Full CI release verification (under 15 min)
-release: verify
-
-check-rust:
-    cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
-
-check-wasm:
-    cargo check --target wasm32-unknown-unknown -p zasp-core -p zasp-core-wasm
-
-check-python:
-    {{python}} -m ruff check packages/python
-    {{python}} -m ruff format --check packages/python
-    {{python}} -m pytest packages/python/tests -q
-
-check-node:
-    npm --prefix packages/node run typecheck
-    npm --prefix packages/node test
+release:
+    {{python}} evals/runner.py --tier release

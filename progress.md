@@ -5,7 +5,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 ## Milestone Summary
 
-- **M0. Loop and contracts**: IN_PROGRESS (1 / 5 tasks completed — 20%)
+- **M0. Loop and contracts**: IN_PROGRESS (2 / 5 tasks completed — 40%)
 - **M1–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -22,7 +22,14 @@ A fresh session can resume directly from the first unfinished task below.
 - **Verification**: `just check` passed locally (Rust fmt/clippy/test, wasm32 check, Python ruff + pytest 4/4, Node typecheck + build + 3/3 tests). `evals/reports/latest.json` will be produced starting in Task 0.2.
 
 ### Task 0.2 — Evaluation runner, gate scripts, `baseline.json`, Gate 0 hygiene
-- **Status**: TODO
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Evaluation runner `evals/runner.py` supporting `--tier check|verify|release|heldout`, `--changed-only`, `--corpus-dir`, `--report`, writing concise JSON reports to `evals/reports/latest.json` (with worst-5 failing case IDs).
+  - Shared gate helpers (`evals/gates/common.py`) and pure Gate 0 static/git checks (`evals/gates/g0_checks.py`): core safety scanner (`unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unsafe`, `std::{fs,net,thread,process,io}`), `thresholds.json` diff against `main`, skipped test scanner (Rust/Python/Node), and no-detector-logic-in-packages check.
+  - All 7 gate scripts (`evals/gates/g0_hygiene.py` through `evals/gates/g6_standalone.py`) reading pass marks from `evals/thresholds.json`.
+  - Initial `evals/baseline.json` (`test_count.total = 17`), root `ruff.toml`, unit tests in `evals/tests/`, and `justfile` wired to `evals/runner.py`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=17/17`); `g1_detection`–`g6_standalone` disabled per `evals/thresholds.json`.
 
 ### Task 0.3 — `spec/` JSON Schemas
 - **Status**: TODO
