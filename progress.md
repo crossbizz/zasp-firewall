@@ -137,6 +137,16 @@ A fresh session can resume directly from the first unfinished task below.
   - Gate 4 privacy suite (`e2e/privacy/run.py`, `e2e/privacy/python_probe.py`): plants all 5 canaries (`ssn`, `card`, `api_key`, `sql_literal`, `prompt`) plus a secret `ZASP_TOKEN` into attack traffic through both Python and Node sample apps pointed at `MockZaspServer` (including injected `503` error paths) and verifies `canary_hits=0`, `token_in_logs=0`, `events_received=10`, `schema_violations=0`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=80` vs baseline `17`).
 
+### M1 Gate Enablement (`evals/thresholds.json`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **Gates switched `false -> true`**: `g1_detection.rules.sql_injection.enabled`, `g4_privacy.enabled`, `g5_parity.enabled` (zero threshold numbers modified).
+- **Final M1 `just verify` report (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`:
+  - `g0_hygiene`: PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=80` vs baseline `17`)
+  - `g1_detection`: PASS (`sql_injection.block_rate=1.0` min `0.99`, `sql_injection.false_positives=0` max `0`, `sink_coverage=1.0` min `1.0`)
+  - `g4_privacy`: PASS (`canary_hits=0` max `0`, `token_in_logs=0` max `0`)
+  - `g5_parity`: PASS (`mismatches=0` max `0`, comparing Rust, Python, and Node across all 50 `sql_injection` corpus cases)
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
