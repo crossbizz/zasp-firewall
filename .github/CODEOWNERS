@@ -1,0 +1,9 @@
+# Files that define what "passing" means. Changes need the owner's sign-off.
+/evals/thresholds.json   @crossbizz
+/evals/baseline.json     @crossbizz
+/evals/gates/            @crossbizz
+/.github/                @crossbizz
+/.cursor/                @crossbizz
+/.claude/                @crossbizz
+/AGENTS.md               @crossbizz
+/CLAUDE.md               @crossbizz

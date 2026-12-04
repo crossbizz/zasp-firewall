@@ -1,0 +1,45 @@
+{
+  "_note": "Pass marks for the evaluation gates. Numbers are set by the project owner. The building agent may change an `enabled` value from false to true when a milestone is complete, and nothing else. Enforced by .github/workflows/protected-paths.yml.",
+  "g0_hygiene": { "enabled": true },
+  "g1_detection": {
+    "attack_block_rate_min": 0.99,
+    "false_positive_blocks_max": 0,
+    "sink_coverage_min": 1.0,
+    "guardrail_precision_min": 0.99,
+    "guardrail_recall_min": 0.95,
+    "mcp_accuracy_min": 1.0,
+    "rules": {
+      "sql_injection": { "enabled": false },
+      "shell_injection": { "enabled": false },
+      "path_traversal": { "enabled": false },
+      "ssrf": { "enabled": false },
+      "guardrails": { "enabled": false },
+      "mcp": { "enabled": false },
+      "nosql_injection": { "enabled": false },
+      "prototype_pollution": { "enabled": false },
+      "tenant_idor": { "enabled": false }
+    }
+  },
+  "g2_performance": {
+    "enabled": false,
+    "no_input_allow_path_ns_max": 1000,
+    "classic_check_4kb_p99_us_max": 50,
+    "llm_scan_32kb_p99_us_max": 1000,
+    "added_request_p99_ms_max": 1.0,
+    "throughput_loss_max": 0.03,
+    "added_memory_mb_max": 30,
+    "regression_vs_baseline_max": 0.10,
+    "onnx": { "enabled": false, "p99_ms_max": 25, "memory_mb_max": 150 }
+  },
+  "g3_fail_open": { "enabled": false, "app_visible_errors_max": 0 },
+  "g4_privacy": { "enabled": false, "canary_hits_max": 0, "token_in_logs_max": 0 },
+  "g5_parity": { "enabled": false, "mismatches_max": 0 },
+  "g6_standalone": {
+    "enabled": false,
+    "outbound_connections_without_token_max": 0,
+    "schema_violations_max": 0
+  },
+  "release": {
+    "mutation_testing": { "enabled": false, "score_min": 0.80 }
+  }
+}

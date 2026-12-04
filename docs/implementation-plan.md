@@ -151,7 +151,7 @@ A blocked HTTP request returns `403` with `{"error": "request_blocked", "request
 | 5. Parity | Rust, Python and Node return identical verdict, rule and redacted text for every corpus case |
 | 6. Standalone and reporting | With no token and the network disabled, sample apps block the attack suite and make zero outbound connections; with a token, events, heartbeat and inventory reach the mock server and validate against `spec/`; the same suite passes through each exporter adapter; a policy-file change applies without restart |
 
-Two measurement rules keep Gate 2 from being flaky. In `check` and `verify`, performance is measured as instruction counts for microbenchmarks and as an interleaved with-and-without comparison in the same run for sample apps, so a busy machine does not fail the gate. Absolute time thresholds are enforced only in `release`, on a dedicated runner.
+Two measurement rules keep Gate 2 from being flaky. In `check` and `verify`, performance is measured as instruction counts for microbenchmarks and as an interleaved with-and-without comparison in the same run for sample apps, so a busy machine does not fail the gate. Absolute times are recorded in the report for information; they do not fail a gate, because shared CI runners are too noisy.
 
 `release` also runs mutation testing on the detectors: at least 80% of injected faults must be caught by the tests. This guards against tests that pass without checking anything.
 
@@ -161,7 +161,7 @@ Set-up instructions are in [eval-loop-setup.md](./eval-loop-setup.md).
 
 - **Test first.** A task starts by adding corpus cases or tests that fail, then the code.
 - **Thresholds are locked.** The numbers in `evals/thresholds.json` are set by a person. CI compares the file to the main branch and fails on any changed number or any gate switched off. The building agent may switch a gate on when its milestone is complete, nothing else.
-- **Held-out corpus is outside the repository.** CI fetches it with a secret, and reports only per-rule totals. Case contents never reach the agent.
+- **Held-out corpus is outside the repository.** It lives in a separate private repository whose own workflow runs it against this code and shows only per-rule totals. Case contents never reach the agent.
 - **Baseline ratchet.** `evals/baseline.json` records test count and performance. It is updated only by CI on merge.
 - **No model as judge.** Every gate is deterministic code. New adversarial cases are generated offline, reviewed by a person, and added to the held-out corpus.
 - **Corpus cases need a source.** Each case records where it came from (public payload list, tool output, real-world report), so the agent cannot pass by writing cases to fit the code.
@@ -176,10 +176,10 @@ Each task lists what is built and the test that proves it. A milestone is comple
 | Task | Build | Done when |
 | --- | --- | --- |
 | 0.1 | Workspace: Cargo, Python (maturin), Node (TypeScript); `justfile`; CI on Linux glibc and musl, macOS, Windows, x64 and arm64 | `just check` runs and passes on an empty workspace in CI |
-| 0.2 | `evals/runner`, `thresholds.json`, `baseline.json`, Gate 0 checks, `AGENTS.md`, `progress.md` | A deliberately added `unwrap` in the core and a loosened threshold each fail CI |
+| 0.2 | `evals/runner`, gate scripts reading the existing `evals/thresholds.json`, `baseline.json`, Gate 0 checks, `progress.md` | A deliberately added `unwrap` in the core and a loosened threshold each fail CI |
 | 0.3 | `spec/`: JSON Schemas for events, heartbeat, inventory, config | Schemas validate; example documents in the requirements doc pass them |
 | 0.4 | Mock Zasp server: firewall endpoints, the five existing read endpoints, fault injection, canary scanner | Its own tests cover 200, 304, 401, 429, 5xx, slow response, and rejection of a payload containing a canary |
-| 0.5 | Corpus format and runner; 50 seed cases per classic rule with sources | Runner reports 0% detection against a stub engine |
+| 0.5 | Corpus format and runner; 50 seed cases per classic rule with sources. The runner also accepts `--tier heldout --corpus-dir <dir> --report <file>` and writes per-rule totals only (attacks total and blocked, benign total and blocked) | Runner reports 0% detection against a stub engine; the held-out mode produces a totals-only report from a sample directory |
 
 ### M1. One rule, end to end, both languages
 

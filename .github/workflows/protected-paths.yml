@@ -1,0 +1,99 @@
+name: protected-paths
+
+# Runs the version of this file on the base branch, so a pull request cannot
+# change the check that judges it. It reads the diff through the API and never
+# checks out or runs code from the pull request.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  guard:
+    name: protected-paths
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check files that define passing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'eval-change-approved') }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          def gh(*args):
+              out = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+              return out.returncode, out.stdout
+
+          repo, pr = os.environ["REPO"], os.environ["PR"]
+          files, page = [], 1
+          while True:
+              code, out = gh(f"repos/{repo}/pulls/{pr}/files?per_page=100&page={page}")
+              if code != 0:
+                  sys.exit("could not list pull request files")
+              batch = json.loads(out)
+              files += batch
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          # Existing files here may not be modified, removed or renamed.
+          # New files are allowed, so milestone M0 can create the gates and CI.
+          locked = re.compile(r"^(evals/gates/|evals/baseline\.json$|\.github/|\.cursor/|\.claude/|AGENTS\.md$|CLAUDE\.md$)")
+          problems = []
+          for f in files:
+              names = [f["filename"], f.get("previous_filename") or ""]
+              if f["status"] != "added" and any(locked.match(n) for n in names if n):
+                  problems.append(f'{f["status"]}: {f["filename"]}')
+
+          def load(owner_repo, sha):
+              code, out = gh("-H", "Accept: application/vnd.github.raw",
+                             f"repos/{owner_repo}/contents/evals/thresholds.json?ref={sha}")
+              return json.loads(out) if code == 0 else None
+
+          def compare(old, new, path=""):
+              if isinstance(old, dict) and isinstance(new, dict):
+                  for key in sorted(set(old) | set(new)):
+                      here = f"{path}.{key}" if path else key
+                      if key not in new:
+                          problems.append(f"thresholds: removed {here}")
+                      elif key not in old:
+                          problems.append(f"thresholds: added {here}")
+                      else:
+                          compare(old[key], new[key], here)
+              elif old != new:
+                  switched_on = path.endswith("enabled") and old is False and new is True
+                  if not switched_on:
+                      problems.append(f"thresholds: {path} changed from {old!r} to {new!r}")
+
+          if any(f["filename"] == "evals/thresholds.json" for f in files):
+              old = load(repo, os.environ["BASE_SHA"])
+              new = load(os.environ["HEAD_REPO"], os.environ["HEAD_SHA"])
+              if old is None:
+                  pass  # first version of the file
+              elif new is None:
+                  problems.append("thresholds: file removed or unreadable")
+              else:
+                  compare(old, new)
+
+          if not problems:
+              print("No protected file was changed.")
+              sys.exit(0)
+          print("Protected files changed:")
+          for p in problems:
+              print("  -", p)
+          if os.environ.get("APPROVED") == "true":
+              print("Label eval-change-approved is present; allowing.")
+              sys.exit(0)
+          print("These files define what passing means. The owner can allow this "
+                "change by adding the label eval-change-approved to the pull request.")
+          sys.exit(1)
+          PY

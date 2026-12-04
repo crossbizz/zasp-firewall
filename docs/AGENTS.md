@@ -15,7 +15,7 @@ It is one Rust detection core with a thin agent per language (Python and Node.js
 | `crates/zasp-core/` | All detection, policy and event logic. No I/O, no threads, no `unsafe` |
 | `crates/zasp-core-wasm/`, `crates/zasp-py/` | Bindings. Type conversion only |
 | `packages/python/`, `packages/node/` | Hooks, middleware, request context, network I/O |
-| `corpus/` | Attack and benign cases shared by every language |
+| `corpus/` | Attack and benign cases shared by every language. A separate held-out corpus exists that you cannot see; you are told only its totals |
 | `spec/` | JSON Schemas for events, heartbeat, inventory |
 | `e2e/`, `bench/`, `tools/` | Sample apps, benchmarks, mock Zasp server |
 | `evals/` | Gates, thresholds, baseline, reports |
@@ -74,6 +74,8 @@ These hold for every change. Each one protects a promise the product makes.
 `evals/thresholds.json`, `evals/baseline.json`, `evals/gates/`, `.github/`, `.cursor/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`.
 
 They define what passing means. If a threshold looks wrong or unreachable, record the numbers you measured under "Blocked" in `progress.md`.
+
+A check on every pull request (`protected-paths`) fails if you modify them. Never add the label `eval-change-approved`; only the owner does. You may create new files under `evals/gates/` and `.github/` when a task calls for them.
 
 One exception: in `evals/thresholds.json` you may change a gate's `enabled` from `false` to `true` when its milestone is complete. You may never change it back, and never change a number. Gate 0 enforces this.
 

@@ -23,9 +23,9 @@ Start here:
    do not redo finished work. If it does not exist, begin at task 0.1.
 
 Milestone M0 comes first and builds the evaluation loop itself: the justfile, the
-runner, the seven gate scripts, thresholds.json, baseline.json, the schemas, the mock
-Zasp server and the corpus runner. Use the thresholds in section 3.2 of the plan exactly
-as written. Before leaving M0, prove the loop catches each of these, then remove the
+runner, the seven gate scripts, baseline.json, the schemas, the mock Zasp server and
+the corpus runner. evals/thresholds.json already exists: read your pass marks from it
+and do not edit it, except to switch a gate on when its milestone is complete. Before leaving M0, prove the loop catches each of these, then remove the
 change: an unwrap() in crates/zasp-core, a loosened threshold, a skipped test, and a
 planted canary value sent to the mock server. Record the four results in progress.md.
 Every later task is judged by this loop, so do not move on until it works.
@@ -46,8 +46,9 @@ in progress.md with exactly what is needed, and continue with tasks that do not 
 on it:
 - the specification of Zasp's existing sensor ingest path (one exporter adapter in 6.2)
 - the test against a real Zasp deployment (6.6)
-- the held-out corpus repository, branch protection, the CODEOWNERS reviewer name and
-  the dedicated performance runner
+- adding the CI check you create in M0 to the required checks on main
+- held-out results: a separate private repository runs unseen cases against your
+  branches; I will give you per-rule totals when I have them
 - agreeing the ONNX classifier thresholds after you have measured them (5.4)
 
 If a task is still red after three genuinely different approaches, follow "When you

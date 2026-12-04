@@ -20,7 +20,7 @@ agent edits code ──► just check (seconds) ──► fail: agent reads the 
 Three things make it trustworthy:
 
 - **The agent runs the checks; CI decides.** Local commands are for fast feedback. Only CI on the pull request counts.
-- **The agent cannot change what "pass" means.** Thresholds, gate code and CI configuration need human approval to change.
+- **The agent cannot change what "pass" means.** Thresholds, gate code and CI configuration are locked by a check the agent cannot edit.
 - **Some tests are ones the agent has never seen.** The held-out corpus is run where the agent has no access.
 
 ## 2. The gates, and whether they are the right ones
@@ -124,16 +124,37 @@ The full file is at [AGENTS.md](./AGENTS.md) in this folder. Copy it to the repo
 /AGENTS.md               @your-reviewer
 ```
 
-## 4. One-time set-up by a person
+## 4. One-time set-up (done)
 
-1. **Branch protection on `main`**: require the CI check, require code-owner review, no direct pushes.
-2. **Create the held-out repository** (private, for example `zasp-firewall-heldout`). It holds the unseen corpus and its own workflow.
-3. **Run held-out tests from that repository, not this one.** Its workflow is triggered when a pull request opens here, checks out the pull request, runs the corpus against it, and posts back only a status with per-rule totals. The agent's credentials must not have access to that repository or its logs. Running the held-out corpus inside this repository's CI is not enough, because code under test could print the cases.
-4. **Seed the held-out corpus** with cases from sources the development corpus does not use. Add to it whenever a real-world miss or false positive is found. Never copy a held-out case into `corpus/`.
-5. **Dedicated runner for performance** (any fixed machine type) so absolute timing in `release` is stable.
-6. **Baseline update job**: on merge to `main`, CI writes the new test count and performance numbers to `evals/baseline.json`.
+This was carried out during planning. Nothing here needs repeating.
 
-The held-out repository can wait until milestone M2. Until then Gate 1 measures only cases the agent can see, which is acceptable for the first SQL slice but not beyond it.
+| Item | State |
+| --- | --- |
+| `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/eval-loop.mdc` at the repository root | In place |
+| `.claude/settings.json` stop hook | In place. Does nothing until the `justfile` exists |
+| `evals/thresholds.json` | In place, with the plan's numbers. Every gate except hygiene starts disabled |
+| `.github/CODEOWNERS` | In place, naming the repository owner |
+| `.github/workflows/protected-paths.yml` | In place. See below |
+| Branch protection on `main` | Requires the `protected-paths` check; force pushes and deletion blocked |
+| Held-out repository | `crossbizz/zasp-firewall-heldout`, private, seeded for SQL injection only |
+
+**The protected-paths check.** The repository has a single owner, so "a second person must approve" is not available. Instead, a workflow that always runs from the `main` branch's copy inspects each pull request's diff and fails if it modifies an existing file under `evals/gates/`, `.github/`, `.cursor/`, `.claude/`, or `evals/baseline.json`, `AGENTS.md`, `CLAUDE.md`. For `evals/thresholds.json` it allows exactly one kind of change: an `enabled` value going from `false` to `true`. New files are allowed, so milestone M0 can create the gate scripts and CI. When a protected file genuinely needs to change, the owner adds the label `eval-change-approved` to the pull request.
+
+**The held-out repository.** Its workflow runs nightly and on demand. It checks out `main` and each open pull request branch of this repository (never forks) and calls:
+
+```
+python evals/runner.py --tier heldout --corpus-dir <dir> --report <file>
+```
+
+The report must contain per-rule totals only: attacks total and blocked, benign total and blocked. Results appear in that repository's Actions run summary. Passing the totals to the agent is manual: copy the totals, never the cases.
+
+**No dedicated performance runner.** Gate 2 passes or fails on instruction counts and same-run comparisons, which are stable on shared runners. Absolute times are recorded in the report for information.
+
+**Still to do, later:**
+
+- After milestone M0 merges, add the new CI check to the required checks on `main`.
+- Add held-out cases for the other rules before each one's gate is enabled. Use sources the development corpus does not use.
+- The repository is public. Anyone can read the plan and the code. Change the visibility in the repository settings if that is not intended.
 
 ## 5. Agent-specific wiring
 

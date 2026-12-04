@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f justfile ] && command -v just >/dev/null 2>&1; then just check 1>&2 || exit 2; fi"
+          }
+        ]
+      }
+    ]
+  }
+}
