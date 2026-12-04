@@ -88,6 +88,8 @@ def _run_python_standalone() -> tuple[int, list[str]]:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             check=False,
         )
@@ -142,6 +144,8 @@ def _run_node_standalone() -> tuple[int, list[str]]:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
 
         stdout_lines: list[str] = []
