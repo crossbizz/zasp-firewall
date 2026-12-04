@@ -11,3 +11,6 @@ pymysql>=1.1
 uvicorn>=0.30
 openai>=1.50
 anthropic>=0.40
+mcp>=1.2
+pydantic>=2.7
+starlette>=0.37
