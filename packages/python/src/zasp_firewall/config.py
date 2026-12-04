@@ -96,6 +96,7 @@ class AgentConfig:
                 "path_traversal": {"mode": rule_mode, "failure_mode": "open"},
                 "ssrf": {"mode": rule_mode, "failure_mode": "open"},
                 "nosql_injection": {"mode": rule_mode, "failure_mode": "open"},
+                "prototype_pollution": {"mode": rule_mode, "failure_mode": "open"},
                 "injection.instruction_override": {"mode": inj_mode, "failure_mode": "open"},
                 "injection.role_switch": {"mode": inj_mode, "failure_mode": "open"},
                 "injection.prompt_extraction": {"mode": inj_mode, "failure_mode": "open"},

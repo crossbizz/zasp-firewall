@@ -231,8 +231,22 @@ impl Engine {
             SinkKind::Nosql => {
                 crate::detectors::nosql::detect_nosql_injection(inputs, dialect, payload).is_some()
             }
-            SinkKind::Ingress | SinkKind::Llm | SinkKind::Mcp => false,
+            SinkKind::Ingress => crate::detectors::prototype_pollution::detect_prototype_pollution(
+                inputs, dialect, payload,
+            )
+            .is_some(),
+            SinkKind::Llm | SinkKind::Mcp => false,
         }
+    }
+
+    /// Zero-allocation fast pre-check for ingress prototype pollution on raw UTF-8 bytes.
+    /// Returns `false` when guaranteed `Allow` (disabled, kill-switched, or no candidate bytes).
+    pub fn quick_may_pollute_prototype(&self, dialect: Option<&str>, payload: &[u8]) -> bool {
+        let cfg = self.config();
+        if cfg.is_kill_switched() || payload.len() > cfg.max_payload_scan_bytes {
+            return false;
+        }
+        crate::detectors::prototype_pollution::quick_may_pollute_prototype_bytes(dialect, payload)
     }
 
     fn detect_sink(
@@ -303,7 +317,20 @@ impl Engine {
                     Some(matched),
                 )
             }),
-            SinkKind::Ingress | SinkKind::Llm | SinkKind::Mcp => None,
+            SinkKind::Ingress => crate::detectors::prototype_pollution::detect_prototype_pollution(
+                req.inputs,
+                req.dialect,
+                req.payload,
+            )
+            .map(|matched| {
+                (
+                    crate::detectors::prototype_pollution::RULE_PROTOTYPE_POLLUTION,
+                    EventCategory::Injection,
+                    Severity::High,
+                    Some(matched),
+                )
+            }),
+            SinkKind::Llm | SinkKind::Mcp => None,
         }
     }
 }

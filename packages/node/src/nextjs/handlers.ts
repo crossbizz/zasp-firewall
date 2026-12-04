@@ -6,6 +6,11 @@ import {
 import { isFirewallBlockedError } from "../fail-open.js";
 import { checkHookCompatibility } from "../hooks/compatibility.js";
 import { protect } from "../index.js";
+import {
+  checkParsedObjectPrototypePollution,
+  checkRawBodyPrototypePollution,
+  checkRequestQueryPrototypePollution,
+} from "../ingress/prototype-pollution.js";
 import { getRuntime } from "../runtime.js";
 import { resolveBlockedResponse } from "../ux.js";
 import type { WireInput } from "../wasm.js";
@@ -140,11 +145,18 @@ function createInputCollector(): {
   return { inputs, add, flatten };
 }
 
+interface ExtractedWebRequest {
+  ctx: RequestContext;
+  rawUrl: string;
+  rawBody: string;
+  contentType: string;
+}
+
 async function extractWebRequestContext(
   request: Request,
   context: NextRouteContext | undefined,
   options: WithZaspRouteOptions,
-): Promise<RequestContext> {
+): Promise<ExtractedWebRequest> {
   const collector = createInputCollector();
   let pathname = options.route ?? "";
   try {
@@ -214,6 +226,7 @@ async function extractWebRequestContext(
   }
 
   const method = (request.method ?? "GET").toUpperCase();
+  let rawBody = "";
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
     try {
       const cloned = request.clone();
@@ -222,6 +235,7 @@ async function extractWebRequestContext(
         rawText.length > 0 &&
         Buffer.byteLength(rawText, "utf8") <= MAX_BODY_CAPTURE_BYTES
       ) {
+        rawBody = rawText;
         if (contentType.includes("application/json")) {
           collector.flatten("body", "", JSON.parse(rawText));
         } else if (contentType.includes("application/x-www-form-urlencoded")) {
@@ -248,7 +262,12 @@ async function extractWebRequestContext(
   if (agentId) {
     ctx.agentId = agentId;
   }
-  return ctx;
+  return {
+    ctx,
+    rawUrl: request.url ?? "",
+    rawBody,
+    contentType,
+  };
 }
 
 /**
@@ -266,19 +285,31 @@ export function withZaspRoute<
     request: TReq,
     context?: TCtx,
   ): Promise<Response> {
-    let ctx: RequestContext;
+    let extracted: ExtractedWebRequest;
     try {
-      ctx = await extractWebRequestContext(request, context, options);
+      extracted = await extractWebRequestContext(request, context, options);
     } catch {
-      ctx = new RequestContext({
-        method: request?.method ?? "GET",
-        route: options.route ?? "",
-      });
+      extracted = {
+        ctx: new RequestContext({
+          method: request?.method ?? "GET",
+          route: options.route ?? "",
+        }),
+        rawUrl: request?.url ?? "",
+        rawBody: "",
+        contentType: "",
+      };
     }
+    const { ctx, rawUrl, rawBody, contentType } = extracted;
 
     getRuntime().stats.recordRequest();
     try {
-      return await runWithContext(ctx, () => handler(request, context));
+      return await runWithContext(ctx, () => {
+        checkRequestQueryPrototypePollution(ctx, "next", rawUrl);
+        if (rawBody) {
+          checkRawBodyPrototypePollution(ctx, "next", contentType, rawBody);
+        }
+        return handler(request, context);
+      });
     } catch (err) {
       if (isFirewallBlockedError(err)) {
         const requestId = err.requestId ?? ctx.requestId;
@@ -351,7 +382,13 @@ export function withZaspPagesApi<
 
     getRuntime().stats.recordRequest();
     try {
-      return await runWithContext(ctx, () => handler(req, res));
+      return await runWithContext(ctx, () => {
+        checkRequestQueryPrototypePollution(ctx, "next", req.url);
+        if (req.body !== undefined) {
+          checkParsedObjectPrototypePollution(ctx, "next", req.body, "body");
+        }
+        return handler(req, res);
+      });
     } catch (err) {
       if (isFirewallBlockedError(err)) {
         sendPagesBlockedResponse(res, err.requestId ?? ctx.requestId, ctx);

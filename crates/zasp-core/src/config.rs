@@ -291,6 +291,7 @@ impl Default for Config {
             "path_traversal",
             "ssrf",
             "nosql_injection",
+            "prototype_pollution",
         ] {
             rules.insert(rule_id.to_string(), RulePolicy::new(RuleMode::Block));
         }

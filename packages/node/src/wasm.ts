@@ -53,6 +53,12 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_check_json_fast(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_quick_allow_bin(handle: number, bufPtr: number, bufLen: number): number;
+  zasp_engine_quick_ingress_pp(
+    handle: number,
+    dialectCode: number,
+    bufPtr: number,
+    bufLen: number,
+  ): number;
   zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
@@ -201,7 +207,7 @@ export class WasmCoreEngine {
       const dummyInputs = [{ source: "query", path: "q", value: "warmup" }];
       const warmupId = crypto.randomUUID();
       const warmupTs = new Date().toISOString();
-      for (const sink of ["sql", "shell", "path", "ssrf", "nosql"] as const) {
+      for (const sink of ["sql", "shell", "path", "ssrf", "nosql", "ingress"] as const) {
         this.check({
           inputs: dummyInputs,
           sink_kind: sink,
@@ -301,7 +307,9 @@ export class WasmCoreEngine {
             ? 3
             : sinkKind === "ssrf"
               ? 4
-              : 0;
+              : sinkKind === "ingress"
+                ? 5
+                : 0;
     if (kindCode === 0 || inputs.length === 0 || payload.length === 0) {
       return kindCode === 0;
     }
@@ -338,6 +346,49 @@ export class WasmCoreEngine {
         off += w;
       }
       const rc = this.exp.zasp_engine_quick_allow_bin(this.handle, scratchPtr, off);
+      return rc !== 0;
+    } finally {
+      scratchInUse = false;
+    }
+  }
+
+  /**
+   * Zero-allocation fast pre-check for ingress prototype pollution over a raw string or Buffer.
+   * Returns `false` when `zasp-core` guarantees `Allow` without allocating inputs or JSON.
+   */
+  public quickIngressPpNeeded(
+    dialect: "json" | "query" | "form",
+    payload: string | Uint8Array,
+  ): boolean {
+    this.ensureOpen();
+    if (payload.length === 0) {
+      return false;
+    }
+    const dialectCode = dialect === "json" ? 1 : dialect === "query" ? 2 : 3;
+    const isBytes = typeof payload !== "string";
+    const maxLen = isBytes ? payload.byteLength : payload.length * 3;
+    if (scratchInUse || maxLen > SCRATCH_CAP) {
+      return true;
+    }
+    if (scratchPtr === 0) {
+      scratchPtr = this.exp.zasp_alloc(SCRATCH_CAP);
+    }
+    scratchInUse = true;
+    try {
+      const mem = new Uint8Array(this.exp.memory.buffer, scratchPtr, SCRATCH_CAP);
+      let written: number;
+      if (isBytes) {
+        mem.set(payload, 0);
+        written = payload.byteLength;
+      } else {
+        written = encoder.encodeInto(payload, mem).written;
+      }
+      const rc = this.exp.zasp_engine_quick_ingress_pp(
+        this.handle,
+        dialectCode,
+        scratchPtr,
+        written,
+      );
       return rc !== 0;
     } finally {
       scratchInUse = false;

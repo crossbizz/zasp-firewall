@@ -1,4 +1,5 @@
 import diagnosticsChannel from "node:diagnostics_channel";
+import { PassThrough, Readable } from "node:stream";
 import {
   type IncomingRequestLike,
   RequestContext,
@@ -10,12 +11,19 @@ import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
 } from "../hooks/compatibility.js";
+import {
+  ZASP_BODY_PP_CHECKED,
+  checkParsedObjectPrototypePollution,
+  checkRawBodyBufferPrototypePollution,
+  checkRequestQueryPrototypePollution,
+} from "../ingress/prototype-pollution.js";
 import { getRuntime } from "../runtime.js";
 import { resolveBlockedResponse } from "../ux.js";
 
 const FASTIFY_INSTANCE_HOOKED = Symbol.for("zasp.firewall.fastify.instance.v1");
 const FASTIFY_FACTORY_HOOKED = Symbol.for("zasp.firewall.fastify.factory.v1");
 const FASTIFY_CHANNEL_SUBSCRIBED = Symbol.for("zasp.firewall.fastify.channel.v1");
+const MAX_PREPARSE_BYTES = 64 * 1024;
 
 interface FastifyReplyLike {
   sent?: boolean;
@@ -31,14 +39,7 @@ type FastifyErrorHandler = (
 ) => unknown;
 
 interface FastifyInstanceLike {
-  addHook: (
-    name: string,
-    fn: (
-      request: IncomingRequestLike,
-      reply: FastifyReplyLike,
-      done: (err?: unknown) => void,
-    ) => void,
-  ) => unknown;
+  addHook: (name: string, fn: (...args: unknown[]) => void) => unknown;
   setErrorHandler: (handler: FastifyErrorHandler) => unknown;
   errorHandler?: FastifyErrorHandler;
   [FASTIFY_INSTANCE_HOOKED]?: boolean;
@@ -90,7 +91,9 @@ export function attachFastifyHooks(instance: unknown): void {
   }
   app[FASTIFY_INSTANCE_HOOKED] = true;
 
-  app.addHook("onRequest", (request, _reply, done) => {
+  app.addHook("onRequest", (rawReq, _reply, rawDone) => {
+    const request = rawReq as IncomingRequestLike;
+    const done = rawDone as (err?: unknown) => void;
     if (getRequestContext()) {
       done();
       return;
@@ -98,8 +101,125 @@ export function attachFastifyHooks(instance: unknown): void {
     const ctx = new RequestContext({ req: request });
     getRuntime().stats.recordRequest();
     runWithContext(ctx, () => {
+      try {
+        checkRequestQueryPrototypePollution(ctx, "fastify", request.url);
+      } catch (err) {
+        if (isFirewallBlockedError(err)) {
+          done(err);
+          return;
+        }
+      }
       done();
     });
+  });
+
+  app.addHook("preParsing", (rawReq, _reply, rawPayload, rawDone) => {
+    const request = rawReq as IncomingRequestLike;
+    const payload = rawPayload as NodeJS.ReadableStream | undefined;
+    const done = rawDone as (err?: unknown, stream?: NodeJS.ReadableStream) => void;
+    const ctx = getRequestContext();
+    if (!ctx || !payload || typeof payload.on !== "function") {
+      done(null, payload);
+      return;
+    }
+    if (ctx.method === "GET" || ctx.method === "HEAD" || ctx.method === "OPTIONS") {
+      done(null, payload);
+      return;
+    }
+    const ct = String(request.headers?.["content-type"] ?? "").toLowerCase();
+    if (!ct.includes("json") && !ct.includes("x-www-form-urlencoded")) {
+      done(null, payload);
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let settled = false;
+    let passthrough: PassThrough | undefined;
+
+    const onData = (chunk: Buffer | string): void => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (passthrough) {
+        passthrough.write(buf);
+        return;
+      }
+      totalBytes += buf.length;
+      if (totalBytes > MAX_PREPARSE_BYTES) {
+        passthrough = new PassThrough();
+        for (const prev of chunks) {
+          passthrough.write(prev);
+        }
+        chunks.length = 0;
+        passthrough.write(buf);
+        if (!settled) {
+          settled = true;
+          done(null, passthrough);
+        }
+        return;
+      }
+      chunks.push(buf);
+    };
+
+    const onEnd = (): void => {
+      if (passthrough) {
+        passthrough.end();
+        return;
+      }
+      if (settled) {
+        return;
+      }
+      settled = true;
+      const full = Buffer.concat(chunks);
+      (request as Record<symbol, unknown>)[ZASP_BODY_PP_CHECKED] = true;
+      try {
+        if (full.length > 0) {
+          checkRawBodyBufferPrototypePollution(ctx, "fastify", ct, full);
+        }
+      } catch (err) {
+        if (isFirewallBlockedError(err)) {
+          done(err);
+          return;
+        }
+      }
+      done(null, Readable.from(full.length > 0 ? [full] : []));
+    };
+
+    const onError = (err: unknown): void => {
+      if (passthrough) {
+        passthrough.destroy(err instanceof Error ? err : new Error(String(err)));
+        return;
+      }
+      if (!settled) {
+        settled = true;
+        done(err);
+      }
+    };
+
+    payload.on("data", onData);
+    payload.on("end", onEnd);
+    payload.on("error", onError);
+  });
+
+  app.addHook("preHandler", (rawReq, _reply, rawDone) => {
+    const request = rawReq as IncomingRequestLike;
+    const done = rawDone as (err?: unknown) => void;
+    const ctx = getRequestContext();
+    if (
+      ctx &&
+      request.body !== undefined &&
+      !(request as Record<symbol, unknown>)[ZASP_BODY_PP_CHECKED]
+    ) {
+      (request as Record<symbol, unknown>)[ZASP_BODY_PP_CHECKED] = true;
+      try {
+        checkParsedObjectPrototypePollution(ctx, "fastify", request.body, "body");
+      } catch (err) {
+        if (isFirewallBlockedError(err)) {
+          done(err);
+          return;
+        }
+      }
+    }
+    done();
   });
 
   const origSetErrorHandler = app.setErrorHandler.bind(app);
