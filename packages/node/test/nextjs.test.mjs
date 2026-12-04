@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 import {
@@ -24,8 +25,9 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../../..");
+const req = createRequire(import.meta.url);
 const NEXT_APP_DIR = path.resolve(REPO_ROOT, "e2e/node_nextjs");
-const NEXT_BIN = path.resolve(REPO_ROOT, "packages/node/node_modules/.bin/next");
+const NEXT_BIN = req.resolve("next/dist/bin/next");
 const REGISTER_PATH = path.resolve(REPO_ROOT, "packages/node/dist/register.js");
 
 function createMemoryDb() {
@@ -272,20 +274,23 @@ test("Real Next.js production build blocks attacks on App Router + Pages Router 
   const nodeModulesSrc = path.resolve(REPO_ROOT, "packages/node/node_modules");
   const appNodeModules = path.join(appCopy, "node_modules");
   fs.mkdirSync(appNodeModules, { recursive: true });
+  const dirLinkType = process.platform === "win32" ? "junction" : "dir";
   for (const entry of fs.readdirSync(nodeModulesSrc)) {
-    if (entry === "@zasp") continue;
-    fs.symlinkSync(
-      path.join(nodeModulesSrc, entry),
-      path.join(appNodeModules, entry),
-      "dir",
-    );
+    if (entry === "@zasp" || entry === ".package-lock.json") continue;
+    const srcPath = path.join(nodeModulesSrc, entry);
+    const dstPath = path.join(appNodeModules, entry);
+    if (fs.statSync(srcPath).isDirectory()) {
+      fs.symlinkSync(srcPath, dstPath, dirLinkType);
+    } else {
+      fs.copyFileSync(srcPath, dstPath);
+    }
   }
   const zaspScopeDir = path.join(appNodeModules, "@zasp");
   fs.mkdirSync(zaspScopeDir, { recursive: true });
   fs.symlinkSync(
     path.resolve(REPO_ROOT, "packages/node"),
     path.join(zaspScopeDir, "firewall"),
-    "dir",
+    dirLinkType,
   );
 
   const runNextBuild = (distDir, extraEnv) => {
@@ -471,10 +476,29 @@ test("Real Next.js production build blocks attacks on App Router + Pages Router 
       console.warn = origWarn;
     }
   } finally {
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill("SIGTERM");
-      await new Promise((r) => setTimeout(r, 150));
+    if (serverProc && serverProc.exitCode === null) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            serverProc.kill("SIGKILL");
+          } catch {
+            // already exited
+          }
+          resolve();
+        }, 2000);
+        timer.unref?.();
+        serverProc.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        try {
+          serverProc.kill("SIGTERM");
+        } catch {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
     }
-    fs.rmSync(workDir, { recursive: true, force: true });
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });

@@ -19,9 +19,9 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../../..");
-const PRISMA_BIN = path.resolve(REPO_ROOT, "packages/node/node_modules/.bin/prisma");
-const FIXTURE_SCHEMA = path.resolve(HERE, "fixtures/prisma/schema.prisma");
 const req = createRequire(import.meta.url);
+const PRISMA_BIN = req.resolve("prisma/build/index.js");
+const FIXTURE_SCHEMA = path.resolve(HERE, "fixtures/prisma/schema.prisma");
 
 function createTables(dbPath) {
   const db = new Database(dbPath);
@@ -56,12 +56,12 @@ function generateTestPrismaClient(workDir) {
   fs.symlinkSync(
     path.resolve(REPO_ROOT, "packages/node/node_modules"),
     path.join(workDir, "node_modules"),
-    "dir",
+    process.platform === "win32" ? "junction" : "dir",
   );
   const rawSchema = fs.readFileSync(FIXTURE_SCHEMA, "utf8");
   fs.writeFileSync(
     schemaCopy,
-    rawSchema.replace("./generated-client", outDir),
+    rawSchema.replace("./generated-client", outDir.replace(/\\/g, "/")),
     "utf8",
   );
   const res = spawnSync(
