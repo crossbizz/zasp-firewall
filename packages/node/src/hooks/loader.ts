@@ -5,6 +5,7 @@ import {
   installFastifyChannelHook,
 } from "../middleware/fastify.js";
 import { hookAnthropicModule } from "./anthropic.js";
+import { hookBedrockModule } from "./bedrock.js";
 import { hookBetterSqlite3Module } from "./better-sqlite3.js";
 import { installChildProcessHook } from "./child-process.js";
 import { installDnsHook } from "./dns.js";
@@ -16,6 +17,7 @@ import { hookMysql2Module } from "./mysql2.js";
 import { installNetHook } from "./net.js";
 import { hookOpenAIModule } from "./openai.js";
 import { hookPgModule } from "./pg.js";
+import { hookPrismaModule } from "./prisma.js";
 
 const LOADER_INSTALLED = Symbol.for("zasp.firewall.nodeLoader.v1");
 const ESM_HOOK_CB = Symbol.for("zasp.firewall.applyEsmHook.v1");
@@ -26,8 +28,10 @@ type TargetPackage =
   | "pg"
   | "mysql2"
   | "better-sqlite3"
+  | "@prisma/client"
   | "openai"
   | "@anthropic-ai/sdk"
+  | "@aws-sdk/client-bedrock-runtime"
   | "@modelcontextprotocol/sdk/client"
   | "@modelcontextprotocol/sdk/server";
 
@@ -83,6 +87,21 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
     return "better-sqlite3";
   }
   if (
+    norm === "@prisma/client" ||
+    norm === "@prisma/client/runtime/library.js" ||
+    norm === "@prisma/client/runtime/client.js" ||
+    norm === "@prisma/client/runtime/binary.js" ||
+    norm.endsWith("/runtime/library.js") ||
+    norm.endsWith("/runtime/client.js") ||
+    norm.endsWith("/runtime/binary.js") ||
+    norm.endsWith("/node_modules/@prisma/client/index.js") ||
+    norm.endsWith("/node_modules/@prisma/client/default.js") ||
+    norm.endsWith("/node_modules/.prisma/client/index.js") ||
+    norm.endsWith("/node_modules/.prisma/client/default.js")
+  ) {
+    return "@prisma/client";
+  }
+  if (
     norm === "openai" ||
     norm.endsWith("/node_modules/openai/index.js") ||
     norm.endsWith("/node_modules/openai/index.mjs") ||
@@ -97,6 +116,14 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
     norm.endsWith("/node_modules/@anthropic-ai/sdk")
   ) {
     return "@anthropic-ai/sdk";
+  }
+  if (
+    norm === "@aws-sdk/client-bedrock-runtime" ||
+    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-cjs/index.js") ||
+    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-es/index.js") ||
+    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime")
+  ) {
+    return "@aws-sdk/client-bedrock-runtime";
   }
   if (
     norm === "@modelcontextprotocol/sdk/client/index.js" ||
@@ -142,11 +169,16 @@ function applyHook(
       case "better-sqlite3":
         hookBetterSqlite3Module(exportsObj, opts);
         return exportsObj;
+      case "@prisma/client":
+        return hookPrismaModule(exportsObj, opts);
       case "openai":
         hookOpenAIModule(exportsObj, opts);
         return exportsObj;
       case "@anthropic-ai/sdk":
         hookAnthropicModule(exportsObj, opts);
+        return exportsObj;
+      case "@aws-sdk/client-bedrock-runtime":
+        hookBedrockModule(exportsObj, opts);
         return exportsObj;
       case "@modelcontextprotocol/sdk/client":
         hookMcpClientModule(exportsObj, opts);
@@ -257,6 +289,16 @@ function installEsmRegisterHooks(): void {
           return {
             ...result,
             source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@anthropic-ai/sdk", { Anthropic }, ${JSON.stringify(url)});\n`,
+          };
+        }
+        if (norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-es/BedrockRuntimeClient.js")) {
+          const text =
+            typeof result.source === "string"
+              ? result.source
+              : Buffer.from(result.source).toString("utf8");
+          return {
+            ...result,
+            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@aws-sdk/client-bedrock-runtime", { BedrockRuntimeClient }, ${JSON.stringify(url)});\n`,
           };
         }
         if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js")) {

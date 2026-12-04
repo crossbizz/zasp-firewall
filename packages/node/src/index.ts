@@ -10,6 +10,7 @@ import {
 import { FirewallBlockedError } from "./errors.js";
 import { type FaultInjector, setFaultInjector } from "./fail-open.js";
 import { hookAnthropicModule } from "./hooks/anthropic.js";
+import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
 import {
   HOOK_COMPATIBILITY_TABLE,
@@ -26,6 +27,7 @@ import { hookMcpServerModule } from "./hooks/mcp-server.js";
 import { hookMysql2Module } from "./hooks/mysql2.js";
 import { hookOpenAIModule } from "./hooks/openai.js";
 import { hookPgModule } from "./hooks/pg.js";
+import { hookPrismaModule } from "./hooks/prisma.js";
 import {
   hookExpressModule,
   zaspExpressErrorMiddleware,
@@ -42,16 +44,23 @@ import {
   type HookStatus,
   getRuntime,
 } from "./runtime.js";
+import {
+  type CoreVerdict,
+  WasmCoreEngine,
+  type WireMlScoreRequest,
+} from "./wasm.js";
 
 export {
   FirewallBlockedError,
   HOOK_COMPATIBILITY_TABLE,
   HookCircuitBreaker,
+  WasmCoreEngine,
   attachFastifyHooks,
   checkHookCompatibility,
   detectPackageVersion,
   getRuntime,
   hookAnthropicModule,
+  hookBedrockModule,
   hookBetterSqlite3Module,
   hookExpressModule,
   hookFastifyModule,
@@ -60,6 +69,7 @@ export {
   hookMysql2Module,
   hookOpenAIModule,
   hookPgModule,
+  hookPrismaModule,
   parseSemver,
   runWithContext,
   setFaultInjector,
@@ -70,6 +80,7 @@ export {
 export type {
   BlockHandler,
   CircuitBreakerOptions,
+  CoreVerdict,
   FaultInjector,
   HookCompatCheckOptions,
   HookCompatResult,
@@ -77,6 +88,7 @@ export type {
   HookState,
   HookStatus,
   RequestContextInit,
+  WireMlScoreRequest,
 };
 
 export const VERSION = "0.1.0";

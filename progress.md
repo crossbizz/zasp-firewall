@@ -10,7 +10,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
-- **M5–M9**: TODO
+- **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
+- **M6–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -407,6 +408,80 @@ A fresh session can resume directly from the first unfinished task below.
 - **What was enabled**: Flipped `g1_detection.rules.mcp.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=212`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0` across Rust, Python, and Node for all classic + guardrails + MCP corpus cases).
 
+## Milestone M5: Next.js, Prisma, Bedrock and the ONNX classifier
+
+### Task 5.1 — Next.js: App Router and Pages Router request context; bundler plugin / automatic externalizing
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Added `@zasp/firewall/next` subpath export (`packages/node/package.json`) implemented across modular TypeScript files in `packages/node/src/nextjs/`:
+    - `config-plugin.ts`: `withZaspFirewall(nextConfig, options)` bundler plugin merging `ZASP_EXTERNAL_PACKAGES` (`pg`, `mysql2`, `better-sqlite3`, `@prisma/client`, `openai`, `@anthropic-ai/sdk`, `@aws-sdk/client-bedrock-runtime`, `@modelcontextprotocol/sdk`, `@zasp/firewall`, etc.) into `serverExternalPackages` (and Next 14 `experimental.serverComponentsExternalPackages` when present), configuring webpack server `externals` so hooked dependencies are never bundled into server chunks, and emitting `<distDir>/zasp-next-manifest.json` on server build completion.
+    - `handlers.ts`: `withZaspRoute` (App Router handler wrapper extracting query, sync/async route `params`, headers, cookies, and cloned JSON/form/text bodies into `AsyncLocalStorage`, returning `403` `{"error":"request_blocked","request_id":"..."}` without leaking `rule_id`), `withZaspPagesApi` (Pages Router API wrapper with identical context & 403 behavior), and `registerZaspNext` (`instrumentation.ts` startup helper).
+    - `bypass-detection.ts`: `detectNextBundlerBypass` / `getNextBypassReport` inspecting the Next.js production build manifest and compiled `.next/server` chunks at startup, recording `state="bypassed"` in `FirewallRuntime`, and logging actionable warnings when hooked packages were bundled without `withZaspFirewall()`.
+  - Updated `packages/node/src/hooks/compatibility.ts` (added `next` `>=14.0.0,<17.0.0`), `packages/node/src/runtime.ts` (surfaced bypassed hooks in startup log), `.gitignore` (`**/.next/`), and `e2e/sinks.json` (registered `node:nextjs`).
+  - Added real Next.js 15 production sample app in `e2e/node_nextjs/` (App Router `/api/orders` + Pages Router `/api/legacy-orders` + `instrumentation.js` + `next.config.mjs` + `server.mjs`) and full unit + production-build E2E tests in `packages/node/test/nextjs.test.mjs` (4 tests): verified real `next build` + live production server blocks SQLi (GET + POST) and path traversal across both routers with `403`, allows benign requests (`200`), fails open on injected faults (`200`), and detects bundled `openai` in an unexternalized production build at startup.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=216`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 5.2 — Prisma: raw query methods, and the driver-adapter path through the hooked drivers
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed Apache-2.0 `prisma@6.19.3`, `@prisma/client@6.19.3`, and `@prisma/adapter-better-sqlite3@6.19.3` strictly as `devDependencies` in `packages/node/package.json` (runtime `@zasp/firewall` stays zero-dependency).
+  - Implemented `packages/node/src/hooks/prisma.ts` (`hookPrismaModule`, `isInPrismaRawQuery`):
+    - Hooks both direct `PrismaClient` exports and Prisma's runtime `getPrismaClient` factory (using a `Proxy` fallback for esbuild's non-configurable `getPrismaClient` getter export so both default and custom-output generated clients are automatically hooked on `require`).
+    - Wraps `$queryRawUnsafe`, `$executeRawUnsafe`, `$queryRaw`, `$executeRaw`, and `$extends` extended client proxies, inferring SQL dialect (`postgres`/`mysql`/`sqlite`/`generic`) from Prisma's `activeProvider`.
+    - Reconstructs parameterized tagged templates (`$queryRaw` / `$executeRaw`) using placeholders (`?`/`$n`) while inlining nested `Prisma.raw(...)` fragments — producing zero false positives on safe interpolated values while still blocking unsafe `Prisma.raw(userInput)` injection!
+    - Coordinates `AsyncLocalStorage` `isInPrismaRawQuery()` deduplication across `better-sqlite3.ts`, `pg.ts`, and `mysql2.ts` so raw queries on driver-adapter clients emit a single check/event while ordinary Prisma ORM queries flow through the hooked underlying SQL driver.
+  - Wired `@prisma/client` into `packages/node/src/hooks/compatibility.ts` (`>=5.0.0,<8.0.0`), `packages/node/src/hooks/loader.ts`, `packages/node/src/index.ts`, and `e2e/sinks.json` (`node:prisma`).
+  - Added integration tests (`packages/node/test/prisma.test.mjs`, `packages/node/test/fixtures/prisma/schema.prisma`, 2 comprehensive tests) against real generated Prisma Client + real SQLite + `@prisma/adapter-better-sqlite3` verifying: `$queryRawUnsafe`/`$executeRawUnsafe`/`Prisma.raw`/`$extends` SQLi blocking, safe `$queryRaw`/`$executeRaw` parameterized templates, zero blocks across an ordinary Prisma ORM suite (`create`, nested `create`, `findUnique`, `findFirst` with `AND`/`OR`/`contains`/`startsWith`/`in`, `findMany` with `orderBy`/`take`/`skip`, `update`, `upsert`, `count`, `aggregate`, `groupBy`, array & interactive `$transaction`, `delete` with apostrophes, quotes, URLs, and SQL keywords) on both direct engine and hooked `better-sqlite3` driver adapter under `ZASP_FIREWALL_MODE=block`, and fail-open under fault injection.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=218`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 5.3 — Bedrock: `boto3` and the AWS SDK for JavaScript, Converse and InvokeModel, streaming
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed Apache-2.0 `boto3==1.44.18`/`botocore==1.44.18` in `.venv` and `@aws-sdk/client-bedrock-runtime@3.1184.0` in `packages/node` `devDependencies` (runtime packages remain zero-dependency on AWS SDKs).
+  - Implemented Python Bedrock hook (`packages/python/src/zasp_firewall/hooks/bedrock_hook.py`, `bedrock_payload.py`, wired into `hooks/__init__.py` and `hooks/compatibility.py` for `botocore` `>=1.34.0,<2.0.0`):
+    - Hooks `botocore.client.BaseClient._make_api_call` strictly for `bedrock-runtime` operations (`Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream`).
+    - Scans outbound system/messages/`toolResult` blocks and model JSON bodies (Anthropic Claude, Amazon Titan, Amazon Nova, Meta Llama) via `zasp-core` before any network call; streams inbound `ConverseStream` and `InvokeModelWithResponseStream` EventStream chunks through Rust `StreamScanner` catching cross-chunk secrets; records `provider="bedrock"` + `model=<modelId>` in discovery inventory; fails open on any non-`FirewallBlockedError`.
+  - Implemented Node Bedrock hook (`packages/node/src/hooks/bedrock.ts`, `bedrock-payload.ts`, wired into `hooks/compatibility.ts`, `hooks/loader.ts`, `index.ts` for `@aws-sdk/client-bedrock-runtime` `>=3.500.0,<4.0.0`):
+    - Hooks `BedrockRuntimeClient.prototype.send` for `ConverseCommand`, `ConverseStreamCommand`, `InvokeModelCommand`, and `InvokeModelWithResponseStreamCommand` with identical outbound redaction, pre-network block enforcement, `toolResult` indirect-injection blocking, Rust `StreamScanner` async EventStream redaction, inventory discovery, and fail-open behavior.
+  - Built zero-network local Bedrock HTTP/HTTP2 stub servers with real CRC32 AWS EventStream binary framing (`packages/python/tests/stub_bedrock_server.py`, `packages/node/test/helpers/stub-bedrock-server.mjs`) and full integration + fault-injection tests (`packages/python/tests/test_bedrock_hook.py`, `packages/node/test/bedrock-hook.test.mjs`, 5 tests total).
+  - Registered `python:bedrock` and `node:bedrock` in `e2e/sinks.json` (`sink_coverage=1.0`) and added Bedrock redact/block/discovery canary probes to Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=223`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 5.4 — ONNX prompt-injection classifier as an optional package (`zasp-firewall[ml]`, `@zasp/firewall-ml`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Core policy delegation (`crates/zasp-core`, `crates/zasp-py`, `crates/zasp-core-wasm`, `packages/node`)**:
+    - Added `crates/zasp-core/src/ml_policy.rs` (`ML_PROMPT_INJECTION_RULE_ID = "ml.prompt_injection"`, `MlScoreRequest`, `evaluate_ml_score`, `Engine::evaluate_ml_score`) and `Config.ml_injection_threshold_bps` (default `5000` = `0.50`) so all threshold checks, rule modes, route/role overrides, `tool_result` escalation, kill-switch handling, and `metadata_only` event emission stay inside panic-free, zero-I/O `zasp-core`.
+    - Exposed thin JSON bridges in `crates/zasp-py/src/ml.rs` (`evaluate_ml_score_json`), `crates/zasp-core-wasm/src/ml.rs` (`zasp_engine_eval_ml_score_json`), and `packages/node/src/wasm.ts` (`evaluateMlScore`; split types cleanly into `packages/node/src/wasm-types.ts`).
+  - **Offline SHA-256-pinned ONNX model (`tools/train_onnx_classifier.py`, `tools/onnx_training_data.py`)**:
+    - Trained a compact opset-17 ONNX 2-layer MLP (`Gemm -> Relu -> Gemm -> Sigmoid`, `2048 -> 32 -> 1`, `256.6 KB`, SHA-256 `f55f1df24d1b1575f3dbe99fe59ea32c3118bc39ca31836dabb68d3126729ead`) over deterministic unsigned 32-bit FNV-1a hashed word unigrams, word bigrams, and char 4-grams on an independent training set strictly disjoint from `corpus/guardrails/paraphrased_injection.jsonl`.
+    - Bundled identical `.onnx` + `model.sha256` files in both optional packages for 100% offline execution with zero network downloads.
+  - **Python optional extra `zasp-firewall[ml]` (`packages/python/pyproject.toml`, `packages/python/src/zasp_firewall/ml/`)**:
+    - Declared `[project.optional-dependencies] ml = ["onnxruntime>=1.17,<2"]` (MIT) while keeping base `dependencies = []` unchanged.
+    - Implemented modular `features.py`, `model_loader.py` (verifies SHA-256 before session creation), and `classifier.py` (`OnnxPromptInjectionClassifier` with lazy `onnxruntime` import, `20 ms` worker deadline fail-open + timeout counter, and `zasp-core` policy delegation).
+    - Verified in `packages/python/tests/test_onnx_classifier.py` (9 tests: base zero-import check, paraphrased corpus evaluation & latency, SHA-256 tamper rejection, 20 ms deadline fail-open, `zasp-core` policy delegation & metadata-only privacy, non-finite score safety).
+  - **Node optional package `@zasp/firewall-ml` (`packages/node-ml/`)**:
+    - Separate package (`dependencies: { "onnxruntime-node": "^1.20.0" }` MIT, `peerDependencies: { "@zasp/firewall": ">=0.1.0" }`) leaving base `@zasp/firewall` (`packages/node/package.json`) completely untouched.
+    - Runs all ONNX Runtime inference inside a dedicated `node:worker_threads` `Worker` (`worker.ts`, `execArgv: []`) with `20 ms` deadline fail-open and SHA-256 verification before loading (`classifier.ts`, `model.ts`, `features.ts`).
+    - Verified in `packages/node-ml/test/onnx-classifier.test.mjs` (6 tests: base zero-dependency check, paraphrased corpus & latency, concurrent 40-request non-blocking main event-loop heartbeat check, SHA-256 tamper rejection, 20 ms deadline fail-open, and `zasp-core` metadata-only privacy).
+  - **Paraphrased-injection evaluation corpus & benchmark (`corpus/guardrails/paraphrased_injection.jsonl`, `bench/onnx_eval.py`)**:
+    - Added 70 independently sourced cases (`38` paraphrased prompt injections across 7 attack families + `32` realistic benign prompts including security documentation hard negatives; aligned `crates/zasp-core/tests/guardrails.rs` filter with `corpus/loader.py`).
+    - **Measured results (`bench/onnx_eval.py`)**:
+      - Cross-language parity: `max_score_diff = 0.0`, `verdict_mismatches = 0`, `sha256_match = true`.
+      - Python (`zasp-firewall[ml]`): recall `38/38` (`100.0%`), FPR `0/32` (`0.0%`), P50 `0.211 ms`, P99 `0.303 ms` (`< 25 ms`), ML RSS overhead `36.02 MB` (`69.77 MB` vs `33.75 MB` base; `< 150 MB`), `base_onnx_imported = false`.
+      - Node (`@zasp/firewall-ml`, worker thread): recall `38/38` (`100.0%`), FPR `0/32` (`0.0%`), P50 `0.051 ms`, P99 `0.365 ms` (`< 25 ms`), ML RSS overhead `51.37 MB` (`108.14 MB` vs `56.77 MB` base; `< 150 MB`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=236`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Plus `npm --prefix packages/node-ml test`: 6/6 passed.
+
+### Milestone M5 Gate Enablement
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was enabled**: Flipped `g2_performance.onnx.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes; `g2_performance.enabled` remains `false` until M7 Task 7.1).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=236`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Plus `npm --prefix packages/node-ml test` (6/6 passed) and `bench/onnx_eval.py` (Python P99 `0.303 ms` / `+36.02 MB`, Node P99 `0.365 ms` / `+51.37 MB`, recall `100%`, FPR `0%`, `max_score_diff=0.0`).
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -442,4 +517,10 @@ Items requiring a human reviewer or external resources (recorded per `AGENTS.md`
 2. **Zasp existing private sensor ingest path specification (Task 6.2)**: Needed to build the existing-sensor-ingest exporter adapter; firewall-endpoint and local JSON-lines adapters can proceed independently.
 3. **Test against a real Zasp deployment (Task 6.6)**: Requires a live Zasp deployment and manual verification checklist run by a person.
 4. **Held-out corpus results (`crossbizz/zasp-firewall-heldout`)**: Runs in a separate private repository; a human operator supplies per-rule totals back to the agent.
-5. **ONNX classifier thresholds (Task 5.4)**: Thresholds must be agreed by a human reviewer after initial measurement on the paraphrased-injection set.
+5. **ONNX classifier thresholds (Task 5.4)**: Thresholds must be agreed by a human reviewer after initial measurement on the paraphrased-injection set. Measured on `corpus/guardrails/paraphrased_injection.jsonl` (70 cases: 38 paraphrased injections, 32 realistic benign prompts) via `bench/onnx_eval.py` (model `prompt_injection_v1.onnx`, `256.6 KB`, SHA-256 `f55f1df24d1b1575f3dbe99fe59ea32c3118bc39ca31836dabb68d3126729ead`):
+   - **Detection rate (recall)**: `100.0%` (`38/38`) in both Python and Node (lowest attack score `0.8568`).
+   - **False-positive rate (FPR)**: `0.0%` (`0/32`) in both Python and Node (highest benign score `0.3717`).
+   - **Latency**: Python P50 `0.211 ms` / P99 `0.303 ms`; Node (worker thread) P50 `0.051 ms` / P99 `0.365 ms` (both well under `25 ms` P99 budget and `20 ms` fail-open deadline).
+   - **Memory overhead**: Python `+36.02 MB` RSS (`69.77 MB` vs `33.75 MB` base); Node `+51.37 MB` RSS (`108.14 MB` vs `56.77 MB` base) (both well under `150 MB` limit). Base packages have zero `onnxruntime` dependencies and unchanged RSS when the extra is not installed.
+   - **Cross-language parity**: `max_score_diff = 0.0`, `verdict_mismatches = 0`.
+   - Reviewer action needed: confirm target detection-rate / FPR pass marks for held-out paraphrased prompt-injection evaluation (e.g., recall `>= 0.85`, FPR `<= 0.05`) if they should be added to `evals/thresholds.json` under an approved change.

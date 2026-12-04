@@ -97,11 +97,24 @@ app.post("/ai/chat", (req, res) => {
   const prompt = String(req.body?.prompt ?? "");
   const provider = String(req.body?.provider ?? "openai");
   const model = String(req.body?.model ?? "gpt-4o-mini");
+  const sinkPackage =
+    provider === "anthropic"
+      ? "@anthropic-ai/sdk"
+      : provider === "bedrock"
+        ? "@aws-sdk/client-bedrock-runtime"
+        : "openai";
+  const sinkOperation =
+    provider === "anthropic"
+      ? "messages.create"
+      : provider === "bedrock"
+        ? "conversecommand"
+        : "chat.completions.create";
+  getRuntime().recordModelCall(provider, model);
   const outcome = scanText({
     direction: "input",
     text: prompt,
-    sinkPackage: provider === "anthropic" ? "@anthropic-ai/sdk" : "openai",
-    sinkOperation: provider === "anthropic" ? "messages.create" : "chat.completions.create",
+    sinkPackage,
+    sinkOperation,
     provider,
     model,
   });

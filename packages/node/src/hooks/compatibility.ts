@@ -178,6 +178,33 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=1.0.0,<3.0.0",
     },
   },
+  next: {
+    package: "next",
+    kind: "middleware",
+    versionRange: {
+      minInclusive: [14, 0, 0],
+      maxExclusive: [17, 0, 0],
+      spec: ">=14.0.0,<17.0.0",
+    },
+  },
+  "@prisma/client": {
+    package: "@prisma/client",
+    kind: "sql",
+    versionRange: {
+      minInclusive: [5, 0, 0],
+      maxExclusive: [8, 0, 0],
+      spec: ">=5.0.0,<8.0.0",
+    },
+  },
+  "@aws-sdk/client-bedrock-runtime": {
+    package: "@aws-sdk/client-bedrock-runtime",
+    kind: "llm",
+    versionRange: {
+      minInclusive: [3, 500, 0],
+      maxExclusive: [4, 0, 0],
+      spec: ">=3.500.0,<4.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(

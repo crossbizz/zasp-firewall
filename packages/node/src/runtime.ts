@@ -297,11 +297,17 @@ export class FirewallRuntime {
 
   public logStartup(): void {
     const hooks = this.activeHooks.length > 0 ? this.activeHooks.join(", ") : "none";
-    const unsupported = this.getHookStatuses()
+    const statuses = this.getHookStatuses();
+    const unsupported = statuses
       .filter((h) => h.state === "unsupported_version")
       .map((h) => `${h.package}@${h.version}`);
     const unsupportedSuffix =
       unsupported.length > 0 ? ` · unsupported: ${unsupported.join(", ")}` : "";
+    const bypassed = statuses
+      .filter((h) => h.state === "bypassed")
+      .map((h) => `${h.package}@${h.version}`);
+    const bypassedSuffix =
+      bypassed.length > 0 ? ` · bypassed: ${bypassed.join(", ")}` : "";
     const zasp =
       this.config.zaspUrl && this.config.zaspToken
         ? "configured"
@@ -309,7 +315,7 @@ export class FirewallRuntime {
     const modeStr = this.isKillSwitched() ? "off" : this.config.mode;
     logSafe(
       "info",
-      `zasp-firewall 0.1.0 active · mode=${modeStr} · hooks: ${hooks}${unsupportedSuffix} · zasp: ${zasp}`,
+      `zasp-firewall 0.1.0 active · mode=${modeStr} · hooks: ${hooks}${unsupportedSuffix}${bypassedSuffix} · zasp: ${zasp}`,
       this.config.zaspToken,
     );
   }

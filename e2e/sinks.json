@@ -127,6 +127,15 @@
       "fault_injection_test": "packages/python/tests/test_anthropic_hook.py::test_anthropic_hook_fails_open_on_injected_error"
     },
     {
+      "id": "python:bedrock",
+      "language": "python",
+      "package": "botocore",
+      "kind": "llm",
+      "attack_test": "packages/python/tests/test_bedrock_hook.py::test_bedrock_converse_and_invoke_redact_block_and_stream",
+      "benign_test": "packages/python/tests/test_bedrock_hook.py::test_bedrock_allows_benign_calls_and_records_inventory",
+      "fault_injection_test": "packages/python/tests/test_bedrock_hook.py::test_bedrock_hook_fails_open_on_injected_error"
+    },
+    {
       "id": "python:mcp_client",
       "language": "python",
       "package": "mcp",
@@ -260,6 +269,33 @@
       "attack_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook enforces role policy on McpServer over StreamableHTTP",
       "benign_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook enforces role policy on McpServer over StreamableHTTP",
       "fault_injection_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook fails open on injected fault"
+    },
+    {
+      "id": "node:nextjs",
+      "language": "node",
+      "package": "next",
+      "kind": "middleware",
+      "attack_test": "packages/node/test/nextjs.test.mjs::Real Next.js production build blocks attacks on App Router + Pages Router and detects unexternalized bypass builds",
+      "benign_test": "packages/node/test/nextjs.test.mjs::Next.js App Router (withZaspRoute) blocks attacks with 403 without leaking rule_id, allows benign, and fails open",
+      "fault_injection_test": "packages/node/test/nextjs.test.mjs::Next.js Pages Router (withZaspPagesApi) blocks attacks with 403, allows benign, and fails open"
+    },
+    {
+      "id": "node:prisma",
+      "language": "node",
+      "package": "@prisma/client",
+      "kind": "sql",
+      "attack_test": "packages/node/test/prisma.test.mjs::Prisma raw query methods block SQLi, allow parameterized $queryRaw, and support $extends + fail-open",
+      "benign_test": "packages/node/test/prisma.test.mjs::Prisma driver-adapter path (@prisma/adapter-better-sqlite3) flows through hooked better-sqlite3 with zero ORM false positives and blocks raw SQLi",
+      "fault_injection_test": "packages/node/test/prisma.test.mjs::Prisma raw query methods block SQLi, allow parameterized $queryRaw, and support $extends + fail-open"
+    },
+    {
+      "id": "node:bedrock",
+      "language": "node",
+      "package": "@aws-sdk/client-bedrock-runtime",
+      "kind": "llm",
+      "attack_test": "packages/node/test/bedrock-hook.test.mjs::Node Bedrock hook redacts outbound/inbound, blocks before network, and streams Converse + InvokeModel",
+      "benign_test": "packages/node/test/bedrock-hook.test.mjs::Node Bedrock hook allows benign calls untouched, records inventory, and fails open on injected fault",
+      "fault_injection_test": "packages/node/test/bedrock-hook.test.mjs::Node Bedrock hook allows benign calls untouched, records inventory, and fails open on injected fault"
     }
   ]
 }

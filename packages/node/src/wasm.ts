@@ -2,134 +2,34 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type {
+  CoreEventBatch,
+  CoreVerdict,
+  McpListToolsOutcome,
+  StreamChunkResult,
+  WireCheckRequest,
+  WireMcpToolListRequest,
+  WireMcpToolRequest,
+  WireMlScoreRequest,
+  WireScanTextRequest,
+} from "./wasm-types.js";
 
-export interface WireInput {
-  source: string;
-  path: string;
-  value: string;
-}
-
-export interface WireRequestInfo {
-  id?: string;
-  method?: string;
-  route?: string;
-  client_ip?: string;
-  user_agent?: string;
-}
-
-export interface WireActorInfo {
-  user_id?: string;
-  role?: string;
-  tenant_id?: string;
-}
-
-export interface WireCheckRequest {
-  inputs?: WireInput[];
-  raw_inputs?: string[];
-  sink_kind: string;
-  sink_package?: string;
-  sink_operation?: string;
-  dialect?: string;
-  payload: string;
-  argv?: string[];
-  resolved_ip?: string;
-  resolved_ips?: string[];
-  service?: string;
-  request?: WireRequestInfo;
-  actor?: WireActorInfo;
-  event_id?: string;
-  timestamp?: string;
-}
-
-export interface WireScanTextRequest {
-  direction?: "input" | "output" | "tool_result";
-  text: string;
-  sink_package?: string;
-  sink_operation?: string;
-  provider?: string;
-  model?: string;
-  agent_id?: string;
-  service?: string;
-  request?: WireRequestInfo;
-  actor?: WireActorInfo;
-  event_id?: string;
-  timestamp?: string;
-}
-
-export interface WireMcpToolRequest {
-  server_identity: string;
-  tool_name: string;
-  role?: string;
-  tool_risk?: string;
-  read_only_hint?: boolean;
-  destructive_hint?: boolean;
-  open_world_hint?: boolean;
-  tool_description?: string;
-  schema_descriptions?: string[];
-  arguments_text?: string;
-  sink_package?: string;
-  sink_operation?: string;
-  service?: string;
-  request?: WireRequestInfo;
-  actor?: WireActorInfo;
-  event_id?: string;
-  timestamp?: string;
-}
-
-export interface WireMcpToolListItem {
-  name: string;
-  description?: string;
-  schema_descriptions?: string[];
-  tool_risk?: string;
-  read_only_hint?: boolean;
-  destructive_hint?: boolean;
-  open_world_hint?: boolean;
-}
-
-export interface WireMcpToolListRequest {
-  server_identity: string;
-  tools: WireMcpToolListItem[];
-  role?: string;
-  sink_package?: string;
-  sink_operation?: string;
-  service?: string;
-  request?: WireRequestInfo;
-  actor?: WireActorInfo;
-  timestamp?: string;
-}
-
-export interface McpToolListDecision {
-  name: string;
-  allowed: boolean;
-  verdict: CoreVerdict;
-  risk: string;
-}
-
-export interface McpListToolsOutcome {
-  allowed_names: string[];
-  removed_names: string[];
-  decisions: McpToolListDecision[];
-}
-
-export interface CoreVerdict {
-  action: "allow" | "monitor" | "redact" | "block";
-  rule_id?: string;
-  redacted_text?: string;
-  input_source?: { source: string; path: string };
-}
-
-export interface StreamChunkResult {
-  output: string;
-  action: "allow" | "monitor" | "redact" | "block";
-  rule_id?: string;
-  redacted: boolean;
-}
-
-export interface CoreEventBatch {
-  schema: string;
-  instance_id: string;
-  events: Array<Record<string, unknown>>;
-}
+export type {
+  CoreEventBatch,
+  CoreVerdict,
+  McpListToolsOutcome,
+  McpToolListDecision,
+  StreamChunkResult,
+  WireActorInfo,
+  WireCheckRequest,
+  WireInput,
+  WireMcpToolListItem,
+  WireMcpToolListRequest,
+  WireMcpToolRequest,
+  WireMlScoreRequest,
+  WireRequestInfo,
+  WireScanTextRequest,
+} from "./wasm-types.js";
 
 interface ZaspWasmExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -145,6 +45,7 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_eval_ml_score_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
   zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
   zasp_stream_finish(streamHandle: number): number;
@@ -322,6 +223,16 @@ export class WasmCoreEngine {
     );
     const raw = readLastResult(this.exp);
     return JSON.parse(raw) as McpListToolsOutcome;
+  }
+
+  public evaluateMlScore(request: WireMlScoreRequest): CoreVerdict {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_eval_ml_score_json(this.handle, ptr, len),
+    );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as CoreVerdict;
   }
 
   public createStreamScanner(

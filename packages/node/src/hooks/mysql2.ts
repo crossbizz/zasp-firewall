@@ -5,6 +5,7 @@ import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
 } from "./compatibility.js";
+import { isInPrismaRawQuery } from "./prisma.js";
 
 const HOOKED_KEY = Symbol.for("zasp.firewall.mysql2.hooked.v1");
 const IN_CHECK_ALS_KEY = Symbol.for("zasp.firewall.mysql2.inCheckAls.v1");
@@ -70,7 +71,7 @@ function wrapProto(
     const op = `${prefix}.${method}`;
     proto[method] = function zaspWrappedMysql2(this: unknown, ...args: unknown[]): unknown {
       const als = getInCheckStorage();
-      if (als.getStore() !== true) {
+      if (als.getStore() !== true && !isInPrismaRawQuery()) {
         const sql = extractSql(args[0]);
         try {
           checkSink({

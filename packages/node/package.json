@@ -17,6 +17,11 @@
       "types": "./dist/register.d.ts",
       "import": "./dist/register.js",
       "require": "./dist/register.js"
+    },
+    "./next": {
+      "types": "./dist/nextjs/index.d.ts",
+      "import": "./dist/nextjs/index.js",
+      "require": "./dist/nextjs/index.js"
     }
   },
   "files": [
@@ -24,12 +29,16 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-wasm.mjs",
+    "build:ts": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test --test-timeout=45000 test/*.test.mjs"
+    "test": "npm run build && node --test --test-timeout=150000 test/*.test.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1184.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@prisma/adapter-better-sqlite3": "^6.19.3",
+    "@prisma/client": "^6.19.3",
     "@types/express": "^5.0.6",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
@@ -37,8 +46,12 @@
     "express": "^5.3.0",
     "fastify": "^5.12.8",
     "mysql2": "^3.26.1",
+    "next": "^15.5.29",
     "openai": "^7.69.0",
     "pg": "^8.23.1",
+    "prisma": "^6.19.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.7.0"
   }
 }

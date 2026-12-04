@@ -1,0 +1,27 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated-client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("PRISMA_TEST_DATABASE_URL")
+}
+
+model Author {
+  id    Int     @id @default(autoincrement())
+  email String  @unique
+  name  String
+  bio   String?
+  posts Post[]
+}
+
+model Post {
+  id        Int     @id @default(autoincrement())
+  title     String
+  content   String
+  published Boolean @default(false)
+  views     Int     @default(0)
+  authorId  Int
+  author    Author  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}

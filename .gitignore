@@ -3,6 +3,7 @@
 **/target/
 /dist/
 packages/node/dist/
+packages/node-ml/dist/
 crates/zasp-core-wasm/pkg/
 
 # Evaluation reports (generated locally)
@@ -22,6 +23,8 @@ evals/reports/
 # Node
 node_modules/
 packages/node/node_modules/
+**/node_modules/
+**/.next/
 npm-debug.log*
 
 # OS / Editor

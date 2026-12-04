@@ -162,6 +162,32 @@ def _run_node_probe(
         )
         results.append({"canary": "llm_block", "status": status_b, "body": body_b})
 
+        # Exercise Node Bedrock LLM data path (redact + block + discovery) with planted canaries.
+        status_br, body_br = _http_request(
+            f"{base_url}/ai/chat",
+            method="POST",
+            json_body={
+                "provider": "bedrock",
+                "model": "anthropic.claude-3-5-sonnet-20241022-v2:0",
+                "prompt": (
+                    f"Bedrock prompt {prompt_canary} key {api_key_canary} "
+                    f"ssn {DEFAULT_CANARIES['ssn']}"
+                ),
+            },
+        )
+        if status_br != 200 or '"redacted":true' not in body_br:
+            failures.append(f"node_probe:bedrock_redact_status_{status_br}")
+        status_bb, body_bb = _http_request(
+            f"{base_url}/ai/chat",
+            method="POST",
+            json_body={
+                "provider": "bedrock",
+                "model": "amazon.titan-text-express-v1",
+                "prompt": f"Bedrock deploy {prompt_canary} key AKIAIOSFODNN7EXAMPLE",
+            },
+        )
+        results.append({"canary": "bedrock_block", "status": status_bb, "body": body_bb})
+
         # Exercise Node MCP stdio args/env + tool argument + discovery inventory privacy path.
         status_m, body_m = _http_request(
             f"{base_url}/mcp/probe",
@@ -215,7 +241,7 @@ def run_privacy_audit() -> dict[str, Any]:
             "/api/v1/firewall/events",
             FaultConfig(status=503, remaining=1),
         )
-        expected_min_events = len(DEFAULT_CANARIES) * 2 + 6
+        expected_min_events = len(DEFAULT_CANARIES) * 2 + 10
         node_logs, node_results, node_failures = _run_node_probe(
             mock_zasp.url,
             PRIVACY_TEST_TOKEN,
