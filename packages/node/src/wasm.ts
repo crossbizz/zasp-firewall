@@ -79,6 +79,36 @@ const SCRATCH_CAP = 64 * 1024;
 let cachedExports: ZaspWasmExports | undefined;
 let scratchPtr = 0;
 let scratchInUse = false;
+let scratchBufRef: ArrayBuffer | null = null;
+let scratchMemView: Uint8Array | null = null;
+let scratchDvView: DataView | null = null;
+
+function getScratchViews(exp: ZaspWasmExports): { mem: Uint8Array; dv: DataView } {
+  if (scratchPtr === 0) {
+    scratchPtr = exp.zasp_alloc(SCRATCH_CAP);
+  }
+  const buf = exp.memory.buffer;
+  if (buf !== scratchBufRef || scratchMemView === null || scratchDvView === null) {
+    scratchBufRef = buf;
+    scratchMemView = new Uint8Array(buf, scratchPtr, SCRATCH_CAP);
+    scratchDvView = new DataView(buf, scratchPtr, SCRATCH_CAP);
+  }
+  return { mem: scratchMemView, dv: scratchDvView };
+}
+
+function writeUtf8Fast(str: string, mem: Uint8Array, startOff: number): number {
+  const len = str.length;
+  let off = startOff;
+  for (let i = 0; i < len; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code >= 0x80) {
+      return off - startOff + encoder.encodeInto(str.slice(i), mem.subarray(off)).written;
+    }
+    mem[off] = code;
+    off += 1;
+  }
+  return off - startOff;
+}
 
 function resolveWasmPath(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -313,18 +343,14 @@ export class WasmCoreEngine {
     if (scratchInUse || estBytes > SCRATCH_CAP || inputs.length > 0xffff) {
       return true;
     }
-    if (scratchPtr === 0) {
-      scratchPtr = this.exp.zasp_alloc(SCRATCH_CAP);
-    }
+    const { mem, dv } = getScratchViews(this.exp);
     scratchInUse = true;
     try {
-      const mem = new Uint8Array(this.exp.memory.buffer, scratchPtr, SCRATCH_CAP);
-      const dv = new DataView(this.exp.memory.buffer, scratchPtr, SCRATCH_CAP);
       mem[0] = kindCode;
       let off = 9;
-      const dWritten = dStr.length > 0 ? encoder.encodeInto(dStr, mem.subarray(off)).written : 0;
+      const dWritten = dStr.length > 0 ? writeUtf8Fast(dStr, mem, off) : 0;
       off += dWritten;
-      const pWritten = encoder.encodeInto(payload, mem.subarray(off)).written;
+      const pWritten = writeUtf8Fast(payload, mem, off);
       off += pWritten;
       dv.setUint16(1, dWritten, true);
       dv.setUint32(3, pWritten, true);
@@ -333,7 +359,7 @@ export class WasmCoreEngine {
         const lenOff = off;
         off += 4;
         const val = inputs[i]!.value;
-        const w = val.length > 0 ? encoder.encodeInto(val, mem.subarray(off)).written : 0;
+        const w = val.length > 0 ? writeUtf8Fast(val, mem, off) : 0;
         dv.setUint32(lenOff, w, true);
         off += w;
       }

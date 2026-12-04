@@ -58,35 +58,72 @@ export interface RequestContextInit {
 export class RequestContext {
   public readonly requestId: string;
   public method: string;
-  public route: string;
-  public clientIp: string | undefined;
+  private _route: string | undefined;
+  private _clientIp: string | undefined;
+  private _clientIpResolved: boolean;
   public userAgent: string | undefined;
   public userId: string | undefined;
   public userRole: string | undefined;
   public agentId: string | undefined;
   public tenantId: string | undefined;
   public readonly resolvedHosts: Map<string, string> = new Map();
-  private readonly explicitInputs: WireInput[];
+  private readonly explicitInputs: WireInput[] | undefined;
   private readonly reqRef: IncomingRequestLike | undefined;
 
   constructor(init: RequestContextInit = {}) {
     this.requestId = init.requestId ?? nextRequestId();
-    this.method = (init.method ?? init.req?.method ?? "GET").toUpperCase();
-    this.route = init.route ?? extractRoute(init.req) ?? "";
-    this.clientIp =
-      init.clientIp ??
-      init.req?.ip ??
-      init.req?.socket?.remoteAddress ??
-      init.req?.raw?.socket?.remoteAddress;
-    const ua = init.userAgent ?? init.req?.headers?.["user-agent"];
-    this.userAgent = Array.isArray(ua) ? ua[0] : ua;
-    const rawAgent = init.req?.headers?.["x-zasp-agent-id"];
-    const agentStr = Array.isArray(rawAgent) ? rawAgent[0] : rawAgent;
-    if (typeof agentStr === "string" && agentStr.trim().length > 0) {
-      this.agentId = agentStr.trim();
+    const rawMethod = init.method ?? init.req?.method ?? "GET";
+    this.method =
+      rawMethod === "GET" || rawMethod === "POST" || rawMethod === "PUT" || rawMethod === "DELETE"
+        ? rawMethod
+        : rawMethod.toUpperCase();
+    this._route = init.route;
+    if (init.clientIp !== undefined) {
+      this._clientIp = init.clientIp;
+      this._clientIpResolved = true;
+    } else {
+      this._clientIp = undefined;
+      this._clientIpResolved = init.req === undefined;
     }
-    this.explicitInputs = init.inputs ? [...init.inputs] : [];
+    const headers = init.req?.headers;
+    const ua = init.userAgent ?? headers?.["user-agent"];
+    this.userAgent = Array.isArray(ua) ? ua[0] : ua;
+    const rawAgent = headers?.["x-zasp-agent-id"];
+    if (rawAgent !== undefined) {
+      const agentStr = Array.isArray(rawAgent) ? rawAgent[0] : rawAgent;
+      if (typeof agentStr === "string" && agentStr.trim().length > 0) {
+        this.agentId = agentStr.trim();
+      }
+    }
+    this.explicitInputs = init.inputs && init.inputs.length > 0 ? [...init.inputs] : undefined;
     this.reqRef = init.req;
+  }
+
+  public get route(): string {
+    if (this._route === undefined) {
+      this._route = extractRoute(this.reqRef) ?? "";
+    }
+    return this._route;
+  }
+
+  public set route(value: string) {
+    this._route = value;
+  }
+
+  public get clientIp(): string | undefined {
+    if (!this._clientIpResolved) {
+      this._clientIpResolved = true;
+      this._clientIp =
+        this.reqRef?.ip ??
+        this.reqRef?.socket?.remoteAddress ??
+        this.reqRef?.raw?.socket?.remoteAddress;
+    }
+    return this._clientIp;
+  }
+
+  public set clientIp(value: string | undefined) {
+    this._clientIp = value;
+    this._clientIpResolved = true;
   }
 
   /** Lazily extract and flatten inputs from the live Express/HTTP request on sink call. */
@@ -129,8 +166,11 @@ export class RequestContext {
         return;
       }
       if (typeof val === "object") {
-        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-          flatten(source, prefix ? `${prefix}.${k}` : k, v, depth + 1);
+        const rec = val as Record<string, unknown>;
+        for (const k in rec) {
+          if (Object.prototype.hasOwnProperty.call(rec, k)) {
+            flatten(source, prefix ? `${prefix}.${k}` : k, rec[k], depth + 1);
+          }
         }
         return;
       }
@@ -139,8 +179,11 @@ export class RequestContext {
       }
     };
 
-    for (const item of this.explicitInputs) {
-      add(item.source, item.path, item.value);
+    if (this.explicitInputs) {
+      for (let i = 0; i < this.explicitInputs.length; i += 1) {
+        const item = this.explicitInputs[i]!;
+        add(item.source, item.path, item.value);
+      }
     }
 
     const req = this.reqRef;
@@ -169,6 +212,9 @@ export class RequestContext {
     }
     if (req.headers) {
       for (const rawKey in req.headers) {
+        if (rawKey !== "cookie" && SKIP_HEADERS.has(rawKey)) {
+          continue;
+        }
         const rawVal = req.headers[rawKey];
         if (rawVal === undefined) {
           continue;

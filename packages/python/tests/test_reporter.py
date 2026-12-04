@@ -157,6 +157,7 @@ def test_python_reporter_hanging_server_does_not_slow_request_path(
         reporter = EventReporter(runtime, flush_interval_s=0.05, timeout_s=1.0)
         reporter.start()
         try:
+
             async def _measure_hot_path() -> tuple[int, float]:
                 warm_status, _ = await _asgi_request(
                     app, "GET", "/users/safe", query={"name": "alice"}
