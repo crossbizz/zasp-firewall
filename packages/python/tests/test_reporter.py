@@ -148,6 +148,8 @@ def test_python_reporter_hanging_server_does_not_slow_request_path(
         runtime.reload_env_config()
 
         app = create_app()
+        # Warm up lazy FastAPI middleware stack before timing the hot path under hang fault.
+        asyncio.run(_asgi_request(app, "GET", "/users/safe", query={"name": "alice"}))
         runtime.stop_reporter()
         reporter = EventReporter(runtime, flush_interval_s=0.05, timeout_s=1.0)
         reporter.start()

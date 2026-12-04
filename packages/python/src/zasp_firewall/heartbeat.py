@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 AGENT_VERSION = "0.1.0"
 MAX_LATENCY_SAMPLES_PER_SINK = 256
+_KNOWN_SINK_KINDS = frozenset({"sql", "shell", "path", "ssrf", "llm", "mcp", "unknown"})
 
 
 def _iso_utc(ts: float | None = None) -> str:
@@ -63,7 +64,11 @@ class SinkStatsTracker:
         blocked: bool = False,
         latency_us: float = 0.0,
     ) -> None:
-        kind = (sink_kind or "unknown").strip().lower()
+        kind = (
+            sink_kind
+            if sink_kind in _KNOWN_SINK_KINDS
+            else (sink_kind or "unknown").strip().lower()
+        )
         with self._lock:
             bucket = self._sinks.get(kind)
             if bucket is None:

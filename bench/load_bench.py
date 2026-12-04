@@ -260,7 +260,7 @@ def _benchmark_pair(
 
 def measure_load(tier: str = "verify") -> dict[str, Any]:
     """Run interleaved Python FastAPI + Node Express load & memory benchmarks."""
-    warmup_cycles = 100 if tier == "release" else 80
+    warmup_cycles = 120 if tier == "release" else 80
     measured_cycles = 288 if tier == "release" else 216
 
     py_env = os.environ.copy()

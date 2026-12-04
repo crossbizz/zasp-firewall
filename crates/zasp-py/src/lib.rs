@@ -160,7 +160,7 @@ impl PyEngine {
     #[pyo3(signature = (inputs, sink_kind, payload, dialect=None))]
     fn quick_needs_full_check(
         &self,
-        inputs: Vec<(String, String, String)>,
+        inputs: &Bound<'_, PyAny>,
         sink_kind: &str,
         payload: &str,
         dialect: Option<&str>,
@@ -169,12 +169,38 @@ impl PyEngine {
             let Some(kind) = SinkKind::parse(sink_kind) else {
                 return Ok(false);
             };
-            if inputs.is_empty() || payload.is_empty() {
+            if payload.is_empty() {
                 return Ok(false);
             }
             let mut input_set = InputSet::new();
-            for (_source, _path, value) in inputs {
-                input_set.add(InputSource::Unknown, "", value);
+            if let Ok(list) = inputs.downcast::<pyo3::types::PyList>() {
+                if list.is_empty() {
+                    return Ok(false);
+                }
+                for item in list.iter() {
+                    if let Ok(tup) = item.downcast::<pyo3::types::PyTuple>() {
+                        if tup.len() >= 3 {
+                            if let Ok(val) = tup.get_item(2).and_then(|v| v.extract::<String>()) {
+                                input_set.add(InputSource::Unknown, "", val);
+                            }
+                            continue;
+                        }
+                    }
+                    if let Ok((_src, _path, val)) = item.extract::<(String, String, String)>() {
+                        input_set.add(InputSource::Unknown, "", val);
+                    }
+                }
+            } else {
+                let extracted: Vec<(String, String, String)> = inputs.extract()?;
+                if extracted.is_empty() {
+                    return Ok(false);
+                }
+                for (_source, _path, value) in extracted {
+                    input_set.add(InputSource::Unknown, "", value);
+                }
+            }
+            if input_set.is_empty() {
+                return Ok(false);
             }
             Ok(self
                 .inner

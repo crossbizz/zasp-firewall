@@ -24,6 +24,7 @@ _IN_CHECK_SINK: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 _ALLOW_VERDICT_JSON = '{"action":"allow"}'
 _ALLOW_VERDICT: dict[str, Any] = {"action": "allow"}
+_CLASSIC_SINK_KINDS = frozenset({"sql", "shell", "path", "ssrf"})
 _CACHED_TS_SEC: int = -1
 _CACHED_TS_ISO: str = "1970-01-01T00:00:00Z"
 
@@ -82,13 +83,12 @@ def check_sink(
             if _FAULT_INJECTOR is not None:
                 _FAULT_INJECTOR()
 
-            if (
-                argv is None
-                and resolved_ips is None
-                and sink_kind in {"sql", "shell", "path", "ssrf"}
-                and hasattr(engine, "quick_needs_full_check")
-                and not engine.quick_needs_full_check(ctx.inputs, sink_kind, payload, dialect)
-            ):
+            quick_fn = (
+                getattr(engine, "quick_needs_full_check", None)
+                if argv is None and resolved_ips is None and sink_kind in _CLASSIC_SINK_KINDS
+                else None
+            )
+            if quick_fn is not None and not quick_fn(ctx.inputs, sink_kind, payload, dialect):
                 verdict: dict[str, Any] = _ALLOW_VERDICT
             else:
                 raw_verdict = engine.check_sink_json(
@@ -137,7 +137,6 @@ def check_sink(
         runtime.record_hook_success(sink_package)
 
         action = verdict.get("action", "allow")
-        rule_id = verdict.get("rule_id") or "unknown"
         runtime.stats.record_sink_check(
             sink_kind=sink_kind,
             checked=True,
@@ -146,6 +145,7 @@ def check_sink(
             latency_us=elapsed_ms * 1000.0,
         )
         if action in {"block", "monitor"}:
+            rule_id = verdict.get("rule_id") or "unknown"
             _log_detection(
                 action,
                 rule_id,
@@ -157,9 +157,8 @@ def check_sink(
                 token=runtime.config.zasp_token,
             )
             runtime.notify_reporter()
-
-        if action == "block":
-            raise FirewallBlockedError(rule_id=rule_id, request_id=ctx.request_id)
+            if action == "block":
+                raise FirewallBlockedError(rule_id=rule_id, request_id=ctx.request_id)
 
         return verdict
     finally:
