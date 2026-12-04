@@ -7,6 +7,7 @@ import {
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { getRuntime } from "./runtime.js";
+import { captureAppCallsite, formatDetectionLine } from "./ux.js";
 import type { CoreVerdict } from "./wasm.js";
 
 export type FaultInjector = () => void;
@@ -114,17 +115,31 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
   runtime.recordHookSuccess(params.sinkPackage);
 
   const ruleId = verdict.rule_id ?? "unknown";
+  runtime.stats.recordSinkCheck({
+    sinkKind: params.sinkKind,
+    checked: true,
+    detected:
+      verdict.action === "block" ||
+      verdict.action === "monitor" ||
+      verdict.action === "redact",
+    blocked: verdict.action === "block",
+    latencyUs: elapsedMs * 1000,
+  });
   if (verdict.action === "block" || verdict.action === "monitor") {
-    const label = verdict.action === "block" ? "BLOCKED" : "MONITORED";
-    const inp = verdict.input_source
-      ? ` · input ${verdict.input_source.source}.${verdict.input_source.path}`
-      : "";
-    const route = `${ctx.method} ${ctx.resolvedRoute()}`.trim();
-    logSafe(
-      "warn",
-      `zasp-firewall ${label} ${ruleId} · ${route}${inp} · ${ctx.requestId}`,
-      runtime.config.zaspToken,
-    );
+    const inputSource = verdict.input_source
+      ? `${verdict.input_source.source}.${verdict.input_source.path}`
+      : undefined;
+    const line = formatDetectionLine({
+      action: verdict.action,
+      ruleId,
+      method: ctx.method,
+      route: ctx.resolvedRoute(),
+      inputSource,
+      callsite: captureAppCallsite(),
+      requestId: ctx.requestId,
+      agentId: ctx.agentId,
+    });
+    logSafe("warn", line, runtime.config.zaspToken);
     runtime.notifyReporter();
   }
 

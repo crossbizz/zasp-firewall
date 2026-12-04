@@ -91,6 +91,7 @@ fn engine_config_swap_updates_policy_and_rejects_invalid_config() {
     updated.overrides.push(PolicyOverride {
         match_criteria: OverrideMatch {
             route: Some("/internal/reports".to_string()),
+            method: None,
             rule_id: Some("sql_injection".to_string()),
             service: None,
             role: None,
@@ -185,6 +186,7 @@ fn event_metadata_only_never_includes_evidence_or_raw_payload() {
             user_id: Some("usr_42".to_string()),
             role: Some("guest".to_string()),
             tenant_id: None,
+            agent_id: None,
         }),
     );
 

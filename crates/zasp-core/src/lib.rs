@@ -18,9 +18,11 @@ pub mod ip_classify;
 pub mod matcher;
 pub mod mcp;
 pub mod ml_policy;
+pub mod policy_toml;
 pub mod shell_lexer;
 pub mod sink;
 pub mod sql_lexer;
+pub mod toml_parser;
 pub mod verdict;
 
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
@@ -37,6 +39,9 @@ pub use mcp::{
 };
 pub use ml_policy::{
     MlScoreRequest, DEFAULT_ML_INJECTION_THRESHOLD_BPS, ML_PROMPT_INJECTION_RULE_ID,
+};
+pub use policy_toml::{
+    parse_policy_toml, parse_policy_toml_with_fallback_mode, validate_policy_toml, PolicyError,
 };
 pub use verdict::{Action, InputMatchRef, Verdict};
 

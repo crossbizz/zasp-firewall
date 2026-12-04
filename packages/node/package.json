@@ -4,6 +4,9 @@
   "description": "In-app runtime and AI firewall for Node.js applications",
   "license": "Apache-2.0",
   "type": "module",
+  "bin": {
+    "zasp-firewall": "./dist/cli.js"
+  },
   "engines": {
     "node": ">=18.0.0"
   },

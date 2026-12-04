@@ -35,7 +35,7 @@
   "g4_privacy": { "enabled": true, "canary_hits_max": 0, "token_in_logs_max": 0 },
   "g5_parity": { "enabled": true, "mismatches_max": 0 },
   "g6_standalone": {
-    "enabled": false,
+    "enabled": true,
     "outbound_connections_without_token_max": 0,
     "schema_violations_max": 0
   },

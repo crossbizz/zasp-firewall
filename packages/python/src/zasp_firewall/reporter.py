@@ -1,21 +1,18 @@
-"""Background event reporter for zasp-firewall (drain, gzip, send, backoff)."""
+"""Background event, heartbeat, and inventory reporter delegating to `Exporter` adapters."""
 
 from __future__ import annotations
 
 import atexit
-import gzip
-import json
 import logging
 import os
 import random
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from zasp_firewall.config import log_safe
+from zasp_firewall.exporters import Exporter
 
 if TYPE_CHECKING:
     from zasp_firewall.runtime import FirewallRuntime
@@ -26,16 +23,6 @@ DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_BASE_BACKOFF_S = 0.25
 DEFAULT_MAX_BACKOFF_S = 30.0
 DEFAULT_MAX_PENDING_BATCHES = 10
-
-
-def _parse_retry_after(header_val: str | None, max_backoff_s: float) -> float | None:
-    if not header_val:
-        return None
-    try:
-        seconds = float(header_val.strip())
-    except ValueError:
-        return None
-    return max(0.0, min(seconds, max_backoff_s))
 
 
 def _env_flush_interval_s(default_s: float) -> float:
@@ -51,14 +38,28 @@ def _env_flush_interval_s(default_s: float) -> float:
     return default_s
 
 
+def _env_heartbeat_interval_s(default_s: float) -> float:
+    raw = os.environ.get("ZASP_HEARTBEAT_INTERVAL_MS", "").strip()
+    if not raw:
+        return default_s
+    try:
+        ms = float(raw)
+        if ms > 0:
+            return max(0.05, min(ms / 1000.0, 3600.0))
+    except ValueError:
+        pass
+    return default_s
+
+
 class EventReporter:
-    """Drains bounded event batches from the Rust core and ships them off-thread."""
+    """Drains bounded event batches and ships events/heartbeat/inventory via active `Exporter`."""
 
     def __init__(
         self,
         runtime: FirewallRuntime,
         *,
         flush_interval_s: float | None = None,
+        heartbeat_interval_s: float | None = None,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         base_backoff_s: float = DEFAULT_BASE_BACKOFF_S,
         max_backoff_s: float = DEFAULT_MAX_BACKOFF_S,
@@ -70,6 +71,7 @@ class EventReporter:
             if flush_interval_s is not None
             else _env_flush_interval_s(DEFAULT_FLUSH_INTERVAL_S)
         )
+        self._heartbeat_interval_override_s = heartbeat_interval_s
         self._timeout_s = timeout_s
         self._base_backoff_s = base_backoff_s
         self._max_backoff_s = max_backoff_s
@@ -80,6 +82,8 @@ class EventReporter:
         self._thread: threading.Thread | None = None
         self._consecutive_failures = 0
         self._next_allowed_at = 0.0
+        self._last_heartbeat_at = 0.0
+        self._dropped_events = 0
         self._atexit_registered = False
 
         if hasattr(os, "register_at_fork"):
@@ -92,10 +96,22 @@ class EventReporter:
         self._thread = None
         self._consecutive_failures = 0
         self._next_allowed_at = 0.0
+        self._last_heartbeat_at = 0.0
+
+    @property
+    def dropped_events(self) -> int:
+        return self._dropped_events
+
+    def _active_exporter(self) -> Exporter | None:
+        return self._runtime.get_exporter(timeout_s=self._timeout_s)
 
     def is_configured(self) -> bool:
-        cfg = self._runtime.config
-        return bool(not cfg.disabled and cfg.zasp_url and cfg.zasp_token)
+        return self._active_exporter() is not None
+
+    def _effective_heartbeat_interval_s(self) -> float:
+        if self._heartbeat_interval_override_s is not None:
+            return max(0.05, self._heartbeat_interval_override_s)
+        return _env_heartbeat_interval_s(float(max(5, self._runtime.heartbeat_seconds)))
 
     def start(self) -> None:
         if not self.is_configured():
@@ -133,8 +149,9 @@ class EventReporter:
             self._thread = None
 
     def flush_once(self) -> bool:
-        """Drain available batches and attempt immediate delivery. Returns True if any sent."""
-        if not self.is_configured():
+        """Drain available batches and ship via active exporter."""
+        exporter = self._active_exporter()
+        if exporter is None:
             return False
         sent_any = False
         hit_retry = False
@@ -142,31 +159,47 @@ class EventReporter:
             batch = self._next_batch()
             if batch is None:
                 break
-            status, retry_after = self._send_batch(batch)
-            if status == "ok":
+            res = exporter.export_events(batch)
+            if res.status == "ok":
                 self._consecutive_failures = 0
                 self._next_allowed_at = 0.0
                 sent_any = True
                 continue
-            if status == "retry":
+            if res.status == "retry":
                 self._requeue_front(batch)
-                delay = self._compute_backoff(retry_after)
+                delay = self._compute_backoff(res.retry_after_s)
                 self._next_allowed_at = time.monotonic() + delay
                 hit_retry = True
                 break
-            # Non-retryable 4xx error: drop batch and continue draining.
+            # Non-retryable 4xx error: count dropped events and continue draining.
+            events_list = batch.get("events")
+            if isinstance(events_list, list):
+                self._dropped_events += len(events_list)
         if self._runtime.discovery.has_dirty_changes():
             if self.flush_inventory() and not hit_retry:
                 sent_any = True
         return sent_any and not hit_retry
 
+    def flush_heartbeat(self) -> bool:
+        """Build and export a schema-valid `heartbeat.v1` payload via active exporter."""
+        exporter = self._active_exporter()
+        if exporter is None:
+            return False
+        payload = self._runtime.build_heartbeat_payload()
+        res = exporter.export_heartbeat(payload)
+        if res.status == "ok":
+            self._last_heartbeat_at = time.monotonic()
+            return True
+        return False
+
     def flush_inventory(self) -> bool:
-        """Send a schema-valid `inventory.v1` payload to `/api/v1/firewall/inventory`."""
-        if not self.is_configured():
+        """Build and export a schema-valid `inventory.v1` payload via active exporter."""
+        exporter = self._active_exporter()
+        if exporter is None:
             return False
         payload = self._runtime.build_inventory_payload()
-        status, _ = self._post_gzip_json("/api/v1/firewall/inventory", payload)
-        if status == "ok":
+        res = exporter.export_inventory(payload)
+        if res.status == "ok":
             self._runtime.discovery.mark_flushed()
             return True
         return False
@@ -182,6 +215,11 @@ class EventReporter:
             if self.is_configured():
                 try:
                     self.flush_once()
+                    hb_interval = self._effective_heartbeat_interval_s()
+                    if self._last_heartbeat_at == 0.0 or (
+                        time.monotonic() - self._last_heartbeat_at >= hb_interval
+                    ):
+                        self.flush_heartbeat()
                 except Exception as exc:
                     self._runtime.internal_errors += 1
                     log_safe(
@@ -207,62 +245,16 @@ class EventReporter:
     def _requeue_front(self, batch: dict[str, Any]) -> None:
         with self._lock:
             if len(self._pending) == self._pending.maxlen:
-                # Drop oldest retry batch to preserve bounded memory.
-                self._pending.pop()
+                evicted = self._pending.pop()
+                ev_list = evicted.get("events")
+                if isinstance(ev_list, list):
+                    self._dropped_events += len(ev_list)
             self._pending.appendleft(batch)
 
     def _compute_backoff(self, retry_after: float | None) -> float:
         self._consecutive_failures += 1
         if retry_after is not None:
-            return retry_after
+            return min(retry_after, self._max_backoff_s)
         exp = self._base_backoff_s * (2 ** (self._consecutive_failures - 1))
         capped = min(self._max_backoff_s, exp)
         return capped * random.uniform(0.75, 1.25)
-
-    def _send_batch(self, batch: dict[str, Any]) -> tuple[str, float | None]:
-        return self._post_gzip_json("/api/v1/firewall/events", batch)
-
-    def _post_gzip_json(self, path: str, payload: dict[str, Any]) -> tuple[str, float | None]:
-        cfg = self._runtime.config
-        url = (cfg.zasp_url or "").rstrip("/") + path
-        token = cfg.zasp_token or ""
-
-        raw_json = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        compressed = gzip.compress(raw_json)
-        req = urllib.request.Request(
-            url=url,
-            data=compressed,
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-                "Content-Encoding": "gzip",
-                "User-Agent": "zasp-firewall-python/0.1.0",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout_s) as resp:
-                if 200 <= resp.status < 300:
-                    return ("ok", None)
-                return ("retry", None)
-        except urllib.error.HTTPError as err:
-            code = err.code
-            retry_after = _parse_retry_after(
-                err.headers.get("Retry-After") if err.headers else None,
-                self._max_backoff_s,
-            )
-            log_safe(
-                logging.WARNING,
-                f"zasp-firewall reporter HTTP {code}",
-                token=token,
-            )
-            if code == 429 or 500 <= code < 600:
-                return ("retry", retry_after)
-            return ("drop", None)
-        except (urllib.error.URLError, TimeoutError, OSError) as err:
-            log_safe(
-                logging.WARNING,
-                f"zasp-firewall reporter transport error: {type(err).__name__}",
-                token=token,
-            )
-            return ("retry", None)

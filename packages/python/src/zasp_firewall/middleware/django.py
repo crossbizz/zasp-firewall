@@ -78,8 +78,12 @@ def make_django_blocked_response(exc: FirewallBlockedError, ctx: RequestContext 
     from django.http import HttpResponse
 
     active_ctx = ctx or get_request_context() or RequestContext()
-    status_code, body_bytes = build_blocked_response_parts(exc, active_ctx)
-    return HttpResponse(body_bytes, status=status_code, content_type="application/json")
+    status_code, body_bytes, extra_headers = build_blocked_response_parts(exc, active_ctx)
+    response = HttpResponse(body_bytes, status=status_code, content_type="application/json")
+    for hk, hv in extra_headers.items():
+        if hk.lower() not in {"content-type", "content-length"}:
+            response[hk] = hv
+    return response
 
 
 class ZaspDjangoFirewallMiddleware:
@@ -94,6 +98,9 @@ class ZaspDjangoFirewallMiddleware:
             return self.get_response(request)
 
         ctx = build_context_from_django_request(request)
+        from zasp_firewall.runtime import get_runtime
+
+        get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
             return self.get_response(request)

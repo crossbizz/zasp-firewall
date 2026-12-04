@@ -103,15 +103,28 @@ def scan_text(
         runtime.record_hook_success(sink_package)
         action = str(verdict.get("action", "allow"))
         rule_id = str(verdict.get("rule_id") or "unknown")
+        runtime.stats.record_sink_check(
+            sink_kind="llm",
+            checked=True,
+            detected=action in {"block", "redact", "monitor"},
+            blocked=action == "block",
+            latency_us=elapsed_ms * 1000.0,
+        )
 
         if action in {"block", "redact", "monitor"}:
-            label = action.upper()
-            log_safe(
-                logging.WARNING,
-                f"zasp-firewall {label} {rule_id} · llm:{provider or sink_package} "
-                f"({direction}) · {request_id}",
-                token=runtime.config.zasp_token,
+            from zasp_firewall.ux import capture_app_callsite, format_detection_line
+
+            line = format_detection_line(
+                action=action,
+                rule_id=rule_id,
+                method=ctx.method if ctx is not None else None,
+                route=ctx.route if ctx is not None else f"llm:{provider or sink_package}",
+                input_source=f"llm.{direction}",
+                callsite=capture_app_callsite(),
+                request_id=request_id,
+                agent_id=ctx.agent_id if ctx is not None else None,
             )
+            log_safe(logging.WARNING, line, token=runtime.config.zasp_token)
             runtime.notify_reporter()
 
         if action == "block":

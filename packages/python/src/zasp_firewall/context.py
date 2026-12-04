@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import urllib.parse
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -99,6 +101,11 @@ class RequestContext:
             if key == "user-agent":
                 self.user_agent = val
                 continue
+            if key == "x-zasp-agent-id":
+                cleaned = val.strip()
+                if cleaned and not self.agent_id:
+                    self.agent_id = cleaned
+                continue
             if key == "cookie":
                 for part in val.split(";"):
                     if "=" in part:
@@ -138,7 +145,7 @@ class RequestContext:
         return json.dumps(payload)
 
     def to_actor_json(self) -> str | None:
-        if not (self.user_id or self.user_role or self.tenant_id):
+        if not (self.user_id or self.user_role or self.tenant_id or self.agent_id):
             return None
         payload: dict[str, Any] = {}
         if self.user_id is not None:
@@ -147,6 +154,8 @@ class RequestContext:
             payload["role"] = self.user_role
         if self.tenant_id is not None:
             payload["tenant_id"] = self.tenant_id
+        if self.agent_id is not None:
+            payload["agent_id"] = self.agent_id
         return json.dumps(payload)
 
 
@@ -169,3 +178,24 @@ def set_request_context(ctx: RequestContext) -> contextvars.Token[RequestContext
 def reset_request_context(token: contextvars.Token[RequestContext | None]) -> None:
     """Restore the previous RequestContext using the token from `set_request_context`."""
     _CURRENT_CONTEXT.reset(token)
+
+
+_BYPASS_HOOKS: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "zasp_firewall_bypass_hooks",
+    default=False,
+)
+
+
+def is_bypassing_hooks() -> bool:
+    """Return True when internal firewall I/O is bypassing sink hooks."""
+    return _BYPASS_HOOKS.get()
+
+
+@contextlib.contextmanager
+def bypass_hooks() -> Iterator[None]:
+    """Execute internal firewall file/network I/O without triggering sink hooks."""
+    token = _BYPASS_HOOKS.set(True)
+    try:
+        yield
+    finally:
+        _BYPASS_HOOKS.reset(token)

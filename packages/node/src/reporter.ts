@@ -1,6 +1,5 @@
-import zlib from "node:zlib";
 import { logSafe } from "./config.js";
-import { runBypassingHooks } from "./context.js";
+import type { Exporter } from "./exporters/index.js";
 import type { FirewallRuntime } from "./runtime.js";
 import type { CoreEventBatch } from "./wasm.js";
 
@@ -13,6 +12,7 @@ const DEFAULT_MAX_PENDING_BATCHES = 10;
 
 export interface EventReporterOptions {
   flushIntervalMs?: number;
+  heartbeatIntervalMs?: number;
   timeoutMs?: number;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
@@ -31,45 +31,63 @@ function envFlushIntervalMs(fallbackMs: number): number {
   return fallbackMs;
 }
 
-function parseRetryAfterMs(headerVal: string | null, maxBackoffMs: number): number | undefined {
-  if (!headerVal) {
-    return undefined;
+function envHeartbeatIntervalMs(fallbackMs: number): number {
+  const raw = process.env.ZASP_HEARTBEAT_INTERVAL_MS?.trim();
+  if (!raw) {
+    return fallbackMs;
   }
-  const seconds = Number.parseFloat(headerVal.trim());
-  if (!Number.isFinite(seconds)) {
-    return undefined;
+  const parsed = Number.parseFloat(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return Math.max(50, Math.min(parsed, 3_600_000));
   }
-  return Math.max(0, Math.min(seconds * 1000, maxBackoffMs));
+  return fallbackMs;
 }
 
 export class EventReporter {
   private readonly runtime: FirewallRuntime;
   private readonly flushIntervalMs: number;
+  private readonly heartbeatIntervalOverrideMs: number | undefined;
   private readonly timeoutMs: number;
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
   private readonly maxPendingBatches: number;
   private readonly pending: CoreEventBatch[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private stopController: AbortController | undefined;
   private running = false;
   private activeFlush: Promise<boolean> | undefined;
   private consecutiveFailures = 0;
   private nextAllowedAt = 0;
+  private lastHeartbeatAt = 0;
+  private reporterDroppedEvents = 0;
 
   constructor(runtime: FirewallRuntime, options: EventReporterOptions = {}) {
     this.runtime = runtime;
     this.flushIntervalMs =
       options.flushIntervalMs ?? envFlushIntervalMs(DEFAULT_FLUSH_INTERVAL_MS);
+    this.heartbeatIntervalOverrideMs = options.heartbeatIntervalMs;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
     this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
     this.maxPendingBatches = options.maxPendingBatches ?? DEFAULT_MAX_PENDING_BATCHES;
   }
 
+  public get droppedEvents(): number {
+    return this.reporterDroppedEvents;
+  }
+
+  private activeExporter(): Exporter | undefined {
+    return this.runtime.getExporter(this.timeoutMs);
+  }
+
+  private effectiveHeartbeatIntervalMs(): number {
+    if (this.heartbeatIntervalOverrideMs !== undefined) {
+      return Math.max(50, this.heartbeatIntervalOverrideMs);
+    }
+    return envHeartbeatIntervalMs(Math.max(5, this.runtime.heartbeatSeconds) * 1000);
+  }
+
   public isConfigured(): boolean {
-    const cfg = this.runtime.config;
-    return Boolean(!cfg.disabled && cfg.zaspUrl && cfg.zaspToken);
+    return this.activeExporter() !== undefined;
   }
 
   public start(): void {
@@ -97,10 +115,7 @@ export class EventReporter {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
-    if (this.stopController !== undefined) {
-      this.stopController.abort();
-      this.stopController = undefined;
-    }
+    this.activeExporter()?.close();
   }
 
   public async flush(): Promise<boolean> {
@@ -122,6 +137,10 @@ export class EventReporter {
   }
 
   private async drainAndSend(): Promise<boolean> {
+    const exporter = this.activeExporter();
+    if (!exporter) {
+      return false;
+    }
     let sentAny = false;
     let hitRetry = false;
     while (true) {
@@ -129,7 +148,7 @@ export class EventReporter {
       if (!batch) {
         break;
       }
-      const outcome = await this.sendBatch(batch);
+      const outcome = await exporter.exportEvents(batch);
       if (outcome.status === "ok") {
         this.consecutiveFailures = 0;
         this.nextAllowedAt = 0;
@@ -143,7 +162,10 @@ export class EventReporter {
         hitRetry = true;
         break;
       }
-      // Non-retryable 4xx: drop batch and continue.
+      // Non-retryable 4xx: count dropped events and continue draining.
+      if (Array.isArray(batch.events)) {
+        this.reporterDroppedEvents += batch.events.length;
+      }
     }
     if (this.runtime.discovery.hasDirtyChanges()) {
       if ((await this.flushInventory()) && !hitRetry) {
@@ -153,12 +175,27 @@ export class EventReporter {
     return sentAny && !hitRetry;
   }
 
+  public async flushHeartbeat(): Promise<boolean> {
+    const exporter = this.activeExporter();
+    if (!exporter) {
+      return false;
+    }
+    const payload = this.runtime.buildHeartbeatPayload();
+    const outcome = await exporter.exportHeartbeat(payload);
+    if (outcome.status === "ok") {
+      this.lastHeartbeatAt = Date.now();
+      return true;
+    }
+    return false;
+  }
+
   public async flushInventory(): Promise<boolean> {
-    if (!this.isConfigured()) {
+    const exporter = this.activeExporter();
+    if (!exporter) {
       return false;
     }
     const payload = this.runtime.buildInventoryPayload();
-    const outcome = await this.postGzipJson("/api/v1/firewall/inventory", payload);
+    const outcome = await exporter.exportInventory(payload);
     if (outcome.status === "ok") {
       this.runtime.discovery.markFlushed();
       return true;
@@ -178,7 +215,6 @@ export class EventReporter {
       this.timer = undefined;
       void this.tick();
     }, safeDelay);
-    // Never keep Node's event loop alive solely for telemetry.
     this.timer.unref?.();
   }
 
@@ -193,6 +229,10 @@ export class EventReporter {
     }
     try {
       await this.flush();
+      const hbInterval = this.effectiveHeartbeatIntervalMs();
+      if (this.lastHeartbeatAt === 0 || Date.now() - this.lastHeartbeatAt >= hbInterval) {
+        await this.flushHeartbeat();
+      }
     } catch (err) {
       this.runtime.internalErrors += 1;
       const name = err instanceof Error ? err.name : typeof err;
@@ -222,7 +262,10 @@ export class EventReporter {
 
   private requeueFront(batch: CoreEventBatch): void {
     while (this.pending.length >= this.maxPendingBatches) {
-      this.pending.pop();
+      const evicted = this.pending.pop();
+      if (evicted && Array.isArray(evicted.events)) {
+        this.reporterDroppedEvents += evicted.events.length;
+      }
     }
     this.pending.unshift(batch);
   }
@@ -230,79 +273,11 @@ export class EventReporter {
   private computeBackoffMs(retryAfterMs?: number): number {
     this.consecutiveFailures += 1;
     if (retryAfterMs !== undefined) {
-      return retryAfterMs;
+      return Math.min(retryAfterMs, this.maxBackoffMs);
     }
     const exp = this.baseBackoffMs * 2 ** (this.consecutiveFailures - 1);
     const capped = Math.min(this.maxBackoffMs, exp);
     const jitter = 0.75 + Math.random() * 0.5;
     return capped * jitter;
-  }
-
-  private async sendBatch(
-    batch: CoreEventBatch,
-  ): Promise<{ status: "ok" | "retry" | "drop"; retryAfterMs?: number }> {
-    return this.postGzipJson("/api/v1/firewall/events", batch);
-  }
-
-  private async postGzipJson(
-    endpointPath: string,
-    payload: unknown,
-  ): Promise<{ status: "ok" | "retry" | "drop"; retryAfterMs?: number }> {
-    const cfg = this.runtime.config;
-    const baseUrl = (cfg.zaspUrl ?? "").replace(/\/+$/, "");
-    const url = `${baseUrl}${endpointPath}`;
-    const token = cfg.zaspToken ?? "";
-
-    const body = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
-    const controller = new AbortController();
-    this.stopController = controller;
-    const timeoutHandle = setTimeout(() => controller.abort(), this.timeoutMs);
-    timeoutHandle.unref?.();
-    try {
-      const resp = await runBypassingHooks(() =>
-        fetch(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-            "Content-Encoding": "gzip",
-            "User-Agent": "zasp-firewall-node/0.1.0",
-            Connection: "close",
-          },
-          body,
-          signal: controller.signal,
-        }),
-      );
-
-      // Drain/cancel body so undici never leaks open keep-alive handles on shutdown.
-      await resp.body?.cancel().catch(() => {});
-
-      if (resp.status >= 200 && resp.status < 300) {
-        return { status: "ok" };
-      }
-
-      const retryAfterMs = parseRetryAfterMs(
-        resp.headers.get("retry-after"),
-        this.maxBackoffMs,
-      );
-      logSafe("warn", `zasp-firewall reporter HTTP ${resp.status}`, token);
-      if (resp.status === 429 || (resp.status >= 500 && resp.status < 600)) {
-        return { status: "retry", retryAfterMs };
-      }
-      return { status: "drop" };
-    } catch (err) {
-      const name = err instanceof Error ? err.name : typeof err;
-      logSafe(
-        "warn",
-        `zasp-firewall reporter transport error: ${name}`,
-        token,
-      );
-      return { status: "retry" };
-    } finally {
-      clearTimeout(timeoutHandle);
-      if (this.stopController === controller) {
-        this.stopController = undefined;
-      }
-    }
   }
 }

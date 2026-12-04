@@ -48,16 +48,45 @@ import {
   type CoreVerdict,
   WasmCoreEngine,
   type WireMlScoreRequest,
+  validatePolicyToml,
 } from "./wasm.js";
+import {
+  CompositeExporter,
+  type ExportResult,
+  type ExportStatus,
+  type Exporter,
+  type ExporterFactory,
+  ExporterRegistry,
+  FirewallHttpExporter,
+  type FirewallHttpExporterOptions,
+  JsonlFileExporter,
+  type JsonlFileExporterOptions,
+  buildDefaultExporter,
+} from "./exporters/index.js";
+import {
+  type DoctorOptions,
+  type DoctorReport,
+  formatDoctorReport,
+  runDoctor,
+} from "./doctor.js";
+import { type HeartbeatPayload } from "./heartbeat.js";
+import { PolicyWatcher } from "./policy-watcher.js";
 
 export {
+  CompositeExporter,
+  ExporterRegistry,
   FirewallBlockedError,
+  FirewallHttpExporter,
   HOOK_COMPATIBILITY_TABLE,
   HookCircuitBreaker,
+  JsonlFileExporter,
+  PolicyWatcher,
   WasmCoreEngine,
   attachFastifyHooks,
+  buildDefaultExporter,
   checkHookCompatibility,
   detectPackageVersion,
+  formatDoctorReport,
   getRuntime,
   hookAnthropicModule,
   hookBedrockModule,
@@ -71,8 +100,10 @@ export {
   hookPgModule,
   hookPrismaModule,
   parseSemver,
+  runDoctor,
   runWithContext,
   setFaultInjector,
+  validatePolicyToml,
   zaspExpressErrorMiddleware,
   zaspExpressMiddleware,
   zaspFastifyPlugin,
@@ -81,12 +112,21 @@ export type {
   BlockHandler,
   CircuitBreakerOptions,
   CoreVerdict,
+  DoctorOptions,
+  DoctorReport,
+  ExportResult,
+  ExportStatus,
+  Exporter,
+  ExporterFactory,
   FaultInjector,
+  FirewallHttpExporterOptions,
+  HeartbeatPayload,
   HookCompatCheckOptions,
   HookCompatResult,
   HookCompatibility,
   HookState,
   HookStatus,
+  JsonlFileExporterOptions,
   RequestContextInit,
   WireMlScoreRequest,
 };
@@ -101,6 +141,7 @@ export function protect(): void {
   }
   runtime.reloadEnvConfig();
   installNodeModuleHooks();
+  runtime.startPolicyWatcher();
   runtime.startReporter();
   runtime.protected = true;
   runtime.logStartup();

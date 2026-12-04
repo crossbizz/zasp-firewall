@@ -50,7 +50,8 @@ export function installFetchHook(): void {
     init?: Parameters<FetchFn>[1],
   ): Promise<Response> {
     const activeOrigFetch = (g[ORIG_FETCH_KEY] as FetchFn | undefined) ?? origFetch;
-    if (isBypassingHooks() || !getRequestContext()) {
+    const ctx = getRequestContext();
+    if (isBypassingHooks() || !ctx) {
       return activeOrigFetch(input, init);
     }
 
@@ -65,21 +66,39 @@ export function installFetchHook(): void {
       });
     }
 
+    let effectiveInit: RequestInit | undefined = init;
+    if (ctx.agentId) {
+      try {
+        const merged = new Headers(
+          init?.headers ??
+            (input && typeof input === "object" && "headers" in input
+              ? (input as Request).headers
+              : undefined),
+        );
+        if (!merged.has("x-zasp-agent-id")) {
+          merged.set("X-Zasp-Agent-Id", ctx.agentId);
+        }
+        effectiveInit = { ...(init ?? {}), headers: merged };
+      } catch {
+        // Fail open if headers cannot be cloned.
+      }
+    }
+
     const requestedRedirect =
-      init?.redirect ??
+      effectiveInit?.redirect ??
       (input && typeof input === "object" && "redirect" in input
         ? (input as Request).redirect
         : "follow");
 
     // If caller asked for manual or error redirects, let activeOrigFetch handle it directly.
     if (requestedRedirect === "manual" || requestedRedirect === "error") {
-      return activeOrigFetch(input, init);
+      return activeOrigFetch(input, effectiveInit);
     }
 
     // Intercept redirects manually so every Location hop is checked by zasp-core before connecting.
     let currentInput: Parameters<FetchFn>[0] = input;
     let currentUrl = initialUrl;
-    let currentInit: RequestInit = { ...(init ?? {}), redirect: "manual" };
+    let currentInit: RequestInit = { ...(effectiveInit ?? {}), redirect: "manual" };
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       const response = await activeOrigFetch(currentInput, currentInit);

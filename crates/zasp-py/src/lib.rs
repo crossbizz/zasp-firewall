@@ -97,6 +97,27 @@ impl PyEngine {
         })
     }
 
+    #[pyo3(signature = (toml_str, fallback_mode=None))]
+    fn apply_policy_toml(&self, toml_str: &str, fallback_mode: Option<&str>) -> PyResult<u64> {
+        run_guarded(|| {
+            let fallback = match fallback_mode {
+                Some(raw) if !raw.trim().is_empty() => {
+                    let parsed = zasp_core::RuleMode::parse(raw)
+                        .ok_or_else(|| PyValueError::new_err(format!("invalid mode '{raw}'")))?;
+                    Some(parsed)
+                }
+                _ => None,
+            };
+            self.inner
+                .apply_policy_toml_with_fallback(toml_str, fallback)
+                .map_err(|err| PyValueError::new_err(err.to_string()))
+        })
+    }
+
+    fn config_json(&self) -> PyResult<String> {
+        run_guarded(|| Ok(self.inner.config_json()))
+    }
+
     fn config_version(&self) -> PyResult<u64> {
         run_guarded(|| Ok(self.inner.config().version))
     }
@@ -306,6 +327,14 @@ fn core_version() -> &'static str {
 }
 
 #[pyfunction]
+fn validate_policy_toml(toml_str: &str) -> PyResult<String> {
+    run_guarded(|| {
+        zasp_core::validate_policy_toml(toml_str)
+            .map_err(|err| PyValueError::new_err(err.to_string()))
+    })
+}
+
+#[pyfunction]
 #[pyo3(signature = (inputs, sink_kind, payload, dialect=None))]
 fn check_stub(
     inputs: Vec<String>,
@@ -329,6 +358,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEngine>()?;
     m.add_class::<PyStreamScanner>()?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_policy_toml, m)?)?;
     m.add_function(wrap_pyfunction!(check_stub, m)?)?;
     Ok(())
 }

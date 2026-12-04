@@ -4,9 +4,13 @@
 
 mod mcp;
 mod ml;
+mod policy;
 mod stream;
 pub use mcp::{zasp_engine_authorize_mcp_json, zasp_engine_eval_mcp_list_json};
 pub use ml::zasp_engine_eval_ml_score_json;
+pub use policy::{
+    zasp_engine_apply_policy_toml, zasp_engine_config_json, zasp_validate_policy_toml,
+};
 pub use stream::{zasp_stream_finish, zasp_stream_free, zasp_stream_new, zasp_stream_push};
 
 use serde::Deserialize;

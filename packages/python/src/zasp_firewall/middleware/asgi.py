@@ -59,6 +59,7 @@ class ZaspASGIFirewallMiddleware:
                 response_started = True
             await send(message)
 
+        get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
             await self.app(scope, replay_receive, tracking_send)
@@ -154,32 +155,23 @@ async def _send_blocked_response(
     exc: FirewallBlockedError,
     ctx: RequestContext,
 ) -> None:
+    from zasp_firewall.ux import resolve_blocked_response
+
     request_id = exc.request_id or ctx.request_id
-    status = 403
-    body_obj: dict[str, Any] = {"error": "request_blocked", "request_id": request_id}
-
-    handler = get_runtime().block_handler
-    if handler is not None:
-        try:
-            custom = handler({"request_id": request_id, "route": ctx.route, "method": ctx.method})
-            if isinstance(custom, dict):
-                body_obj = custom
-            elif isinstance(custom, tuple) and len(custom) == 2:
-                status = int(custom[0])
-                if isinstance(custom[1], dict):
-                    body_obj = custom[1]
-        except Exception:
-            pass
-
-    body_bytes = json.dumps(body_obj).encode("utf-8")
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body_bytes)).encode("ascii")),
-            ],
-        }
+    status, body_obj, extra_headers = resolve_blocked_response(
+        request_id=request_id,
+        route=ctx.route,
+        method=ctx.method,
+        handler=get_runtime().block_handler,
     )
+    body_bytes = json.dumps(body_obj).encode("utf-8")
+    headers: list[tuple[bytes, bytes]] = [
+        (b"content-type", b"application/json"),
+        (b"content-length", str(len(body_bytes)).encode("ascii")),
+    ]
+    for hk, hv in extra_headers.items():
+        lk = hk.lower()
+        if lk not in {"content-type", "content-length"}:
+            headers.append((lk.encode("latin1"), hv.encode("latin1")))
+    await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": body_bytes, "more_body": False})

@@ -17,6 +17,7 @@ const SKIP_HEADERS = new Set<string>([
   "accept-language",
   "user-agent",
   "cookie",
+  "x-zasp-agent-id",
 ]);
 
 export interface IncomingRequestLike {
@@ -73,6 +74,11 @@ export class RequestContext {
       init.req?.raw?.socket?.remoteAddress;
     const ua = init.userAgent ?? init.req?.headers?.["user-agent"];
     this.userAgent = Array.isArray(ua) ? ua[0] : ua;
+    const rawAgent = init.req?.headers?.["x-zasp-agent-id"];
+    const agentStr = Array.isArray(rawAgent) ? rawAgent[0] : rawAgent;
+    if (typeof agentStr === "string" && agentStr.trim().length > 0) {
+      this.agentId = agentStr.trim();
+    }
     this.explicitInputs = init.inputs ? [...init.inputs] : [];
     this.reqRef = init.req;
   }
@@ -201,7 +207,7 @@ export class RequestContext {
   }
 
   public toWireActor(): WireActorInfo | undefined {
-    if (!this.userId && !this.userRole && !this.tenantId) {
+    if (!this.userId && !this.userRole && !this.tenantId && !this.agentId) {
       return undefined;
     }
     const actor: WireActorInfo = {};
@@ -213,6 +219,9 @@ export class RequestContext {
     }
     if (this.tenantId !== undefined) {
       actor.tenant_id = this.tenantId;
+    }
+    if (this.agentId !== undefined) {
+      actor.agent_id = this.agentId;
     }
     return actor;
   }

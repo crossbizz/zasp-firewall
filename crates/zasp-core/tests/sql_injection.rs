@@ -202,6 +202,7 @@ fn dialect_specific_edge_cases_and_policy_modes() {
     cfg.overrides.push(PolicyOverride {
         match_criteria: OverrideMatch {
             route: Some("/admin/raw".to_string()),
+            method: None,
             rule_id: Some("sql_injection".to_string()),
             service: None,
             role: None,

@@ -16,6 +16,7 @@ export interface WireActorInfo {
   user_id?: string;
   role?: string;
   tenant_id?: string;
+  agent_id?: string;
 }
 
 export interface WireCheckRequest {

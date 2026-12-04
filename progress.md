@@ -11,7 +11,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
-- **M6–M9**: TODO
+- **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
+- **M7–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -482,6 +483,89 @@ A fresh session can resume directly from the first unfinished task below.
 - **What was enabled**: Flipped `g2_performance.onnx.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes; `g2_performance.enabled` remains `false` until M7 Task 7.1).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=236`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Plus `npm --prefix packages/node-ml test` (6/6 passed) and `bench/onnx_eval.py` (Python P99 `0.303 ms` / `+36.02 MB`, Node P99 `0.365 ms` / `+51.37 MB`, recall `100%`, FPR `0%`, `max_score_diff=0.0`).
 
+## Milestone M6: Reporting and developer experience
+
+### Task 6.1 — Policy: built-in defaults, policy file, reload on change, invalid file rejected with the previous policy kept
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Core TOML policy parser & strict compiler (`crates/zasp-core`)**:
+    - Added zero-dependency, panic-free, zero-I/O TOML parser (`crates/zasp-core/src/toml_parser/{mod,strings,tree}.rs`) and strict `zasp-firewall.toml` policy compiler (`crates/zasp-core/src/policy_toml/{mod,mcp,helpers}.rs`) compiling to `wasm32-unknown-unknown` with zero `unwrap`/`expect`/`panic!`/`unsafe`.
+    - Parses & validates `[firewall]` mode/version/kill_switch, `[rules]` per-rule overrides, `[guardrails]` (including `tool_result_injection_mode` and `ml_injection_threshold`), `[[exceptions]]`/`[[overrides]]` (including HTTP `method` matching in `OverrideMatch::matches_with_method` and `Config::effective_mode_with_method`), `[mcp]` (`unapproved_servers`, `[[mcp.registry]]`, `[mcp.roles.*]`, `denied_tool_risks`, `max_risk`), `[reporting]` (`mode`, `heartbeat_seconds`, `file_path`/`log_file`), and `[limits]`.
+    - Exposed `Engine::apply_policy_toml`, `Engine::apply_policy_toml_with_fallback`, `Engine::config_json`, and `validate_policy_toml` across `crates/zasp-py`, `crates/zasp-core-wasm`, and `packages/node/src/wasm.ts`. Invalid TOML or schema values return structured `PolicyError` while keeping the previous `Arc<Config>` untouched.
+  - **Live policy-file watching in Python and Node**:
+    - Added fork-safe `PolicyWatcher` in Python (`packages/python/src/zasp_firewall/policy_watcher.py`) and `unref()`'d / hook-bypassed `PolicyWatcher` in Node (`packages/node/src/policy-watcher.ts`), resolving `ZASP_FIREWALL_POLICY_FILE` or `./zasp-firewall.toml`, respecting explicit `ZASP_FIREWALL_MODE` fallback precedence, tracking policy source/hash/errors/reloads on `FirewallRuntime`, and starting automatically in `protect()`.
+    - Tests in `crates/zasp-core/tests/policy_toml.rs` (3 tests), `packages/python/tests/test_policy_reload.py` (2 tests), and `packages/node/test/policy-reload.test.mjs` (2 tests).
+  - **Gate 6 standalone & live-reload runner (`e2e/standalone/`)**:
+    - Built `e2e/standalone/run.py`, `python_standalone_probe.py`, and `node_outbound_guard.mjs` testing standalone no-token enforcement (`0` outbound connections) and live `block -> monitor -> invalid TOML (kept) -> block` reload in both running Python FastAPI and Node Express apps. Direct run: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=243`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 6.2 — Exporter interface with adapters: firewall endpoints, local JSON-lines file, and placeholder note for private Zasp sensor ingest
+- **Status**: COMPLETED (firewall-endpoint & local JSON-lines adapters implemented & verified; existing Zasp private sensor ingest adapter remains **BLOCKED** pending owner specification per Open Item #1)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Pluggable Exporter interface & registry in Python (`packages/python/src/zasp_firewall/exporters/`) and Node (`packages/node/src/exporters/`)**:
+    - `Exporter` interface (`export_events`, `export_heartbeat`, `export_inventory`, `close`) + `ExportResult` + extensible `ExporterRegistry` supporting runtime registration of future adapters (ready for the blocked `zasp_sensor_ingest` adapter once specified).
+    - **`FirewallHttpExporter`**: ships gzipped `events.v1`, `heartbeat.v1`, and `inventory.v1` to `${ZASP_URL}/api/v1/firewall/{events,heartbeat,inventory}` with `Authorization: Bearer ${ZASP_TOKEN}`, `Retry-After` parsing, retry/drop classification, and zero token logging.
+    - **`JsonlFileExporter`**: appends schema-valid NDJSON records (with `kind` + `schema` matching `spec/*.v1.schema.json`) to `ZASP_FIREWALL_LOG_FILE` / `[reporting] file_path`, bypassing sink hooks (`bypass_hooks` / `runBypassingHooks`), enforcing `metadata_only` evidence stripping, zero token/canary leakage, and zero outbound network connections.
+    - **`CompositeExporter`**: fans out to multiple exporters with bounded per-adapter batch deduplication so transient HTTP retries never produce duplicate JSONL file writes.
+  - Refactored `EventReporter` in Python (`reporter.py`) and Node (`reporter.ts`) to delegate all telemetry transport to the active `Exporter` interface, tracking reporter-side queue drops, and added initial schema-valid heartbeat builders (`heartbeat.py`, `heartbeat.ts`) plus `policy-manager.ts`.
+  - Added unit/E2E tests (`packages/python/tests/test_exporters.py`, 3 tests; `packages/node/test/exporters.test.mjs`, 2 tests) and wired `e2e/standalone/exporters_probe.py` into `e2e/standalone/run.py` running the exact same attack/benign/discovery/heartbeat workload through BOTH `FirewallHttpExporter` (against live `MockZaspServer`) and `JsonlFileExporter` (offline, `0` outbound connections, `0` schema violations, `0` canary leaks).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=248`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct `e2e/standalone/run.py`: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
+
+### Task 6.3 — Heartbeat and inventory payloads
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Schema-valid Heartbeat (`zasp.firewall.heartbeat/v1`) in Python (`heartbeat.py`) and Node (`heartbeat.ts`)**:
+    - Emits `instance_id`, `service`, `agent` (`language`, `version`, `core_version`), `runtime`, `host`, `config_etag`, effective `mode`, `uptime_seconds`, `policy` (`source`, `hash`, `reload_count`, `error_count`, `last_error`, effective `rules` summary from `zasp-core`), `hooks` (active, circuit-broken `disabled_errors` with `reason`, `unsupported_version` with `version` and `supported_range`, `bypassed`), `window` (`from`/`to`), and `stats` (`requests`, per-sink `calls`/`checked`/`detected`/`blocked`/`check_latency_us` P50/P99/max, cumulative `events_dropped` from `EventBuffer` + reporter queue drops, `internal_errors`, `checks_timed_out`).
+    - Wired `stats.record_request()` / `stats.recordRequest()` across all Python (ASGI, WSGI, Django) and Node (Express, Fastify, Next.js App & Pages Router) middlewares, and `stats.record_sink_check()` / `stats.recordSinkCheck()` across fail-open sink boundaries.
+  - **Schema-valid Inventory (`zasp.firewall.inventory/v1`) in Python (`discovery.py`, `runtime.py`) and Node (`discovery.ts`, `runtime.ts`)**:
+    - Includes discovered LLM `(provider, model)` pairs (OpenAI, Anthropic, Bedrock), sanitized MCP servers (stdio command base name or HTTP `host[:port]` ONLY — zero args/env/credentials) with sorted tool names, and observed `hooks` (`package`, `version`, `state`).
+  - **Background periodic reporting & mock state inspection**:
+    - Periodic fork-safe (Python) and `unref()`'d timer (Node) background heartbeat & dirty-inventory emission through the active `Exporter` interface (zero outbound connections when no HTTP exporter is configured).
+    - Exposed `"heartbeats"` list in `tools/mock_zasp/handler.py` `GET /_mock/state` and strengthened Gate 6 validation in `e2e/standalone/exporters_probe.py`.
+  - Integration tests (`packages/python/tests/test_heartbeat_inventory.py`, 2 tests; `packages/node/test/heartbeat-inventory.test.mjs`, 2 tests) verifying dropped-event overflow reporting (`events_dropped >= 4`), circuit-broken hook reporting (`disabled_errors` + `reason`), unsupported driver version reporting (`unsupported_version` + `supported_range`), OpenAI/Anthropic/Bedrock + MCP inventory sanitization, periodic background delivery, zero schema violations, and zero canary/token leakage.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=252`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct `e2e/standalone/run.py`: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
+
+### Task 6.4 — Start-up line, detection line, default 403 body, `on_block`, `set_user`, `set_agent`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Shared UX formatting & blocked-response helpers in Python (`ux.py`) and Node (`ux.ts`)**:
+    - Exact start-up banner matching `docs/implementation-plan.md` §2.4: `zasp-firewall <version> active · mode=<mode> · hooks: <hooks> · zasp: not configured (findings in this log)` (or `zasp: <url-host>` when configured, never logging `ZASP_TOKEN`).
+    - Exact one-line detection log: `zasp-firewall BLOCKED|MONITORED|REDACTED <rule_id> · <METHOD> <route> · input <source> · <file>:<line> · <request_id>` (plus ` · agent <agent_id>` when present), capturing non-internal app callsite `<file>:<line>` across both classic sinks (`fail_open.py`/`fail-open.ts`) and LLM guardrails (`guardrail_scan.py`/`guardrail-scan.ts`) with zero raw payload or token content.
+    - Exact default `403` JSON body `{"error": "request_blocked", "request_id": "<id>"}` (never leaking `rule_id`) plus full `on_block` / `onBlock` customization supporting custom status, JSON body, and response headers across ALL six web middlewares (ASGI/FastAPI, WSGI/Flask, Django, Express, Fastify, Next.js App Router & Pages Router) with fail-open fallback to the default `403` if a user handler throws.
+  - **`set_user` / `setUser` & `set_agent` / `setAgent` correlation**:
+    - Added optional `agent_id` to `ActorInfo` in `crates/zasp-core/src/event.rs` (rebuilt PyO3 & WASM bindings) and wired `to_actor_json()` / `toWireActor()` so every detection event (classic + AI + MCP) includes `agent_id`.
+    - Added incoming `X-Zasp-Agent-Id` header extraction in Python (`context.py`) and Node (`context.ts`, `nextjs/handlers.ts`) and fail-open outgoing `X-Zasp-Agent-Id` header propagation on outbound HTTP requests (`network_hook.py` `HTTPConnection.request`, `hooks/fetch.ts` `globalThis.fetch`).
+  - Snapshot tests (`packages/python/tests/test_ux_snapshots.py`, 4 tests; `packages/node/test/ux-snapshots.test.mjs`, 4 tests) verifying every banner, detection line, 403 body, `on_block` header/fail-open behavior, and `set_user`/`set_agent` header propagation + event emission.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=260`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 6.5 — `zasp-firewall doctor` in both languages (plus `zasp-firewall run -- <cmd>` in Python)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Python CLI (`packages/python/src/zasp_firewall/{doctor,cli,__main__}.py`, `bootstrap/sitecustomize.py`, `pyproject.toml`)**:
+    - Registered console script `zasp-firewall = "zasp_firewall.cli:main"` in `pyproject.toml` (installed into `.venv/bin/zasp-firewall`) and module entrypoint `python -m zasp_firewall`.
+    - Implemented `zasp-firewall doctor [--policy <path>] [--cwd <dir>]` inspecting native Rust core version, hooked packages & detected versions, found-but-unsupported packages & supported version ranges, local TOML policy validation via `zasp-core` (`validate_policy_toml`), and optional `ZASP_URL`/`ZASP_TOKEN` connectivity + auth + schema-valid `doctor.test` event delivery (`metadata_only`, zero token leaks, zero outbound sockets in standalone mode). Output ALWAYS ends with `All good` (exit `0`) or `Fix: <single highest-priority actionable fix>` (exit `1`).
+    - Implemented `zasp-firewall run -- <cmd> [args...]` zero-code-change launcher prepending `bootstrap/sitecustomize.py` onto `PYTHONPATH` with `ZASP_FIREWALL_AUTO_PROTECT=1`, chaining any downstream user `sitecustomize.py` and calling `zasp_firewall.protect()` inside a fail-open guard before executing the target command.
+  - **Node CLI (`packages/node/src/{doctor,cli}.ts`, `package.json`, `scripts/build-wasm.mjs`)**:
+    - Registered `"bin": { "zasp-firewall": "./dist/cli.js" }` in `packages/node/package.json` with executable shebang (`#!/usr/bin/env node`) and `chmod 0755` in `scripts/build-wasm.mjs`.
+    - Implemented `zasp-firewall doctor [--policy <path>] [--cwd <dir>]` inspecting WASM core version, hooked & unsupported packages against `HOOK_COMPATIBILITY_TABLE`, Next.js bundler bypass status (`detectNextBundlerBypass`), local TOML policy validation via `validatePolicyToml`, and optional `ZASP_URL`/`ZASP_TOKEN` connectivity + auth + schema-valid `doctor.test` event delivery with identical `All good` / `Fix: ...` exit contract and zero token leaks.
+  - Added comprehensive CLI test suites in Python (`packages/python/tests/test_doctor_cli.py`, 6 tests) and Node (`packages/node/test/doctor-cli.test.mjs`, 4 tests) covering healthy standalone (`0` outbound sockets), healthy `MockZaspServer` delivery (`0` schema violations, token never logged), invalid policy file, partial env (`ZASP_TOKEN` without `ZASP_URL` and vice versa), `401` auth failure, unreachable server, unsupported driver version, Next.js bundler bypass detection, and Python `zasp-firewall run -- <cmd>` zero-code-change auto-protection.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=270`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 6.6 — Test against a real Zasp deployment
+- **Status**: BLOCKED (requires a live Zasp deployment and manual verification checklist run by the owner; see `## Blocked` #3 below)
+- **Timestamp**: 2026-12-04
+
+### Milestone M6 Gate Enablement
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was enabled**: Flipped `g6_standalone.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=270`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -514,8 +598,15 @@ All four mandatory honesty proofs were executed against the live evaluation loop
 Items requiring a human reviewer or external resources (recorded per `AGENTS.md`):
 
 1. **Required CI status check on `main` (M0 follow-up)**: After Milestone M0 merges, a repository admin must add the `ci` status check from `.github/workflows/ci.yml` (along with `protected-paths`) to the required status checks on `main`.
-2. **Zasp existing private sensor ingest path specification (Task 6.2)**: Needed to build the existing-sensor-ingest exporter adapter; firewall-endpoint and local JSON-lines adapters can proceed independently.
-3. **Test against a real Zasp deployment (Task 6.6)**: Requires a live Zasp deployment and manual verification checklist run by a person.
+2. **Zasp existing private sensor ingest path specification (Task 6.2)**: Needed from the owner to build the third exporter adapter targeting Zasp's existing sensor ingest path (endpoint URL, wire schema, auth/compression contract). Both `FirewallHttpExporter` and `JsonlFileExporter` plus `ExporterRegistry` are implemented and verified, ready to register the private sensor ingest adapter once specified.
+3. **Test against a real Zasp deployment (Task 6.6)**: Requires a live Zasp deployment and manual owner verification. Concrete manual verification checklist for the owner:
+   - [ ] Install `zasp-firewall` (Python) and/or `@zasp/firewall` (Node) in a staging app connected to a live Zasp deployment.
+   - [ ] Set `ZASP_URL` and `ZASP_TOKEN` (and optional `ZASP_SERVICE`) in the app environment.
+   - [ ] Run `zasp-firewall doctor` (both Python & Node) and confirm it exits `0`, ends with `All good`, prints zero token characters, and delivers the `doctor.test` diagnostic event.
+   - [ ] Start the app and confirm the first `zasp.firewall.heartbeat/v1` arrives and turns the service green in the Zasp console (showing accurate active hooks, effective mode, and `events_dropped = 0`).
+   - [ ] Trigger one classic SQLi block, one LLM sensitive-data redaction / prompt-injection event, and one MCP governance decision; verify each event renders its plain-English event sentence in the Zasp console with `metadata_only` privacy (zero raw SQL queries, prompts, request bodies, or MCP tool arguments).
+   - [ ] Open the Zasp inventory screen and verify discovered LLM models, sanitized MCP server identities (command base name / host only, no CLI args or env) + tool names, and active/unsupported hooks appear accurately.
+   - [ ] Exercise the console's policy-file copy / `zasp-firewall.toml` export action, drop the file beside the running app, and confirm live policy reload applies without restarting the process.
 4. **Held-out corpus results (`crossbizz/zasp-firewall-heldout`)**: Runs in a separate private repository; a human operator supplies per-rule totals back to the agent.
 5. **ONNX classifier thresholds (Task 5.4)**: Thresholds must be agreed by a human reviewer after initial measurement on the paraphrased-injection set. Measured on `corpus/guardrails/paraphrased_injection.jsonl` (70 cases: 38 paraphrased injections, 32 realistic benign prompts) via `bench/onnx_eval.py` (model `prompt_injection_v1.onnx`, `256.6 KB`, SHA-256 `f55f1df24d1b1575f3dbe99fe59ea32c3118bc39ca31836dabb68d3126729ead`):
    - **Detection rate (recall)**: `100.0%` (`38/38`) in both Python and Node (lowest attack score `0.8568`).
