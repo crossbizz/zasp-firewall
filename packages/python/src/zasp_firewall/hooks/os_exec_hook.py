@@ -138,4 +138,6 @@ def install_os_exec_hook() -> None:
         _wrap_exec_vector(name, mode_prefix=True)
 
     os._zasp_os_exec_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("os")
+    from zasp_firewall.hooks.compatibility import detect_module_version
+
+    get_runtime().register_hook("os", version=detect_module_version("os") or "stdlib")

@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (5 / 8 tasks completed — 62.5%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (6 / 8 tasks completed — 75.0%)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -204,6 +204,16 @@ A fresh session can resume directly from the first unfinished task below.
   - Fastify middleware: `packages/node/src/middleware/fastify.ts` (`attachFastifyHooks`, `zaspFastifyPlugin`, auto-hooked via `diagnostics_channel` `fastify.initialization` and CJS factory wrapping; returns `403` `{"error": "request_blocked", "request_id": "..."}` without leaking `rule_id`).
   - Wired all hooks in `packages/node/src/hooks/loader.ts` & `packages/node/src/index.ts`, registered all 8 new Node sinks in `e2e/sinks.json` (`node:mysql2`, `node:better-sqlite3`, `node:child_process`, `node:fs`, `node:dns`, `node:net`, `node:fetch`, `node:fastify`), and added 14 new Node integration tests (`sql-drivers-m2.test.mjs`, `child-process-hook.test.mjs`, `fs-hook.test.mjs`, `network-hooks.test.mjs`, `fastify-middleware.test.mjs`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=132` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct corpus runs across all 4 classic rules: `sql_injection` `35/35`, `shell_injection` `35/35`, `path_traversal` `35/35`, `ssrf` `35/35`, `fp=0/60`, parity `checked=200 mismatches=0`.
+
+### Task 2.6 — Check deadline, per-hook circuit breaker, kill switch, version-ranged hook table + Gate 3 (`e2e/chaos/run.py`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Core controls (`crates/zasp-core/src/config.rs`, `engine.rs`, `matcher.rs`): `Config.kill_switch`, `Config.check_deadline_ms` (default 5 ms), `Config.max_payload_scan_bytes` (default 256 KB with validation rejecting 0), and bounded matcher scanning budget (`MAX_TOTAL_MATCHES`, `MAX_SCAN_BYTE_BUDGET`); verified in `crates/zasp-core/tests/reliability_controls.rs` (2 tests).
+  - Python controls (`packages/python/src/zasp_firewall/`): `circuit_breaker.py` (`HookCircuitBreaker` with rolling window, consecutive threshold, optional cooldown, fork-safe lock reset), `hooks/compatibility.py` (version-ranged hook table for all 13 Python drivers/frameworks/stdlib sinks leaving unsupported versions completely unhooked and recording `state="unsupported_version"`), deadline tracking + timeout counting + fail-open in `fail_open.py`, live `swap_config_json` / `set_kill_switch` / `get_hook_statuses` / `os.register_at_fork` lock reset in `runtime.py`; verified in `packages/python/tests/test_reliability_m2.py` (6 tests).
+  - Node controls (`packages/node/src/`): `circuit-breaker.ts` (`HookCircuitBreaker`), `hooks/compatibility.ts` (version-ranged semver hook table for all 10 Node drivers/frameworks/builtins leaving unsupported versions untouched and recording `state="unsupported_version"`), high-resolution deadline tracking + timeout counting + WASM warm-up in `fail-open.ts` & `wasm.ts`, live `swapConfigJson` / `setKillSwitch` / `getHookStatuses` in `runtime.ts`, and abortable/serialized `EventReporter.flush()` in `reporter.ts` (eliminating the Gate 4 privacy background-timer race in `e2e/privacy/run.py`); verified in `packages/node/test/reliability-m2.test.mjs` (5 tests).
+  - Gate 3 chaos suite (`e2e/chaos/run.py`, `python_scenarios.py`, `node_probe.mjs`): 21 end-to-end scenarios across Python and Node covering injected panics in every detector, check deadline overrun, per-hook circuit breaker isolation, live/env kill switch, unsupported driver versions, Zasp server down/slow/5xx/429/garbage, invalid config rejection, full 1,000-event ring buffer overflow, and Python `os.fork()` after start. Direct run: `21/21` passed, `app_visible_errors=0`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=145` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`, 5/5 consecutive deterministic runs), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

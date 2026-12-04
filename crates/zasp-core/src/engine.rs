@@ -263,7 +263,7 @@ impl Engine {
             return Verdict::allow();
         }
         let cfg = self.config();
-        if !cfg.enabled {
+        if cfg.is_kill_switched() || req.payload.len() > cfg.max_payload_scan_bytes {
             return Verdict::allow();
         }
 

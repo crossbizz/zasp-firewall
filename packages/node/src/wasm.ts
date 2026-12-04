@@ -165,6 +165,16 @@ export class WasmCoreEngine {
       const err = readLastResult(this.exp) || "failed to initialize zasp-core engine";
       throw new Error(err);
     }
+    // Warm up WASM check entrypoint during engine init so V8 JIT compile never counts against request deadline.
+    try {
+      this.check({
+        raw_inputs: [],
+        sink_kind: "sql",
+        payload: "",
+      });
+    } catch {
+      // Ignore warm-up errors.
+    }
   }
 
   public swapConfigJson(configJson: string): number {

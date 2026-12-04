@@ -94,7 +94,9 @@ def _install_dns_hook() -> None:
 
     socket.getaddrinfo = _wrapped_getaddrinfo  # type: ignore[assignment]
     socket._zasp_dns_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("dns")
+    from zasp_firewall.hooks.compatibility import detect_module_version
+
+    get_runtime().register_hook("dns", version=detect_module_version("dns") or "stdlib")
 
 
 def _install_socket_connect_hook() -> None:
@@ -133,7 +135,9 @@ def _install_socket_connect_hook() -> None:
         setattr(socket.socket, method_name, _make_wrapper(method_name, orig, orig_attr))
 
     socket.socket._zasp_socket_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("socket")
+    from zasp_firewall.hooks.compatibility import detect_module_version
+
+    get_runtime().register_hook("socket", version=detect_module_version("socket") or "stdlib")
 
 
 def _install_http_redirect_hooks() -> None:

@@ -7,6 +7,7 @@ import types
 from typing import Any
 
 from zasp_firewall.errors import FirewallBlockedError
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.middleware.wsgi import ZaspWSGIFirewallMiddleware
 from zasp_firewall.runtime import get_runtime
@@ -16,6 +17,9 @@ def hook_flask_module(module: types.ModuleType) -> None:
     """Patch `flask.Flask` so requests run inside `ZaspWSGIFirewallMiddleware` and return 403."""
     flask_cls = getattr(module, "Flask", None)
     if flask_cls is None or getattr(flask_cls, "_zasp_flask_hooked", False):
+        return
+    supported, version = check_hook_compatibility("flask", module)
+    if not supported:
         return
 
     orig_wsgi_app = flask_cls.wsgi_app
@@ -50,7 +54,7 @@ def hook_flask_module(module: types.ModuleType) -> None:
         setattr(flask_cls, exc_method, _make_exc_wrapper(orig_handler, orig_attr))
 
     flask_cls._zasp_flask_hooked = True
-    get_runtime().register_hook("flask")
+    get_runtime().register_hook("flask", version=version)
 
 
 def install_flask_hook() -> None:

@@ -12,6 +12,7 @@ from zasp_firewall.context import (
     set_request_context,
 )
 from zasp_firewall.errors import FirewallBlockedError
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.middleware.django import (
     build_context_from_django_request,
@@ -24,6 +25,9 @@ def hook_django_base_handler(module: types.ModuleType) -> None:
     """Wrap Django `BaseHandler` sync/async request dispatch and exception handling."""
     handler_cls = getattr(module, "BaseHandler", None)
     if handler_cls is None or getattr(handler_cls, "_zasp_django_hooked", False):
+        return
+    supported, version = check_hook_compatibility("django", module)
+    if not supported:
         return
 
     orig_get_response = getattr(handler_cls, "get_response", None)
@@ -83,7 +87,7 @@ def hook_django_base_handler(module: types.ModuleType) -> None:
         handler_cls.process_exception_by_middleware = _wrapped_process_exception
 
     handler_cls._zasp_django_hooked = True
-    get_runtime().register_hook("django")
+    get_runtime().register_hook("django", version=version)
 
 
 def install_django_hook() -> None:

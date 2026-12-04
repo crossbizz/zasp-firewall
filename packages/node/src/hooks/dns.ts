@@ -197,5 +197,5 @@ export function installDnsHook(): void {
   if (typeof moduleApi.syncBuiltinESMExports === "function") {
     moduleApi.syncBuiltinESMExports();
   }
-  getRuntime().registerHook("dns");
+  getRuntime().registerHook("dns", process.versions.node);
 }

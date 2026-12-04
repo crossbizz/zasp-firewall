@@ -6,6 +6,7 @@ import functools
 import types
 from typing import Any
 
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.db_proxy import ProxiedConnection
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
@@ -14,6 +15,9 @@ from zasp_firewall.runtime import get_runtime
 def hook_psycopg2_module(module: types.ModuleType) -> None:
     """Wrap `psycopg2.connect` idempotently so cursors check queries with dialect `postgres`."""
     if getattr(module, "_zasp_psycopg2_hooked", False):
+        return
+    supported, version = check_hook_compatibility("psycopg2", module)
+    if not supported:
         return
     orig_connect = getattr(module, "connect", None)
     if orig_connect is None:
@@ -32,7 +36,7 @@ def hook_psycopg2_module(module: types.ModuleType) -> None:
 
     module.connect = _wrapped_connect  # type: ignore[attr-defined]
     module._zasp_psycopg2_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("psycopg2")
+    get_runtime().register_hook("psycopg2", version=version)
 
 
 def install_psycopg2_hook() -> None:

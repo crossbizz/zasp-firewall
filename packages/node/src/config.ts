@@ -2,6 +2,8 @@ import path from "node:path";
 
 export type FirewallMode = "block" | "monitor" | "off";
 
+export const DEFAULT_CHECK_DEADLINE_MS = 5;
+
 export interface AgentConfig {
   mode: FirewallMode;
   service: string;
@@ -9,9 +11,21 @@ export interface AgentConfig {
   zaspToken: string | undefined;
   disabled: boolean;
   reportingMode: "metadata_only" | "full";
+  checkDeadlineMs: number;
 }
 
 const VALID_MODES = new Set<string>(["block", "monitor", "off"]);
+
+function parseDeadlineMs(raw: string | undefined): number {
+  if (!raw) {
+    return DEFAULT_CHECK_DEADLINE_MS;
+  }
+  const parsed = Number.parseFloat(raw.trim());
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return DEFAULT_CHECK_DEADLINE_MS;
+  }
+  return parsed;
+}
 
 export function loadAgentConfigFromEnv(): AgentConfig {
   const rawMode = (process.env.ZASP_FIREWALL_MODE ?? "block").trim().toLowerCase();
@@ -24,6 +38,7 @@ export function loadAgentConfigFromEnv(): AgentConfig {
     (process.env.ZASP_SERVICE ?? "").trim() || path.basename(process.cwd()) || "app";
   const zaspUrl = (process.env.ZASP_URL ?? "").trim() || undefined;
   const zaspToken = (process.env.ZASP_TOKEN ?? "").trim() || undefined;
+  const checkDeadlineMs = parseDeadlineMs(process.env.ZASP_CHECK_DEADLINE_MS);
 
   return {
     mode,
@@ -32,6 +47,7 @@ export function loadAgentConfigFromEnv(): AgentConfig {
     zaspToken,
     disabled,
     reportingMode: "metadata_only",
+    checkDeadlineMs,
   };
 }
 
@@ -42,7 +58,9 @@ export function buildCoreConfigJson(cfg: AgentConfig, version = 1): string {
     schema: "zasp.firewall.config/v1",
     version,
     enabled,
+    kill_switch: !enabled,
     default_mode: ruleMode,
+    check_deadline_ms: Math.max(1, Math.round(cfg.checkDeadlineMs)),
     rules: {
       sql_injection: { mode: ruleMode, failure_mode: "open" },
       shell_injection: { mode: ruleMode, failure_mode: "open" },

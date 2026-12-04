@@ -76,22 +76,27 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
   return undefined;
 }
 
-function applyHook(pkg: TargetPackage, exportsObj: unknown): unknown {
+function applyHook(
+  pkg: TargetPackage,
+  exportsObj: unknown,
+  resolvedPath?: string,
+): unknown {
+  const opts = resolvedPath ? { resolvedPath } : {};
   try {
     switch (pkg) {
       case "express":
-        hookExpressModule(exportsObj);
+        hookExpressModule(exportsObj, opts);
         return exportsObj;
       case "fastify":
-        return hookFastifyModule(exportsObj);
+        return hookFastifyModule(exportsObj, opts);
       case "pg":
-        hookPgModule(exportsObj);
+        hookPgModule(exportsObj, opts);
         return exportsObj;
       case "mysql2":
-        hookMysql2Module(exportsObj);
+        hookMysql2Module(exportsObj, opts);
         return exportsObj;
       case "better-sqlite3":
-        hookBetterSqlite3Module(exportsObj);
+        hookBetterSqlite3Module(exportsObj, opts);
         return exportsObj;
     }
   } catch {
@@ -108,7 +113,7 @@ function hookAlreadyLoadedCache(cjsModule: CjsModuleConstructor): void {
   for (const [filename, mod] of Object.entries(cache)) {
     const target = matchTargetPackage(filename);
     if (target && mod?.exports) {
-      mod.exports = applyHook(target, mod.exports);
+      mod.exports = applyHook(target, mod.exports, filename);
     }
   }
 }
@@ -129,7 +134,8 @@ function installCjsLoadHook(): void {
     const exported = origLoad.call(this, request, parent, isMain);
     const target = matchTargetPackage(request);
     if (target) {
-      return applyHook(target, exported);
+      const resolvedPath = request.includes("/") || request.includes("\\") ? request : undefined;
+      return applyHook(target, exported, resolvedPath);
     }
     return exported;
   };

@@ -5,6 +5,10 @@ import {
   runWithContext,
 } from "../context.js";
 import { isFirewallBlockedError } from "../fail-open.js";
+import {
+  type HookCompatCheckOptions,
+  checkHookCompatibility,
+} from "../hooks/compatibility.js";
 import { getRuntime } from "../runtime.js";
 
 const EXPRESS_HOOKED = Symbol.for("zasp.firewall.express.hooked.v1");
@@ -101,13 +105,20 @@ export function zaspExpressErrorMiddleware() {
   };
 }
 
-export function hookExpressModule(mod: unknown): void {
+export function hookExpressModule(
+  mod: unknown,
+  compatOpts: HookCompatCheckOptions = {},
+): void {
   if (!mod || (typeof mod !== "object" && typeof mod !== "function")) {
     return;
   }
   const expressMod = mod as ExpressModuleLike;
   const appProto = expressMod.application;
   if (!appProto || appProto[EXPRESS_HOOKED] || typeof appProto.handle !== "function") {
+    return;
+  }
+  const compat = checkHookCompatibility("express", { ...compatOpts, mod });
+  if (!compat.supported) {
     return;
   }
 
@@ -144,5 +155,5 @@ export function hookExpressModule(mod: unknown): void {
   };
 
   appProto[EXPRESS_HOOKED] = true;
-  getRuntime().registerHook("express");
+  getRuntime().registerHook("express", compat.version);
 }

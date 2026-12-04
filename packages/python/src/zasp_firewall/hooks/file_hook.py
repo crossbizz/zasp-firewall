@@ -113,4 +113,6 @@ def install_file_open_hook() -> None:
         _wrap_pathlib_method(method_name)
 
     builtins._zasp_file_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("file_open")
+    from zasp_firewall.hooks.compatibility import detect_module_version
+
+    get_runtime().register_hook("file_open", version=detect_module_version("file_open") or "stdlib")

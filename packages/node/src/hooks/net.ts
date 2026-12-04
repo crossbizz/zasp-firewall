@@ -173,5 +173,5 @@ export function installNetHook(): void {
   if (typeof moduleApi.syncBuiltinESMExports === "function") {
     moduleApi.syncBuiltinESMExports();
   }
-  getRuntime().registerHook("net");
+  getRuntime().registerHook("net", process.versions.node);
 }

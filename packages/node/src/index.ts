@@ -1,32 +1,75 @@
 import {
+  type CircuitBreakerOptions,
+  HookCircuitBreaker,
+} from "./circuit-breaker.js";
+import {
   type RequestContextInit,
   getRequestContext,
   runWithContext,
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { type FaultInjector, setFaultInjector } from "./fail-open.js";
-import { installNodeModuleHooks } from "./hooks/loader.js";
+import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
 import {
+  HOOK_COMPATIBILITY_TABLE,
+  type HookCompatCheckOptions,
+  type HookCompatResult,
+  type HookCompatibility,
+  checkHookCompatibility,
+  detectPackageVersion,
+  parseSemver,
+} from "./hooks/compatibility.js";
+import { installNodeModuleHooks } from "./hooks/loader.js";
+import { hookMysql2Module } from "./hooks/mysql2.js";
+import { hookPgModule } from "./hooks/pg.js";
+import {
+  hookExpressModule,
   zaspExpressErrorMiddleware,
   zaspExpressMiddleware,
 } from "./middleware/express.js";
 import {
   attachFastifyHooks,
+  hookFastifyModule,
   zaspFastifyPlugin,
 } from "./middleware/fastify.js";
-import { type BlockHandler, getRuntime } from "./runtime.js";
+import {
+  type BlockHandler,
+  type HookState,
+  type HookStatus,
+  getRuntime,
+} from "./runtime.js";
 
 export {
   FirewallBlockedError,
+  HOOK_COMPATIBILITY_TABLE,
+  HookCircuitBreaker,
   attachFastifyHooks,
+  checkHookCompatibility,
+  detectPackageVersion,
   getRuntime,
+  hookBetterSqlite3Module,
+  hookExpressModule,
+  hookFastifyModule,
+  hookMysql2Module,
+  hookPgModule,
+  parseSemver,
   runWithContext,
   setFaultInjector,
   zaspExpressErrorMiddleware,
   zaspExpressMiddleware,
   zaspFastifyPlugin,
 };
-export type { BlockHandler, FaultInjector, RequestContextInit };
+export type {
+  BlockHandler,
+  CircuitBreakerOptions,
+  FaultInjector,
+  HookCompatCheckOptions,
+  HookCompatResult,
+  HookCompatibility,
+  HookState,
+  HookStatus,
+  RequestContextInit,
+};
 
 export const VERSION = "0.1.0";
 

@@ -154,5 +154,5 @@ export function installFsHook(): void {
   if (typeof moduleApi.syncBuiltinESMExports === "function") {
     moduleApi.syncBuiltinESMExports();
   }
-  getRuntime().registerHook("fs");
+  getRuntime().registerHook("fs", process.versions.node);
 }

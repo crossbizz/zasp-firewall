@@ -1,5 +1,9 @@
 import { checkSink } from "../fail-open.js";
 import { getRuntime } from "../runtime.js";
+import {
+  type HookCompatCheckOptions,
+  checkHookCompatibility,
+} from "./compatibility.js";
 
 const HOOKED_KEY = Symbol.for("zasp.firewall.betterSqlite3.hooked.v1");
 
@@ -9,7 +13,10 @@ interface BetterSqliteProtoLike {
   [HOOKED_KEY]?: boolean;
 }
 
-export function hookBetterSqlite3Module(mod: unknown): void {
+export function hookBetterSqlite3Module(
+  mod: unknown,
+  compatOpts: HookCompatCheckOptions = {},
+): void {
   const ctor =
     typeof mod === "function"
       ? (mod as { prototype?: BetterSqliteProtoLike })
@@ -19,6 +26,10 @@ export function hookBetterSqlite3Module(mod: unknown): void {
 
   const proto = ctor?.prototype;
   if (!proto || proto[HOOKED_KEY]) {
+    return;
+  }
+  const compat = checkHookCompatibility("better-sqlite3", { ...compatOpts, mod });
+  if (!compat.supported) {
     return;
   }
 
@@ -50,6 +61,6 @@ export function hookBetterSqlite3Module(mod: unknown): void {
 
   proto[HOOKED_KEY] = true;
   if (patched) {
-    getRuntime().registerHook("better-sqlite3");
+    getRuntime().registerHook("better-sqlite3", compat.version);
   }
 }

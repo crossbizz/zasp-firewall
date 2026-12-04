@@ -193,5 +193,5 @@ export function installChildProcessHook(): void {
   if (typeof moduleApi.syncBuiltinESMExports === "function") {
     moduleApi.syncBuiltinESMExports();
   }
-  getRuntime().registerHook("child_process");
+  getRuntime().registerHook("child_process", process.versions.node);
 }

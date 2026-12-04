@@ -7,6 +7,7 @@ import types
 from typing import Any
 
 from zasp_firewall.fail_open import check_sink
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
 
@@ -44,11 +45,14 @@ def hook_pymysql_module(module: types.ModuleType) -> None:
         return
     if getattr(cursor_cls, "_zasp_pymysql_hooked", False):
         return
+    supported, version = check_hook_compatibility("pymysql", module)
+    if not supported:
+        return
 
     _wrap_cursor_method(cursor_cls, "execute")
     _wrap_cursor_method(cursor_cls, "executemany")
     cursor_cls._zasp_pymysql_hooked = True
-    get_runtime().register_hook("pymysql")
+    get_runtime().register_hook("pymysql", version=version)
 
 
 def install_pymysql_hook() -> None:

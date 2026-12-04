@@ -76,7 +76,12 @@ def _run_python_probe(mock_url: str, token: str) -> tuple[str, list[dict[str, An
     return proc.stderr, results, failures
 
 
-def _run_node_probe(mock_url: str, token: str) -> tuple[str, list[dict[str, Any]], list[str]]:
+def _run_node_probe(
+    mock_url: str,
+    token: str,
+    mock_zasp: MockZaspServer,
+    expected_total_events: int,
+) -> tuple[str, list[dict[str, Any]], list[str]]:
     register_path = (REPO_ROOT / "packages" / "node" / "dist" / "register.js").resolve()
     app_path = (REPO_ROOT / "e2e" / "node_express" / "app.mjs").resolve()
     env = dict(os.environ)
@@ -132,9 +137,14 @@ def _run_node_probe(mock_url: str, token: str) -> tuple[str, list[dict[str, Any]
                 )
             results.append({"canary": name, "status": status, "body": body})
 
-        # Flush twice: first exercises the injected 503 error log path, second delivers the batch.
-        _http_request(f"{base_url}/__test/flush", method="POST")
-        _http_request(f"{base_url}/__test/flush", method="POST")
+        # Repeatedly flush until the injected 503 is exercised and all Node events are delivered
+        # BEFORE terminating the Node process (eliminates background-timer/shutdown races).
+        flush_deadline = time.monotonic() + 5.0
+        while time.monotonic() < flush_deadline:
+            _http_request(f"{base_url}/__test/flush", method="POST")
+            if len(mock_zasp.state.events) >= expected_total_events:
+                break
+            time.sleep(0.05)
     finally:
         child.terminate()
         try:
@@ -168,14 +178,14 @@ def run_privacy_audit() -> dict[str, Any]:
             "/api/v1/firewall/events",
             FaultConfig(status=503, remaining=1),
         )
-        node_logs, node_results, node_failures = _run_node_probe(mock_zasp.url, PRIVACY_TEST_TOKEN)
-        failed_cases.extend(node_failures)
-
-        # Wait briefly for any in-flight background flushes to finish.
         expected_min_events = len(DEFAULT_CANARIES) * 2
-        deadline = time.monotonic() + 3.0
-        while len(mock_zasp.state.events) < expected_min_events and time.monotonic() < deadline:
-            time.sleep(0.05)
+        node_logs, node_results, node_failures = _run_node_probe(
+            mock_zasp.url,
+            PRIVACY_TEST_TOKEN,
+            mock_zasp,
+            expected_min_events,
+        )
+        failed_cases.extend(node_failures)
 
         server_canary_hits = list(mock_zasp.state.canary_hits)
         schema_violations = list(mock_zasp.state.schema_violations)

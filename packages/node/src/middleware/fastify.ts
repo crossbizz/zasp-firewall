@@ -6,6 +6,10 @@ import {
   runWithContext,
 } from "../context.js";
 import { isFirewallBlockedError } from "../fail-open.js";
+import {
+  type HookCompatCheckOptions,
+  checkHookCompatibility,
+} from "../hooks/compatibility.js";
 import { getRuntime } from "../runtime.js";
 
 const FASTIFY_INSTANCE_HOOKED = Symbol.for("zasp.firewall.fastify.instance.v1");
@@ -166,7 +170,10 @@ export function installFastifyChannelHook(): void {
   }
 }
 
-export function hookFastifyModule(mod: unknown): unknown {
+export function hookFastifyModule(
+  mod: unknown,
+  compatOpts: HookCompatCheckOptions = {},
+): unknown {
   if (typeof mod !== "function") {
     return mod;
   }
@@ -174,6 +181,10 @@ export function hookFastifyModule(mod: unknown): unknown {
     Record<string | symbol, unknown>;
   if (factory[FASTIFY_FACTORY_HOOKED]) {
     return factory;
+  }
+  const compat = checkHookCompatibility("fastify", { ...compatOpts, mod });
+  if (!compat.supported) {
+    return mod;
   }
 
   const wrapped = function zaspWrappedFastify(this: unknown, ...args: unknown[]): unknown {
@@ -190,6 +201,6 @@ export function hookFastifyModule(mod: unknown): unknown {
   wrapped.fastify = wrapped;
   wrapped.default = wrapped;
   wrapped[FASTIFY_FACTORY_HOOKED] = true;
-  getRuntime().registerHook("fastify");
+  getRuntime().registerHook("fastify", compat.version);
   return wrapped;
 }

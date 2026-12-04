@@ -7,6 +7,7 @@ import types
 from typing import Any
 
 from zasp_firewall.fail_open import check_sink
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
 
@@ -79,6 +80,9 @@ def hook_psycopg_module(module: types.ModuleType) -> None:
     """Wrap `psycopg` v3 `Cursor` and `AsyncCursor` execute methods idempotently."""
     if getattr(module, "_zasp_psycopg_hooked", False):
         return
+    supported, version = check_hook_compatibility("psycopg", module)
+    if not supported:
+        return
 
     sync_cursor = getattr(module, "Cursor", None)
     if isinstance(sync_cursor, type):
@@ -91,7 +95,7 @@ def hook_psycopg_module(module: types.ModuleType) -> None:
         _wrap_async_cursor_method(async_cursor, "executemany")
 
     module._zasp_psycopg_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("psycopg")
+    get_runtime().register_hook("psycopg", version=version)
 
 
 def install_psycopg_hook() -> None:

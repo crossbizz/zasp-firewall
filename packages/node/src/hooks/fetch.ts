@@ -141,5 +141,5 @@ export function installFetchHook(): void {
   };
 
   g[HOOKED_KEY] = true;
-  getRuntime().registerHook("fetch");
+  getRuntime().registerHook("fetch", process.versions.node);
 }

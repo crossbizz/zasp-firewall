@@ -7,6 +7,7 @@ import types
 from typing import Any
 
 from zasp_firewall.fail_open import check_sink
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
 
@@ -46,12 +47,15 @@ def hook_asyncpg_module(module: types.ModuleType) -> None:
         return
     if getattr(conn_cls, "_zasp_asyncpg_hooked", False):
         return
+    supported, version = check_hook_compatibility("asyncpg", module)
+    if not supported:
+        return
 
     for method_name in _ASYNCPG_METHODS:
         _wrap_asyncpg_method(conn_cls, method_name)
 
     conn_cls._zasp_asyncpg_hooked = True
-    get_runtime().register_hook("asyncpg")
+    get_runtime().register_hook("asyncpg", version=version)
 
 
 def _hook_connection_submodule(module: types.ModuleType) -> None:

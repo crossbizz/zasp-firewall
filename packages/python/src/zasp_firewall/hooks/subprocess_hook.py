@@ -104,4 +104,8 @@ def install_subprocess_hook() -> None:
 
     popen_cls.__init__ = _wrapped_init  # type: ignore[method-assign]
     popen_cls._zasp_subprocess_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("subprocess")
+    from zasp_firewall.hooks.compatibility import detect_module_version
+
+    get_runtime().register_hook(
+        "subprocess", version=detect_module_version("subprocess") or "stdlib"
+    )
