@@ -1,0 +1,35 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "zasp-firewall"
+version = "0.1.0"
+description = "In-app runtime and AI firewall for Python applications"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.9",
+    "jsonschema>=4.20",
+    "maturin>=1.7,<2.0",
+]
+
+[tool.maturin]
+manifest-path = "../../crates/zasp-py/Cargo.toml"
+python-source = "src"
+module-name = "zasp_firewall._core"
+features = ["extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]

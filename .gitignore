@@ -1,0 +1,30 @@
+# Build artifacts
+/target/
+**/target/
+/dist/
+packages/node/dist/
+crates/zasp-core-wasm/pkg/
+
+# Evaluation reports (generated locally)
+evals/reports/
+
+# Python
+.venv/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.so
+*.pyd
+
+# Node
+node_modules/
+packages/node/node_modules/
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
