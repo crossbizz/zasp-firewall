@@ -118,6 +118,12 @@ HOOK_COMPATIBILITY_TABLE: dict[str, HookCompatibility] = {
         VersionRange((0, 20, 0), (4, 0, 0), ">=0.20.0,<4.0.0"),
         dist_names=("anthropic",),
     ),
+    "mcp": HookCompatibility(
+        "mcp",
+        "mcp",
+        VersionRange((1, 0, 0), (4, 0, 0), ">=1.0.0,<4.0.0"),
+        dist_names=("mcp",),
+    ),
 }
 
 

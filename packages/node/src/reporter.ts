@@ -123,6 +123,7 @@ export class EventReporter {
 
   private async drainAndSend(): Promise<boolean> {
     let sentAny = false;
+    let hitRetry = false;
     while (true) {
       const batch = this.nextBatch();
       if (!batch) {
@@ -139,16 +140,17 @@ export class EventReporter {
         this.requeueFront(batch);
         const delay = this.computeBackoffMs(outcome.retryAfterMs);
         this.nextAllowedAt = Date.now() + delay;
+        hitRetry = true;
         break;
       }
       // Non-retryable 4xx: drop batch and continue.
     }
     if (this.runtime.discovery.hasDirtyChanges()) {
-      if (await this.flushInventory()) {
+      if ((await this.flushInventory()) && !hitRetry) {
         sentAny = true;
       }
     }
-    return sentAny;
+    return sentAny && !hitRetry;
   }
 
   public async flushInventory(): Promise<boolean> {

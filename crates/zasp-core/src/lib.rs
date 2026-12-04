@@ -16,6 +16,7 @@ pub mod hash;
 pub mod input;
 pub mod ip_classify;
 pub mod matcher;
+pub mod mcp;
 pub mod shell_lexer;
 pub mod sink;
 pub mod sql_lexer;
@@ -23,9 +24,16 @@ pub mod verdict;
 
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
 pub use engine::{CheckRequest, Engine, SinkKind};
-pub use event::{AiInfo, Event, EventBatch, EventBuffer, EventCategory, Severity, SinkInfo};
+pub use event::{
+    AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo,
+};
 pub use guardrails::{ScanDirection, ScanTextRequest, StreamChunkResult, StreamScanner};
 pub use input::{InputEntry, InputSet, InputSource};
+pub use mcp::{
+    McpConfig, McpEvaluationOutcome, McpListToolsOutcome, McpToolListDecision, McpToolListItem,
+    McpToolListRequest, McpToolRequest, RegistryEntry, RegistryStatus, RolePolicy, ToolRiskClass,
+    UnapprovedServerPolicy,
+};
 pub use verdict::{Action, InputMatchRef, Verdict};
 
 /// Semantic version of `zasp-core`.

@@ -83,6 +83,11 @@ impl Engine {
         }
     }
 
+    pub(crate) fn next_event_id(&self) -> String {
+        let seq = self.event_seq.fetch_add(1, Ordering::Relaxed);
+        format!("evt-{seq:016x}")
+    }
+
     /// Drain up to `max_events` oldest events from the ring buffer.
     pub fn drain_events(&self, max_events: usize) -> Vec<Event> {
         match self.events.lock() {
@@ -454,7 +459,7 @@ impl Engine {
                     Some(matched),
                 )
             }),
-            SinkKind::Llm => None,
+            SinkKind::Llm | SinkKind::Mcp => None,
         }
     }
 }

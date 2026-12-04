@@ -12,7 +12,14 @@ from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
-IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal", "ssrf", "guardrails"}
+IMPLEMENTED_RULES = {
+    "sql_injection",
+    "shell_injection",
+    "path_traversal",
+    "ssrf",
+    "guardrails",
+    "mcp",
+}
 GUARDRAIL_RULE_IDS = {
     "injection.instruction_override",
     "injection.role_switch",
@@ -104,6 +111,27 @@ def test_guardrails_corpus_covers_all_11_rules_and_meets_precision_recall() -> N
         f"Guardrails precision {precision:.4f} < 0.99: {stats['failed_cases']}"
     )
     assert recall >= 0.95, f"Guardrails recall {recall:.4f} < 0.95: {stats['failed_cases']}"
+
+
+def test_mcp_corpus_valid_and_meets_100_percent_accuracy() -> None:
+    cases = load_corpus_dir(REPO_ROOT / "corpus" / "mcp")
+    assert len(cases) >= 40, f"Expected >= 40 MCP cases, got {len(cases)}"
+    seen_ids: set[str] = set()
+    for case in cases:
+        errors = validate_case(case)
+        assert errors == [], f"Invalid MCP case {case.get('id')}: {errors}"
+        cid = case["id"]
+        assert cid not in seen_ids, f"Duplicate MCP case id: {cid}"
+        seen_ids.add(cid)
+        assert case["source"].strip(), f"Missing source on case {cid}"
+
+    summary = evaluate_cases(cases, rules_filter={"mcp"})
+    assert "mcp" in summary, f"Expected 'mcp' aggregate bucket in summary, got {list(summary)}"
+    stats = summary["mcp"]
+    total = stats["attacks_total"] + stats["benign_total"]
+    correct = stats["attacks_blocked"] + (stats["benign_total"] - stats["benign_blocked"])
+    acc = (correct / total) if total > 0 else 0.0
+    assert acc == 1.0, f"MCP accuracy {acc:.4f} < 1.0 ({correct}/{total}): {stats['failed_cases']}"
 
 
 def test_heldout_mode_produces_totals_only_report_and_supports_all_json_layouts(

@@ -56,6 +56,61 @@ export interface WireScanTextRequest {
   timestamp?: string;
 }
 
+export interface WireMcpToolRequest {
+  server_identity: string;
+  tool_name: string;
+  role?: string;
+  tool_risk?: string;
+  read_only_hint?: boolean;
+  destructive_hint?: boolean;
+  open_world_hint?: boolean;
+  tool_description?: string;
+  schema_descriptions?: string[];
+  arguments_text?: string;
+  sink_package?: string;
+  sink_operation?: string;
+  service?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
+export interface WireMcpToolListItem {
+  name: string;
+  description?: string;
+  schema_descriptions?: string[];
+  tool_risk?: string;
+  read_only_hint?: boolean;
+  destructive_hint?: boolean;
+  open_world_hint?: boolean;
+}
+
+export interface WireMcpToolListRequest {
+  server_identity: string;
+  tools: WireMcpToolListItem[];
+  role?: string;
+  sink_package?: string;
+  sink_operation?: string;
+  service?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  timestamp?: string;
+}
+
+export interface McpToolListDecision {
+  name: string;
+  allowed: boolean;
+  verdict: CoreVerdict;
+  risk: string;
+}
+
+export interface McpListToolsOutcome {
+  allowed_names: string[];
+  removed_names: string[];
+  decisions: McpToolListDecision[];
+}
+
 export interface CoreVerdict {
   action: "allow" | "monitor" | "redact" | "block";
   rule_id?: string;
@@ -88,6 +143,8 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_swap_config(handle: number, cfgPtr: number, cfgLen: number): number;
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
   zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
   zasp_stream_finish(streamHandle: number): number;
@@ -245,6 +302,26 @@ export class WasmCoreEngine {
     );
     const raw = readLastResult(this.exp);
     return JSON.parse(raw) as CoreVerdict;
+  }
+
+  public authorizeMcpTool(request: WireMcpToolRequest): CoreVerdict {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_authorize_mcp_json(this.handle, ptr, len),
+    );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as CoreVerdict;
+  }
+
+  public evaluateMcpToolList(request: WireMcpToolListRequest): McpListToolsOutcome {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_eval_mcp_list_json(this.handle, ptr, len),
+    );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as McpListToolsOutcome;
   }
 
   public createStreamScanner(

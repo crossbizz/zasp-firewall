@@ -21,6 +21,8 @@ import {
   parseSemver,
 } from "./hooks/compatibility.js";
 import { installNodeModuleHooks } from "./hooks/loader.js";
+import { hookMcpClientModule } from "./hooks/mcp-client.js";
+import { hookMcpServerModule } from "./hooks/mcp-server.js";
 import { hookMysql2Module } from "./hooks/mysql2.js";
 import { hookOpenAIModule } from "./hooks/openai.js";
 import { hookPgModule } from "./hooks/pg.js";
@@ -53,6 +55,8 @@ export {
   hookBetterSqlite3Module,
   hookExpressModule,
   hookFastifyModule,
+  hookMcpClientModule,
+  hookMcpServerModule,
   hookMysql2Module,
   hookOpenAIModule,
   hookPgModule,

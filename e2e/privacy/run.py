@@ -162,6 +162,18 @@ def _run_node_probe(
         )
         results.append({"canary": "llm_block", "status": status_b, "body": body_b})
 
+        # Exercise Node MCP stdio args/env + tool argument + discovery inventory privacy path.
+        status_m, body_m = _http_request(
+            f"{base_url}/mcp/probe",
+            method="POST",
+            json_body={
+                "api_key": api_key_canary,
+                "prompt": prompt_canary,
+                "ssn": DEFAULT_CANARIES["ssn"],
+            },
+        )
+        results.append({"canary": "mcp_block", "status": status_m, "body": body_m})
+
         # Repeatedly flush until the injected 503 is exercised and all Node events are delivered
         # BEFORE terminating the Node process (eliminates background-timer/shutdown races).
         flush_deadline = time.monotonic() + 5.0
@@ -203,7 +215,7 @@ def run_privacy_audit() -> dict[str, Any]:
             "/api/v1/firewall/events",
             FaultConfig(status=503, remaining=1),
         )
-        expected_min_events = len(DEFAULT_CANARIES) * 2 + 4
+        expected_min_events = len(DEFAULT_CANARIES) * 2 + 6
         node_logs, node_results, node_failures = _run_node_probe(
             mock_zasp.url,
             PRIVACY_TEST_TOKEN,
@@ -215,6 +227,7 @@ def run_privacy_audit() -> dict[str, Any]:
         server_canary_hits = list(mock_zasp.state.canary_hits)
         schema_violations = list(mock_zasp.state.schema_violations)
         events_received = len(mock_zasp.state.events)
+        inventories_received = list(mock_zasp.state.inventories)
 
     for hit in server_canary_hits:
         failed_cases.append(f"wire_canary:{hit.endpoint}:{hit.canary_name}:{hit.encoding}")
@@ -222,6 +235,9 @@ def run_privacy_audit() -> dict[str, Any]:
         failed_cases.append(f"schema:{err}")
     if events_received < expected_min_events:
         failed_cases.append(f"events_missing:got_{events_received}_expected_{expected_min_events}")
+    mcp_server_inventories = [inv for inv in inventories_received if inv.get("mcp_servers")]
+    if len(mcp_server_inventories) < 2:
+        failed_cases.append(f"mcp_inventories_missing:got_{len(mcp_server_inventories)}_expected_2")
 
     # Audit HTTP 403 responses from both apps (must block, must not leak canaries or rule_id).
     response_canary_hits = 0

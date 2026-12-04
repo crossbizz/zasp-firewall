@@ -229,6 +229,8 @@ pub struct Config {
     #[serde(default)]
     pub overrides: Vec<PolicyOverride>,
     #[serde(default)]
+    pub mcp: crate::mcp::McpConfig,
+    #[serde(default)]
     pub reporting: ReportingConfig,
     #[serde(default = "default_buffer_capacity")]
     pub event_buffer_capacity: usize,
@@ -252,6 +254,9 @@ impl Default for Config {
                 rules.insert(rule_id.to_string(), RulePolicy::new(mode));
             }
         }
+        for rule_id in crate::mcp::ALL_MCP_RULES {
+            rules.insert(rule_id.to_string(), RulePolicy::new(RuleMode::Block));
+        }
         Self {
             schema: default_schema(),
             version: 0,
@@ -260,6 +265,7 @@ impl Default for Config {
             default_mode: RuleMode::Block,
             rules,
             overrides: Vec::new(),
+            mcp: crate::mcp::McpConfig::default(),
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
             check_deadline_ms: DEFAULT_CHECK_DEADLINE_MS,

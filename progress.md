@@ -9,7 +9,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
-- **M4–M9**: TODO
+- **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
+- **M5–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -336,6 +337,75 @@ A fresh session can resume directly from the first unfinished task below.
   - `g3_fail_open`: PASS (`app_visible_errors=0`)
   - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0` including LLM prompt & API-key canary coverage)
   - `g5_parity`: PASS (`mismatches=0` across all classic + guardrails corpus cases including redacted text parity across Rust, Python, and Node)
+
+## Milestone M4: MCP governance
+
+### Task 4.1 — Core: registry status, unapproved-server setting, tool risk class, per-role allow and deny
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Pure-Rust, panic-free, zero-I/O MCP governance module in `crates/zasp-core/src/mcp/`:
+    - `policy.rs`: `RegistryStatus` (`approved`, `unapproved`, `blocked`/`revoked`, `unknown`), `UnapprovedServerPolicy` (`allow`, `monitor`, `refuse`/`block`), `ToolRiskClass` (`read`, `network`, `write`, `destructive`, `credentials`, `execute`, `unclassified` with canonical `events.v1` mapping), `RegistryEntry`, `RolePolicy`, `McpConfig`, exact-before-wildcard registry resolution, non-recursive two-pointer `glob_match`, and `host:port`-safe `matches_tool_pattern`.
+    - `risk.rs`: deterministic tool risk classification combining explicit request/config/registry overrides, MCP `ToolAnnotations` (`destructiveHint`, `readOnlyHint`, `openWorldHint`), and camelCase/snake_case identifier tokenization.
+    - `poisoning.rs`: tool description & parameter schema poisoning scanner reusing `crates/zasp-core::guardrails` indirect/prompt-injection detectors alongside MCP-specific hidden wrapper tags (`<IMPORTANT>`), covert concealment, cross-tool shadowing, sensitive file harvesting (`~/.ssh/id_rsa`, `~/.cursor/mcp.json`, `~/.aws/credentials`), and invisible Unicode Tag steganography.
+    - `evaluator.rs` & `engine_ext.rs`: strict precedence enforcement (kill switch → blocked/revoked server → unapproved server setting → per-role explicit `deny_tools` overriding `allow_tools` → global & per-role `denied_tool_risks`/`max_risk` → per-role `allow_tools`/`default_deny` → description poisoning → argument guardrail scan), emitting `metadata_only` `Event` records with `McpInfo` (`server_identity`, `tool`, `risk`) and zero raw tool arguments or env vars.
+  - Updated `crates/zasp-core/src/{config,engine,event,sink,lib}.rs`, `packages/python/src/zasp_firewall/config.py`, and `packages/node/src/config.ts` with `SinkKind::Mcp`, `McpInfo`, and the 5 canonical `mcp.*` rules.
+  - Exposed thin bindings in PyO3 (`crates/zasp-py/src/mcp.rs`: `authorize_mcp_tool_json`, `evaluate_mcp_tool_list_json`), WebAssembly (`crates/zasp-core-wasm/src/mcp.rs`: `zasp_engine_authorize_mcp_json`, `zasp_engine_eval_mcp_list_json`), and Node (`packages/node/src/wasm.ts`).
+  - Added 49 sourced MCP governance corpus cases in `corpus/mcp/governance.jsonl`, wired `mcp` into Rust (`corpus_eval.rs`), Python (`corpus/loader.py`, `corpus/runner.py`), and Node (`corpus-runner.ts`), and added unit + 3,000-iteration property tests (`crates/zasp-core/tests/mcp_governance.rs`, `mcp_properties.rs`, `corpus/tests/test_corpus.py`, `packages/node/test/wasm.test.mjs`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=194`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct MCP corpus runs: `attacks=35/35` (`100.0%`, `fp=0/14`, accuracy `1.0`), parity `checked=49 mismatches=0`.
+
+### Task 4.2 — MCP client hooks, Python and Node, stdio and HTTP transports: `call_tool` decision
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed MIT-licensed official MCP SDKs strictly for integration tests (`mcp==2.3.0` in `.venv`; `@modelcontextprotocol/sdk@1.32.2` in `packages/node` `devDependencies` only — zero runtime SDK dependencies) and added both to the Python/Node hook compatibility tables (`packages/python/src/zasp_firewall/hooks/compatibility.py`, `packages/node/src/hooks/compatibility.ts`, including strict-`exports` `node_modules/<pkg>/package.json` fallback in Node).
+  - Implemented fail-open MCP guard bridge helpers delegating all policy/risk/poisoning decisions strictly to `zasp-core`:
+    - Python: `packages/python/src/zasp_firewall/mcp_guard.py` (`extract_stdio_identity`, `extract_http_identity`, `safe_serialize_arguments`, `extract_schema_descriptions`, `authorize_mcp_tool`, `evaluate_mcp_tool_list`).
+    - Node: `packages/node/src/mcp-guard.ts` (`extractStdioIdentity`, `extractHttpIdentity`, `safeSerializeArguments`, `extractSchemaDescriptions`, `authorizeMcpToolCall`, `evaluateMcpToolListCall`).
+  - Implemented MCP client hooks in Python (`packages/python/src/zasp_firewall/hooks/mcp_client_hook.py`) and Node (`packages/node/src/hooks/mcp-client.ts`, wired into `hooks/loader.ts` & `index.ts`):
+    - Tracks server identity from both stdio transports (command base name only, never CLI args or env vars) and HTTP/SSE/StreamableHTTP transports (host/origin only, never credentials or query tokens).
+    - Intercepts `ClientSession.call_tool` (Python) and `Client.prototype.callTool` (Node): denied calls return a normal MCP tool error (`isError=true` / `is_error=True`) without invoking the server peer; permitted calls pass through unchanged; unexpected internal hook errors fail open.
+  - Added integration + fault-injection tests against real local stdio and StreamableHTTP MCP peers in both Python (`packages/python/tests/test_mcp_client_hook.py`, `helpers/mcp_stdio_peer.py`) and Node (`packages/node/test/mcp-client-hook.test.mjs`, `test/helpers/mcp-stdio-peer.mjs`), and registered `python:mcp_client` and `node:mcp_client` in `e2e/sinks.json`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=200`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 4.3 — `tools/list` filtering; guardrail scan of tool descriptions
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Extended both Python (`packages/python/src/zasp_firewall/hooks/mcp_client_hook.py`: `ClientSession.list_tools`) and Node (`packages/node/src/hooks/mcp-client.ts`: `Client.prototype.listTools`) MCP client hooks to intercept `tools/list` responses before returning them to the application/model:
+    - Extracts each tool's `name`, `description`, `inputSchema`/`input_schema` parameter descriptions (`extract_schema_descriptions`/`extractSchemaDescriptions`), and MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`), and asks `zasp-core` (`evaluate_mcp_tool_list`) to evaluate registry, role allow/deny, risk class, and description/schema poisoning rules.
+    - Removes every policy-denied AND description/schema-poisoned tool so the model receives only permitted, clean tools, emitting `metadata_only` events with zero raw description or secret text.
+    - Fails open on any internal hook error or deadline overrun by returning the original `tools/list` result unchanged.
+  - Added integration & fault-injection tests in Python (`packages/python/tests/test_mcp_list_tools.py`) and Node (`packages/node/test/mcp-list-tools.test.mjs`) over real stdio peers advertising a permitted tool, role-denied tool, risk-denied tool, top-level description-poisoned tool, and parameter-schema-poisoned tool.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=204`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 4.4 — MCP server-side handler hook
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Implemented MCP server-side tool execution hooks in Python (`packages/python/src/zasp_firewall/hooks/mcp_server_hook.py` hooking `MCPServer.call_tool`, `FastMCP.call_tool`, and low-level `Server.add_request_handler("tools/call", ...)`, wired into `hooks/__init__.py`) and Node (`packages/node/src/hooks/mcp-server.ts` hooking `McpServer.prototype.setToolRequestHandlers` and `Server.prototype.setRequestHandler` for `"tools/call"`, wired into `hooks/loader.ts` and `index.ts`).
+  - Refined `crates/zasp-core/src/mcp/evaluator.rs` per `docs/design.md` §4 so local server-side operations (`server.*`) enforce explicit `mcp.server_blocked`, `mcp.tool_risk_denied`, `mcp.tool_role_denied`, description poisoning, and argument guardrails without spuriously triggering outbound `mcp.server_unapproved` on the server's own display name; added unit test `server_side_handler_skips_unapproved_check_but_enforces_role_and_risk`.
+  - Uses caller identity/role strictly from trusted server-side request context (`set_user` / `setUser`), returns a normal MCP tool error (`isError=true` / `is_error=True`) without running the underlying tool callback on denial, and fails open on internal hook errors.
+  - Added integration + fault-injection tests against real MCP SDK servers in Python (`packages/python/tests/test_mcp_server_hook.py`: `MCPServer` over StreamableHTTP + low-level `Server` + fail-open) and Node (`packages/node/test/mcp-server-hook.test.mjs`: `McpServer` over StreamableHTTP + fail-open), and registered `python:mcp_server` and `node:mcp_server` in `e2e/sinks.json`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=210`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 4.5 — Discovery: servers (stdio command base name, or host) and tool names
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Extended `DiscoveryTracker` and `FirewallRuntime` in Python (`packages/python/src/zasp_firewall/discovery.py`, `runtime.py`) and Node (`packages/node/src/discovery.ts`, `runtime.ts`) to record observed MCP servers (`identity`, `transport`, sorted deduplicated `tools`) into `zasp.firewall.inventory/v1`:
+    - Defensively sanitizes stdio identities to command base name ONLY and HTTP/SSE/StreamableHTTP identities to `host[:port]` ONLY, stripping paths, credentials, query tokens, CLI flags, and env vars; strictly complies with `spec/inventory.v1.schema.json` (which forbids `args`, `arguments`, and `env`).
+    - Wired discovery recording into both client and server MCP hooks (`mcp_client_hook.py`, `mcp_server_hook.py`, `mcp-client.ts`, `mcp-server.ts`) across transport connection, `tools/list`, and `call_tool`.
+  - Fixed a retry-reporting edge case in `packages/python/src/zasp_firewall/reporter.py` and `packages/node/src/reporter.ts` where flushing dirty discovery inventory after a retryable `503` event batch could mask the pending retry return value.
+  - Added end-to-end MCP discovery & canary-leak tests against live `tools/mock_zasp` in Python (`packages/python/tests/test_mcp_discovery.py`) and Node (`packages/node/test/mcp-discovery.test.mjs`) with planted canary secrets in stdio CLI `args`, `env`, HTTP query params, and tool arguments, verifying `spec/inventory.v1.schema.json` compliance and zero canary leaks.
+  - Added MCP argument, stdio `args`/`env`, and inventory canary probes into Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`) so Gate 4 continuously audits MCP privacy on every `just verify`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=212`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0` across SQL, LLM, AND MCP probes), `g5_parity` PASS (`mismatches=0`).
+
+### Milestone M4 Gate Enablement
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was enabled**: Flipped `g1_detection.rules.mcp.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=212`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0` across Rust, Python, and Node for all classic + guardrails + MCP corpus cases).
 
 ## M0 Honesty Proofs
 

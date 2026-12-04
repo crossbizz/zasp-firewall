@@ -242,6 +242,20 @@ class FirewallRuntime:
         """Return observed LLM `(provider, model)` entries."""
         return self.discovery.snapshot_models()
 
+    def record_mcp_server(
+        self,
+        identity: str | None,
+        *,
+        transport: str = "stdio",
+        tools: list[str] | None = None,
+    ) -> None:
+        """Record an observed MCP server and tool names (never CLI args, env, or tool args)."""
+        self.discovery.record_mcp_server(identity, transport=transport, tools=tools)
+
+    def get_discovered_mcp_servers(self) -> list[dict[str, Any]]:
+        """Return observed MCP server & tool discovery entries."""
+        return self.discovery.snapshot_mcp_servers()
+
     def build_inventory_payload(self, *, agent_id: str | None = None) -> dict[str, Any]:
         """Build a schema-valid `zasp.firewall.inventory/v1` payload."""
         return self.discovery.build_inventory_payload(

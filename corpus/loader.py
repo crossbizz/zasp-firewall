@@ -60,6 +60,8 @@ def _matches_rule_filter(case_rule: Any, rules_filter: set[str] | None) -> bool:
         return True
     if "guardrails" in rules_filter and case_rule.startswith(("pii.", "secret.", "injection.")):
         return True
+    if "mcp" in rules_filter and (case_rule == "mcp" or case_rule.startswith("mcp.")):
+        return True
     return False
 
 
