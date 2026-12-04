@@ -289,6 +289,13 @@ def _run_worker(worker_idx, parent_id, need_protect):
     return 0
 
 
+def _spawn_entry(worker_idx, parent_id, out_queue):
+    try:
+        out_queue.put(_run_worker(worker_idx, parent_id, True))
+    except Exception:
+        out_queue.put(14)
+
+
 if __name__ == "__main__":
     zasp_firewall.protect()
     parent_id = get_runtime().instance_id
@@ -311,9 +318,17 @@ if __name__ == "__main__":
         import multiprocessing
 
         ctx = multiprocessing.get_context("spawn")
-        with ctx.Pool(processes=3) as pool:
-            codes = pool.starmap(_run_worker, [(i, parent_id, True) for i in range(3)])
-        if any(code != 0 for code in codes):
+        q = ctx.Queue()
+        procs = [
+            ctx.Process(target=_spawn_entry, args=(i, parent_id, q))
+            for i in range(3)
+        ]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(timeout=30)
+        codes = [q.get(timeout=5) for _ in range(3)]
+        if any(p.exitcode != 0 for p in procs) or any(code != 0 for code in codes):
             sys.exit(f"spawn workers failed with codes {codes}")
     zasp_firewall.shutdown(timeout_ms=500)
 """
