@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zasp.io/schemas/firewall/corpus-case.v1.schema.json",
+  "title": "Zasp Firewall Corpus Case",
+  "description": "Shared attack or benign test case evaluated identically by Rust, Python, and Node.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["id", "rule", "sink", "inputs", "payload", "expected", "source"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sink": {
+      "type": "string",
+      "enum": ["sql", "shell", "path", "ssrf", "llm", "mcp", "nosql", "ingress"]
+    },
+    "dialect": {
+      "type": ["string", "null"]
+    },
+    "inputs": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "payload": {
+      "type": "string"
+    },
+    "resolved_ip": {
+      "type": ["string", "null"]
+    },
+    "argv": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "expected": {
+      "type": "string",
+      "enum": ["block", "allow", "redact", "monitor"]
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
