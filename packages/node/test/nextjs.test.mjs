@@ -262,7 +262,11 @@ test("Next.js Pages Router (withZaspPagesApi) blocks attacks with 403, allows be
 });
 
 test("Real Next.js production build blocks attacks on App Router + Pages Router and detects unexternalized bypass builds", async () => {
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zasp-nextjs-e2e-"));
+  const tmpRoot =
+    process.platform === "win32" && process.env.RUNNER_TEMP
+      ? process.env.RUNNER_TEMP
+      : os.tmpdir();
+  const workDir = fs.mkdtempSync(path.join(tmpRoot, "zasp-nextjs-e2e-"));
   const appCopy = path.join(workDir, "app");
   const protectedDist = path.join(appCopy, ".next-protected");
   const bypassedDist = path.join(appCopy, ".next-bypassed");
