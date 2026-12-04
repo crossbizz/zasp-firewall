@@ -13,7 +13,9 @@ from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.mcp_guard import (
     authorize_mcp_tool,
+    evaluate_mcp_tool_list,
     extract_http_identity,
+    extract_schema_descriptions,
     extract_stdio_identity,
 )
 from zasp_firewall.runtime import get_runtime
@@ -160,6 +162,78 @@ def _wrap_http_context_fn(
     setattr(mod, attr_name, zasp_http_client)
 
 
+def _tool_to_wire_item(tool: Any) -> dict[str, Any]:
+    """Convert an MCP `Tool` model or dict into a core `McpToolListItem` payload."""
+    is_dict = isinstance(tool, dict)
+    name = tool.get("name") if is_dict else getattr(tool, "name", "")
+    desc = tool.get("description") if is_dict else getattr(tool, "description", None)
+    input_schema = (
+        tool.get("inputSchema") or tool.get("input_schema")
+        if is_dict
+        else getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", None)
+    )
+    annotations = tool.get("annotations") if is_dict else getattr(tool, "annotations", None)
+
+    item: dict[str, Any] = {"name": str(name or "")}
+    if isinstance(desc, str) and desc:
+        item["description"] = desc
+    schema_descs = extract_schema_descriptions(input_schema)
+    if schema_descs:
+        item["schema_descriptions"] = schema_descs
+    if annotations is not None:
+        ann_is_dict = isinstance(annotations, dict)
+        for wire_key, snake_key, camel_key in (
+            ("read_only_hint", "read_only_hint", "readOnlyHint"),
+            ("destructive_hint", "destructive_hint", "destructiveHint"),
+            ("open_world_hint", "open_world_hint", "openWorldHint"),
+        ):
+            val = (
+                annotations.get(snake_key)
+                if ann_is_dict and snake_key in annotations
+                else annotations.get(camel_key)
+                if ann_is_dict
+                else getattr(annotations, snake_key, None)
+                if getattr(annotations, snake_key, None) is not None
+                else getattr(annotations, camel_key, None)
+            )
+            if isinstance(val, bool):
+                item[wire_key] = val
+    return item
+
+
+def _filter_list_tools_result(session: Any, result: Any) -> Any:
+    """Filter a `ListToolsResult` using `zasp-core`; returns original on fail-open."""
+    raw_tools = result.get("tools") if isinstance(result, dict) else getattr(result, "tools", None)
+    if not isinstance(raw_tools, list) or not raw_tools:
+        return result
+
+    server_id, _transport = _session_identity(session)
+    wire_items = [_tool_to_wire_item(tool) for tool in raw_tools]
+    outcome = evaluate_mcp_tool_list(
+        server_identity=server_id,
+        tools=wire_items,
+        sink_package="mcp",
+        sink_operation="client.list_tools",
+    )
+    if outcome is None:
+        return result
+
+    decisions = outcome.get("decisions")
+    if not isinstance(decisions, list) or len(decisions) != len(raw_tools):
+        allowed_set = set(outcome.get("allowed_names") or [])
+        filtered = [t for t, w in zip(raw_tools, wire_items) if w["name"] in allowed_set]
+    else:
+        filtered = [t for t, dec in zip(raw_tools, decisions) if bool(dec.get("allowed", True))]
+
+    if isinstance(result, dict):
+        return {**result, "tools": filtered}
+    model_copy = getattr(result, "model_copy", None)
+    if callable(model_copy):
+        return model_copy(update={"tools": filtered})
+    setattr(result, "tools", filtered)
+    return result
+
+
 def _wrap_client_session_class(session_cls: type[Any]) -> None:
     if getattr(session_cls, _PATCHED_ATTR, False):
         return
@@ -227,6 +301,20 @@ def _wrap_client_session_class(session_cls: type[Any]) -> None:
             return await orig_call_tool(self, name, arguments, *args, **kwargs)
 
         setattr(session_cls, "call_tool", zasp_call_tool)
+
+    orig_list_tools = getattr(session_cls, "list_tools", None)
+    if callable(orig_list_tools):
+
+        @functools.wraps(orig_list_tools)
+        async def zasp_list_tools(self: Any, *args: Any, **kwargs: Any) -> Any:
+            result = await orig_list_tools(self, *args, **kwargs)
+            try:
+                return _filter_list_tools_result(self, result)
+            except Exception:
+                # Fail open: return original unfiltered list on internal error.
+                return result
+
+        setattr(session_cls, "list_tools", zasp_list_tools)
 
     setattr(session_cls, "__init__", zasp_session_init)
     setattr(session_cls, _PATCHED_ATTR, True)

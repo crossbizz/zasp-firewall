@@ -1,9 +1,12 @@
 import {
   authorizeMcpTool,
+  evaluateMcpToolList,
   extractHttpIdentity,
+  extractSchemaDescriptions,
   extractStdioIdentity,
 } from "../mcp-guard.js";
 import { getRuntime } from "../runtime.js";
+import type { WireMcpToolListItem } from "../wasm.js";
 import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
@@ -77,10 +80,70 @@ function buildBlockedToolResult(requestId: string): {
   };
 }
 
+function toWireToolListItem(tool: unknown): WireMcpToolListItem {
+  const rec = (tool && typeof tool === "object" ? tool : {}) as Record<string, unknown>;
+  const name = typeof rec.name === "string" ? rec.name : "";
+  const item: WireMcpToolListItem = { name };
+  if (typeof rec.description === "string" && rec.description) {
+    item.description = rec.description;
+  }
+  const schemaDescs = extractSchemaDescriptions(rec.inputSchema ?? rec.input_schema);
+  if (schemaDescs.length > 0) {
+    item.schema_descriptions = schemaDescs;
+  }
+  const ann = rec.annotations as Record<string, unknown> | undefined;
+  if (ann && typeof ann === "object") {
+    const readOnly = ann.readOnlyHint ?? ann.read_only_hint;
+    if (typeof readOnly === "boolean") {
+      item.read_only_hint = readOnly;
+    }
+    const destructive = ann.destructiveHint ?? ann.destructive_hint;
+    if (typeof destructive === "boolean") {
+      item.destructive_hint = destructive;
+    }
+    const openWorld = ann.openWorldHint ?? ann.open_world_hint;
+    if (typeof openWorld === "boolean") {
+      item.open_world_hint = openWorld;
+    }
+  }
+  return item;
+}
+
+function filterListToolsResult(client: object, result: unknown): unknown {
+  if (!result || typeof result !== "object") {
+    return result;
+  }
+  const rec = result as Record<string, unknown>;
+  if (!Array.isArray(rec.tools) || rec.tools.length === 0) {
+    return result;
+  }
+  const rawTools = rec.tools as unknown[];
+  const info = resolveClientIdentity(client);
+  const wireItems = rawTools.map(toWireToolListItem);
+  const outcome = evaluateMcpToolList({
+    serverIdentity: info.identity,
+    tools: wireItems,
+    sinkPackage: "@modelcontextprotocol/sdk",
+    sinkOperation: "client.listTools",
+  });
+  if (!outcome) {
+    return result;
+  }
+  let filtered: unknown[];
+  if (Array.isArray(outcome.decisions) && outcome.decisions.length === rawTools.length) {
+    filtered = rawTools.filter((_tool, idx) => outcome.decisions[idx]?.allowed !== false);
+  } else {
+    const allowedSet = new Set(outcome.allowed_names);
+    filtered = rawTools.filter((_tool, idx) => allowedSet.has(wireItems[idx]?.name ?? ""));
+  }
+  return { ...rec, tools: filtered };
+}
+
 interface McpClientClass {
   prototype: {
     connect?: (transport: unknown, options?: unknown) => Promise<unknown>;
     callTool?: (params: unknown, ...rest: unknown[]) => Promise<unknown>;
+    listTools?: (params?: unknown, ...rest: unknown[]) => Promise<unknown>;
     [CLIENT_HOOKED]?: boolean;
   };
 }
@@ -168,6 +231,23 @@ export function hookMcpClientModule(
         // Fail open: any unexpected error lets original callTool proceed.
       }
       return origCallTool.call(this, params, ...rest);
+    };
+  }
+
+  const origListTools = proto.listTools;
+  if (typeof origListTools === "function") {
+    proto.listTools = async function zaspMcpListTools(
+      this: object,
+      params?: unknown,
+      ...rest: unknown[]
+    ): Promise<unknown> {
+      const result = await origListTools.call(this, params, ...rest);
+      try {
+        return filterListToolsResult(this, result);
+      } catch {
+        // Fail open: return original unfiltered tools/list response on internal error.
+        return result;
+      }
     };
   }
 

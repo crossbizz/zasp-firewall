@@ -9,7 +9,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
-- **M4. MCP governance**: IN_PROGRESS (2 / 5 tasks completed — 40%)
+- **M4. MCP governance**: IN_PROGRESS (3 / 5 tasks completed — 60%)
 - **M5–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -367,6 +367,17 @@ A fresh session can resume directly from the first unfinished task below.
     - Intercepts `ClientSession.call_tool` (Python) and `Client.prototype.callTool` (Node): denied calls return a normal MCP tool error (`isError=true` / `is_error=True`) without invoking the server peer; permitted calls pass through unchanged; unexpected internal hook errors fail open.
   - Added integration + fault-injection tests against real local stdio and StreamableHTTP MCP peers in both Python (`packages/python/tests/test_mcp_client_hook.py`, `helpers/mcp_stdio_peer.py`) and Node (`packages/node/test/mcp-client-hook.test.mjs`, `test/helpers/mcp-stdio-peer.mjs`), and registered `python:mcp_client` and `node:mcp_client` in `e2e/sinks.json`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=200`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 4.3 — `tools/list` filtering; guardrail scan of tool descriptions
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Extended both Python (`packages/python/src/zasp_firewall/hooks/mcp_client_hook.py`: `ClientSession.list_tools`) and Node (`packages/node/src/hooks/mcp-client.ts`: `Client.prototype.listTools`) MCP client hooks to intercept `tools/list` responses before returning them to the application/model:
+    - Extracts each tool's `name`, `description`, `inputSchema`/`input_schema` parameter descriptions (`extract_schema_descriptions`/`extractSchemaDescriptions`), and MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`), and asks `zasp-core` (`evaluate_mcp_tool_list`) to evaluate registry, role allow/deny, risk class, and description/schema poisoning rules.
+    - Removes every policy-denied AND description/schema-poisoned tool so the model receives only permitted, clean tools, emitting `metadata_only` events with zero raw description or secret text.
+    - Fails open on any internal hook error or deadline overrun by returning the original `tools/list` result unchanged.
+  - Added integration & fault-injection tests in Python (`packages/python/tests/test_mcp_list_tools.py`) and Node (`packages/node/test/mcp-list-tools.test.mjs`) over real stdio peers advertising a permitted tool, role-denied tool, risk-denied tool, top-level description-poisoned tool, and parameter-schema-poisoned tool.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=204`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 
