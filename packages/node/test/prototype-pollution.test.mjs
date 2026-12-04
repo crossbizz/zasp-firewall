@@ -157,6 +157,7 @@ test("Express blocks JSON and query prototype pollution, allows benign prose, an
       rt.resetCircuitBreaker();
     }
   } finally {
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
   }
 });

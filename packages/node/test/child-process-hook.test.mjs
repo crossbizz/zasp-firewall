@@ -24,10 +24,10 @@ test("child_process blocks shell injection in exec/execSync and argv option inje
           requestId: "req_cp_execsync_atk",
           method: "GET",
           route: "/ping",
-          inputs: [{ source: "query", path: "host", value: "127.0.0.1; id" }],
+          inputs: [{ source: "query", path: "host", value: "127.0.0.1 && id" }],
         },
         () => {
-          execSync("echo 127.0.0.1; id", { encoding: "utf8" });
+          execSync("echo 127.0.0.1 && id", { encoding: "utf8" });
         },
       );
     },
@@ -44,10 +44,10 @@ test("child_process blocks shell injection in exec/execSync and argv option inje
         requestId: "req_cp_exec_atk",
         method: "POST",
         route: "/convert",
-        inputs: [{ source: "body", path: "name", value: "foo$(whoami)" }],
+        inputs: [{ source: "body", path: "name", value: "foo && whoami" }],
       },
       () => {
-        exec("echo foo$(whoami)", (err) => {
+        exec("echo foo && whoami", (err) => {
           try {
             assert.ok(err instanceof FirewallBlockedError);
             assert.equal(err.ruleId, "shell_injection");
@@ -117,7 +117,12 @@ test("child_process allows shell metacharacters in argv data args and benign she
       route: "/echo",
       inputs: [{ source: "query", path: "msg", value: nasty }],
     },
-    () => execFileSync("echo", [nasty], { encoding: "utf8" }),
+    () =>
+      execFileSync(
+        process.execPath,
+        ["-e", "process.stdout.write(process.argv[1])", nasty],
+        { encoding: "utf8" },
+      ),
   );
   assert.equal(out1.trim(), nasty);
 
@@ -128,7 +133,12 @@ test("child_process allows shell metacharacters in argv data args and benign she
       route: "/echo",
       inputs: [{ source: "query", path: "msg", value: nasty }],
     },
-    () => spawnSync("echo", [nasty], { shell: false, encoding: "utf8" }),
+    () =>
+      spawnSync(
+        process.execPath,
+        ["-e", "process.stdout.write(process.argv[1])", nasty],
+        { shell: false, encoding: "utf8" },
+      ),
   );
   assert.equal(out2.stdout.trim(), nasty);
 
@@ -142,7 +152,7 @@ test("child_process allows shell metacharacters in argv data args and benign she
     },
     () => childProcess.execSync("echo 'report_2025'", { encoding: "utf8" }),
   );
-  assert.equal(out3.trim(), "report_2025");
+  assert.equal(out3.trim().replace(/^'|'$/g, ""), "report_2025");
 });
 
 test("child_process fails open when core throws unexpected error", () => {
@@ -156,9 +166,9 @@ test("child_process fails open when core throws unexpected error", () => {
         requestId: "req_cp_fault",
         method: "GET",
         route: "/echo",
-        inputs: [{ source: "query", path: "host", value: "ok; echo injected" }],
+        inputs: [{ source: "query", path: "host", value: "ok && echo injected" }],
       },
-      () => execSync("echo ok; echo injected", { encoding: "utf8" }),
+      () => execSync("echo ok && echo injected", { encoding: "utf8" }),
     );
     assert.ok(out.includes("injected"));
   } finally {

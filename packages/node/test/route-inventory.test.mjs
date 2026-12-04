@@ -19,8 +19,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 function findPython() {
-  const venvPy = path.join(REPO_ROOT, ".venv", "bin", "python");
-  return fs.existsSync(venvPy) ? venvPy : "python3";
+  if (process.env.PYTHON) return process.env.PYTHON;
+  const winVenv = path.join(REPO_ROOT, ".venv", "Scripts", "python.exe");
+  if (fs.existsSync(winVenv)) return winVenv;
+  const unixVenv = path.join(REPO_ROOT, ".venv", "bin", "python");
+  if (fs.existsSync(unixVenv)) return unixVenv;
+  return process.platform === "win32" ? "python" : "python3";
 }
 
 async function startMockZasp(token) {
@@ -51,8 +55,23 @@ async function startMockZasp(token) {
     url,
     close: () =>
       new Promise((resolve) => {
-        child.once("exit", () => resolve());
-        child.kill("SIGTERM");
+        if (child.exitCode !== null || child.killed) {
+          resolve();
+          return;
+        }
+        const forceTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {}
+          resolve();
+        }, 3000);
+        child.once("exit", () => {
+          clearTimeout(forceTimer);
+          resolve();
+        });
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.kill();
       }),
   };
 }

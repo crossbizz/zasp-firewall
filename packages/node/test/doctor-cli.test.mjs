@@ -4,17 +4,30 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const CLI_PATH = path.resolve(__dirname, "../dist/cli.js");
-const VENV_PYTHON = path.join(REPO_ROOT, ".venv/bin/python");
+
+function findPython() {
+  const candidates = [
+    path.join(REPO_ROOT, ".venv/bin/python"),
+    path.join(REPO_ROOT, ".venv/Scripts/python.exe"),
+    process.env.PYTHON,
+    process.platform === "win32" ? "python" : "python3",
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    if (!cand.includes(path.sep) && !cand.includes("/")) return cand;
+    if (fs.existsSync(cand)) return cand;
+  }
+  return process.platform === "win32" ? "python" : "python3";
+}
 
 function startMockZasp(token) {
   return new Promise((resolve, reject) => {
     const proc = spawn(
-      VENV_PYTHON,
+      findPython(),
       [
         "-c",
         `
@@ -37,22 +50,57 @@ with MockZaspServer(valid_tokens={${JSON.stringify(token)}}) as srv:
     );
     let buf = "";
     let stderr = "";
+    let settled = false;
     const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
       proc.kill("SIGKILL");
       reject(new Error(`mock_zasp timeout: ${stderr}`));
     }, 10_000);
+    proc.once("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+    proc.once("exit", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`mock_zasp exited early (${code}): ${stderr}`));
+    });
     proc.stdout.on("data", (chunk) => {
       buf += chunk.toString("utf8");
       const idx = buf.indexOf("\n");
-      if (idx !== -1) {
+      if (idx !== -1 && !settled) {
+        settled = true;
         clearTimeout(timer);
         const { url } = JSON.parse(buf.slice(0, idx));
         resolve({
           url,
           stop: () =>
             new Promise((res) => {
-              proc.once("exit", () => res());
-              proc.kill("SIGTERM");
+              if (proc.exitCode !== null) {
+                res();
+                return;
+              }
+              const killTimer = setTimeout(() => {
+                try {
+                  proc.kill("SIGKILL");
+                } catch {}
+                res();
+              }, 3000);
+              killTimer.unref?.();
+              proc.once("exit", () => {
+                clearTimeout(killTimer);
+                res();
+              });
+              try {
+                proc.kill("SIGTERM");
+              } catch {
+                clearTimeout(killTimer);
+                res();
+              }
             }),
         });
       }
@@ -105,7 +153,7 @@ test("Node doctor healthy standalone exits 0 and ends with All good", () => {
     delete env.ZASP_FIREWALL_POLICY_FILE;
     const res = spawnSync(
       process.execPath,
-      ["--import", guardPath, CLI_PATH, "doctor"],
+      ["--import", pathToFileURL(guardPath).href, CLI_PATH, "doctor"],
       {
         cwd: tmp,
         env,

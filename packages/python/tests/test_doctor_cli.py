@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -46,7 +47,12 @@ def _run_cli(
                 env[k] = v
 
     if use_script:
-        script_path = Path(sys.executable).parent / "zasp-firewall"
+        script_name = "zasp-firewall.exe" if sys.platform == "win32" else "zasp-firewall"
+        script_path = Path(sys.executable).parent / script_name
+        if not script_path.exists():
+            found = shutil.which("zasp-firewall")
+            if found:
+                script_path = Path(found)
         cmd = [str(script_path), *args]
     else:
         cmd = [sys.executable, "-m", "zasp_firewall", *args]
@@ -57,6 +63,8 @@ def _run_cli(
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=20,
         check=False,
     )

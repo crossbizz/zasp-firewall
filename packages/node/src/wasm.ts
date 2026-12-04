@@ -12,6 +12,7 @@ import {
   readLastWasmResult,
   withUtf8Buffer,
   withWasmScratch,
+  writeUtf8Fast,
 } from "./wasm-loader.js";
 import { WasmStreamScanner } from "./wasm-stream.js";
 import type {
@@ -230,12 +231,12 @@ export class WasmCoreEngine {
     if (isWasmScratchInUse() || estBytes > getWasmScratchCap() || inputs.length > 0xffff) {
       return true;
     }
-    return withWasmScratch(this.exp, (ptr, mem, dv, enc) => {
+    return withWasmScratch(this.exp, (ptr, mem, dv) => {
       mem[0] = kindCode;
       let off = 9;
-      const dWritten = dStr.length > 0 ? enc.encodeInto(dStr, mem.subarray(off)).written : 0;
+      const dWritten = dStr.length > 0 ? writeUtf8Fast(dStr, mem, off) : 0;
       off += dWritten;
-      const pWritten = enc.encodeInto(payload, mem.subarray(off)).written;
+      const pWritten = writeUtf8Fast(payload, mem, off);
       off += pWritten;
       dv.setUint16(1, dWritten, true);
       dv.setUint32(3, pWritten, true);
@@ -244,7 +245,7 @@ export class WasmCoreEngine {
         const lenOff = off;
         off += 4;
         const val = inputs[i]!.value;
-        const w = val.length > 0 ? enc.encodeInto(val, mem.subarray(off)).written : 0;
+        const w = val.length > 0 ? writeUtf8Fast(val, mem, off) : 0;
         dv.setUint32(lenOff, w, true);
         off += w;
       }

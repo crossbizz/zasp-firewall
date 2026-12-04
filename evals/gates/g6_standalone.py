@@ -40,7 +40,7 @@ def run_gate(
                     enabled=True,
                     passed=False,
                     worst_cases=["standalone:runner-failed"],
-                    details=[res.combined[:300] or "standalone suite failed"],
+                    details=[res.combined[-600:] or "standalone suite failed"],
                 )
             data = json.loads(out_file.read_text(encoding="utf-8"))
             outbound = int(data.get("outbound_connections_without_token", 1))

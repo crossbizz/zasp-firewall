@@ -184,7 +184,8 @@ test("Express concurrent 200-request burst enforces IP & user rate limits within
     assert.ok(rlEvents.every((e) => e.category === "ingress"));
     assert.ok(!JSON.stringify(batch).includes(canary));
   } finally {
-    server.close();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
     rt.drainEventBatch(1000);
     rt.reloadEnvConfig();
   }
@@ -368,7 +369,8 @@ test("Rate limit window resets cleanly and fails open under fault injection", as
     });
     assert.equal(afterReset.status, 200);
   } finally {
-    server.close();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
     rt.drainEventBatch(1000);
     rt.reloadEnvConfig();
   }

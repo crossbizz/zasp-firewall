@@ -170,7 +170,7 @@ impl PyEngine {
     #[pyo3(signature = (inputs, sink_kind, payload, dialect=None))]
     fn quick_needs_full_check(
         &self,
-        inputs: Vec<(String, String, String)>,
+        inputs: &Bound<'_, PyAny>,
         sink_kind: &str,
         payload: &str,
         dialect: Option<&str>,
@@ -179,12 +179,46 @@ impl PyEngine {
             let Some(kind) = SinkKind::parse(sink_kind) else {
                 return Ok(false);
             };
-            if inputs.is_empty() || payload.is_empty() {
+            if payload.is_empty() {
                 return Ok(false);
             }
             let mut input_set = InputSet::new();
-            for (_source, _path, value) in inputs {
-                input_set.add(InputSource::Unknown, "", value);
+            if let Ok(list) = inputs.downcast::<pyo3::types::PyList>() {
+                if list.is_empty() {
+                    return Ok(false);
+                }
+                for item in list.iter() {
+                    if let Ok(tup) = item.downcast::<pyo3::types::PyTuple>() {
+                        if tup.len() >= 3 {
+                            if let Ok(val_any) = tup.get_item(2) {
+                                if let Ok(py_str) = val_any.downcast::<pyo3::types::PyString>() {
+                                    if let Ok(s) = py_str.to_str() {
+                                        input_set.add(InputSource::Unknown, "", s);
+                                    } else if let Ok(cow) = py_str.to_cow() {
+                                        input_set.add(InputSource::Unknown, "", cow.as_ref());
+                                    }
+                                } else if let Ok(val) = val_any.extract::<String>() {
+                                    input_set.add(InputSource::Unknown, "", val);
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                    if let Ok((_src, _path, val)) = item.extract::<(String, String, String)>() {
+                        input_set.add(InputSource::Unknown, "", val);
+                    }
+                }
+            } else {
+                let extracted: Vec<(String, String, String)> = inputs.extract()?;
+                if extracted.is_empty() {
+                    return Ok(false);
+                }
+                for (_source, _path, value) in extracted {
+                    input_set.add(InputSource::Unknown, "", value);
+                }
+            }
+            if input_set.is_empty() {
+                return Ok(false);
             }
             Ok(self
                 .inner

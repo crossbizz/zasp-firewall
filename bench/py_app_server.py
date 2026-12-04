@@ -28,7 +28,7 @@ def _init_db() -> sqlite3.Connection:
     conn.executemany("INSERT INTO users (name, role, region, email) VALUES (?, ?, ?, ?)", users)
 
     orders = []
-    for i in range(1, 5001):
+    for i in range(1, 10001):
         uid = (i % 120) + 1
         cust = users[uid - 1][0]
         orders.append(

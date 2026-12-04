@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,18 @@ if TYPE_CHECKING:
 
 AGENT_VERSION = "0.1.0"
 MAX_LATENCY_SAMPLES_PER_SINK = 256
+_KNOWN_SINK_KINDS = frozenset({"sql", "shell", "path", "ssrf", "llm", "mcp", "unknown"})
+
+
+@dataclass(slots=True)
+class _SinkBucket:
+    calls: int = 0
+    checked: int = 0
+    detected: int = 0
+    blocked: int = 0
+    latencies: deque[float] = field(
+        default_factory=lambda: deque(maxlen=MAX_LATENCY_SAMPLES_PER_SINK)
+    )
 
 
 def _iso_utc(ts: float | None = None) -> str:
@@ -45,7 +58,7 @@ class SinkStatsTracker:
         self._started_at: float = time.time()
         self._window_start: float = self._started_at
         self._requests: int = 0
-        self._sinks: dict[str, dict[str, Any]] = {}
+        self._sinks: dict[str, _SinkBucket] = {}
 
     def reset_lock_after_fork(self) -> None:
         self._lock = threading.Lock()
@@ -63,27 +76,25 @@ class SinkStatsTracker:
         blocked: bool = False,
         latency_us: float = 0.0,
     ) -> None:
-        kind = (sink_kind or "unknown").strip().lower()
+        kind = (
+            sink_kind
+            if sink_kind in _KNOWN_SINK_KINDS
+            else (sink_kind or "unknown").strip().lower()
+        )
         with self._lock:
             bucket = self._sinks.get(kind)
             if bucket is None:
-                bucket = {
-                    "calls": 0,
-                    "checked": 0,
-                    "detected": 0,
-                    "blocked": 0,
-                    "latencies": deque(maxlen=MAX_LATENCY_SAMPLES_PER_SINK),
-                }
+                bucket = _SinkBucket()
                 self._sinks[kind] = bucket
-            bucket["calls"] += 1
+            bucket.calls += 1
             if checked:
-                bucket["checked"] += 1
+                bucket.checked += 1
             if detected:
-                bucket["detected"] += 1
+                bucket.detected += 1
             if blocked:
-                bucket["blocked"] += 1
+                bucket.blocked += 1
             if latency_us >= 0.0:
-                bucket["latencies"].append(float(latency_us))
+                bucket.latencies.append(float(latency_us))
 
     def snapshot_and_advance_window(self) -> tuple[str, str, int, list[dict[str, Any]], float]:
         now = time.time()
@@ -95,14 +106,14 @@ class SinkStatsTracker:
             sinks_out: list[dict[str, Any]] = []
             for kind in sorted(self._sinks.keys()):
                 b = self._sinks[kind]
-                lats = sorted(b["latencies"])
+                lats = sorted(b.latencies)
                 sinks_out.append(
                     {
                         "kind": kind,
-                        "calls": int(b["calls"]),
-                        "checked": int(b["checked"]),
-                        "detected": int(b["detected"]),
-                        "blocked": int(b["blocked"]),
+                        "calls": b.calls,
+                        "checked": b.checked,
+                        "detected": b.detected,
+                        "blocked": b.blocked,
                         "check_latency_us": {
                             "p50": _percentile(lats, 50.0),
                             "p99": _percentile(lats, 99.0),

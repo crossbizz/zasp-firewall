@@ -244,7 +244,14 @@ def test_set_user_and_set_agent_header_propagation_logs_and_events(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             _ = (format, args)
 
-    httpd = http.server.HTTPServer(("127.0.0.1", 0), _EchoHandler)
+    class _FastHTTPServer(http.server.HTTPServer):
+        def server_bind(self) -> None:
+            http.server.socketserver.TCPServer.server_bind(self)
+            host, port = self.server_address[:2]
+            self.server_name = str(host)
+            self.server_port = int(port)
+
+    httpd = _FastHTTPServer(("127.0.0.1", 0), _EchoHandler)
     port = httpd.server_address[1]
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()

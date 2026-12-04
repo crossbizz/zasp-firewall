@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -130,7 +131,7 @@ def test_bench_run_script_exists_and_declares_required_cli() -> None:
     assert bench_run.exists(), "bench/run.py must exist for Gate 2"
 
     proc = subprocess.run(
-        ["python3", str(bench_run), "--help"],
+        [sys.executable, str(bench_run), "--help"],
         cwd=str(root),
         capture_output=True,
         text=True,

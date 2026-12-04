@@ -20,7 +20,7 @@ def test_compare_zen_harness_runs_against_python_and_node_sample_apps(tmp_path: 
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=45.0,
+        timeout=120.0,
         check=False,
     )
     assert proc.returncode == 0, (

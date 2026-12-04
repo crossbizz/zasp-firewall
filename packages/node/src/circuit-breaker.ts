@@ -66,7 +66,9 @@ export class HookCircuitBreaker {
   }
 
   public recordSuccess(hookName: string): void {
-    this.failures.delete(hookName);
+    if (this.failures.size > 0) {
+      this.failures.delete(hookName);
+    }
   }
 
   public failureCount(hookName: string): number {

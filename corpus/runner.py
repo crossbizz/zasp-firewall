@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from collections import defaultdict
@@ -121,12 +122,15 @@ def _python_core_evaluator() -> Evaluator:
 
 def _run_batch_subprocess(cmd: list[str], cases: list[dict[str, Any]]) -> dict[str, VerdictTuple]:
     payload = json.dumps(cases)
+    resolved = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]] if cmd else cmd
     proc = subprocess.run(
-        cmd,
+        resolved,
         cwd=str(ROOT),
         input=payload,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
         timeout=120,
     )
@@ -156,11 +160,14 @@ def _run_node_evaluator(cases: list[dict[str, Any]]) -> dict[str, VerdictTuple]:
     runner_js = ROOT / "packages" / "node" / "dist" / "corpus-runner.js"
     wasm_path = ROOT / "packages" / "node" / "dist" / "zasp_core_wasm.wasm"
     if not runner_js.exists() or not wasm_path.exists():
+        npm_bin = shutil.which("npm") or "npm"
         build = subprocess.run(
-            ["npm", "--prefix", "packages/node", "run", "build"],
+            [npm_bin, "--prefix", "packages/node", "run", "build"],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=180,
         )
