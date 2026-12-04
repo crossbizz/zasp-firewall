@@ -8,7 +8,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3. AI guardrails**: IN_PROGRESS (5 / 5 tasks completed — 100%, enabling M3 gate)
+- **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -325,6 +325,17 @@ A fresh session can resume directly from the first unfinished task below.
   - Wired schema-valid `zasp.firewall.inventory/v1` gzipped POST reporting to `/api/v1/firewall/inventory` in Python (`reporter.py`, `runtime.py`) and Node (`reporter.ts`, `runtime.ts`) — explicit `flush_inventory()` / `flushInventory()` plus automatic dirty-inventory flush during reporter flushes, with zero outbound network calls when `ZASP_URL`/`ZASP_TOKEN` are unset.
   - Updated `tools/mock_zasp/handler.py` `GET /_mock/state` to expose recorded `inventories` alongside `inventories_count`, and added full Python (`test_llm_discovery.py`) and Node (`test/llm-discovery.test.mjs`) integration tests verifying `spec/inventory.v1.schema.json` validation, exact `(provider, model)` counts, zero canary/secret leakage, and offline zero-network behavior.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=185`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### M3 Gate Enablement (`evals/thresholds.json`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What changed**: Enabled `g1_detection.rules.guardrails.enabled` (`false -> true`) in `evals/thresholds.json` (zero threshold numbers changed, zero other protected files modified).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`:
+  - `g0_hygiene`: PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=185`)
+  - `g1_detection`: PASS (`sql_injection=1.0/0FP`, `shell_injection=1.0/0FP`, `path_traversal=1.0/0FP`, `ssrf=1.0/0FP`, `guardrails.precision=1.0` [min 0.99], `guardrails.recall=1.0` [min 0.95], `sink_coverage=1.0`)
+  - `g3_fail_open`: PASS (`app_visible_errors=0`)
+  - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0` including LLM prompt & API-key canary coverage)
+  - `g5_parity`: PASS (`mismatches=0` across all classic + guardrails corpus cases including redacted text parity across Rust, Python, and Node)
 
 ## M0 Honesty Proofs
 
