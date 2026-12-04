@@ -1,0 +1,17 @@
+{
+  "schema": "zasp.evals.baseline/v1",
+  "test_count": {
+    "total": 17,
+    "rust": 3,
+    "python": 11,
+    "node": 3
+  },
+  "performance": {
+    "no_input_allow_path_ns": null,
+    "classic_check_4kb_p99_us": null,
+    "llm_scan_32kb_p99_us": null,
+    "added_request_p99_ms": null,
+    "throughput_loss": null,
+    "added_memory_mb": null
+  }
+}

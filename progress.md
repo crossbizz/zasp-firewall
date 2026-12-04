@@ -1,0 +1,105 @@
+# zasp-firewall Progress
+
+Tracks implementation progress through section 4 of `docs/implementation-plan.md`.
+A fresh session can resume directly from the first unfinished task below.
+
+## Milestone Summary
+
+- **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
+- **M1. One rule, end to end, both languages**: TODO (next task: `1.1`)
+- **M2–M9**: TODO
+
+## Milestone M0: Loop and contracts
+
+### Task 0.1 — Workspace, `justfile`, and CI matrix
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Cargo workspace (`Cargo.toml`) with `crates/zasp-core` (`#![forbid(unsafe_code)]`, clippy `unwrap_used`/`expect_used`/`panic` denied, stub `Engine` and `Verdict`), `crates/zasp-py` (PyO3 `abi3-py310` bindings), and `crates/zasp-core-wasm` (`wasm-bindgen` bindings compiling for `wasm32-unknown-unknown`).
+  - License policy in `deny.toml` (MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, Zlib).
+  - Python package scaffold (`packages/python`) with `maturin` PEP 517 config, public API stubs, and smoke tests including native `_core` verification.
+  - Node.js TypeScript package scaffold (`packages/node`) with strict TypeScript config, public API stubs, `register` entry, and `node:test` smoke tests.
+  - Root `justfile` (`check`, `verify`, `release`) and `.github/workflows/ci.yml` covering Linux glibc (x64, arm64), Linux musl (x64, arm64), macOS (arm64, x64), Windows (x64, arm64), `wasm32-unknown-unknown`, and Cargo license checks.
+- **Verification**: `just check` passed locally (Rust fmt/clippy/test, wasm32 check, Python ruff + pytest 4/4, Node typecheck + build + 3/3 tests). `evals/reports/latest.json` introduced in Task 0.2.
+
+### Task 0.2 — Evaluation runner, gate scripts, `baseline.json`, Gate 0 hygiene
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Evaluation runner `evals/runner.py` supporting `--tier check|verify|release|heldout`, `--changed-only`, `--corpus-dir`, `--report`, writing concise JSON reports to `evals/reports/latest.json` (with worst-5 failing case IDs).
+  - Shared gate helpers (`evals/gates/common.py`) and pure Gate 0 static/git checks (`evals/gates/g0_checks.py`): core safety scanner (`unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unsafe`, `std::{fs,net,thread,process,io}`), `thresholds.json` diff against `main`, skipped test scanner (Rust/Python/Node), and no-detector-logic-in-packages check.
+  - All 7 gate scripts (`evals/gates/g0_hygiene.py` through `evals/gates/g6_standalone.py`) reading pass marks from `evals/thresholds.json`.
+  - Initial `evals/baseline.json` (`test_count.total = 17`), root `ruff.toml`, unit tests in `evals/tests/`, and `justfile` wired to `evals/runner.py`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=17/17`); `g1_detection`–`g6_standalone` disabled per `evals/thresholds.json`.
+
+### Task 0.3 — `spec/` JSON Schemas
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Draft 2020-12 JSON Schemas in `spec/`: `events.v1.schema.json` (payload `bytes` + `sha256` default, opt-in 128-char `evidence` snippet, max 100 events), `heartbeat.v1.schema.json`, `inventory.v1.schema.json` (discovery for models, MCP servers/tools forbidding `args`/`arguments`/`env`, optional routes), and `config.v1.schema.json` (rules, overrides, MCP registry/roles, SSRF, blocked lists, reporting).
+  - Shared validation helper `spec/validator.py` (enforcing `metadata_only` evidence prohibition on top of schema validation).
+  - Automated tests (`spec/tests/test_schemas.py`, 10 tests) validating schema definitions, all 4 literal JSON examples extracted from `docs/zasp-platform-api-requirements.md`, forward compatibility for unknown fields, and rejection of invalid/leaky payloads.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=27`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`).
+
+### Task 0.4 — Mock Zasp server
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Threaded stdlib HTTP mock Zasp platform server in `tools/mock_zasp/` (`canary.py`, `state.py`, `handler.py`, `server.py`, `__main__.py`):
+    - Firewall endpoints: `POST /api/v1/firewall/events` (gzip + plain JSON, 256 KB limit, idempotency on `event_id`, partial-batch validation, `metadata_only` evidence rejection), `POST /api/v1/firewall/heartbeat`, `POST /api/v1/firewall/inventory`, `GET /api/v1/firewall/config` (`ETag` + `304 Not Modified`).
+    - All five existing Zasp read endpoints: `GET /api/v1/guardrails/policy`, `GET /api/v1/mcp-registry`, `GET /api/v1/gateway/policy`, `GET /api/v1/policies`, `GET /api/v1/sensors/{id}/coverage`.
+    - Fault injection (`FaultConfig` + `/_mock/faults`): `429` with `Retry-After`, `5xx`, slow responses (`delay_ms`), malformed bodies, countdown recovery.
+    - Canary scanner (`CanaryScanner`): scans raw + decompressed bytes and URL for plain, URL-encoded, and base64 variants of SSN, card, API key, SQL literal, prompt, and custom canaries; rejects with `422 canary_detected` and records `canary_hits`.
+  - Test suite (`tools/tests/test_mock_zasp.py`, 14 tests) covering 200, 202, 304, 401, 422 canary rejection (plain + gzip), 429, 503, slow response, malformed body, and `metadata_only` enforcement.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=41`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`).
+
+### Task 0.5 — Corpus format, runner, and classic seed cases
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Corpus case JSON Schema (`corpus/case.schema.json`) and loader (`corpus/loader.py`) supporting `.jsonl`, single-object `.json`, array `.json`, and `{"cases": [...]}` layouts.
+  - Corpus runner (`corpus/runner.py`) calling the compiled `zasp_firewall._core` Rust stub engine and supporting `--tier dev`, `--tier heldout --corpus-dir <dir> --report <file>` (also delegated from `evals/runner.py --tier heldout`), and `--tier parity`.
+  - 200 sourced classic seed cases (50 per rule: 35 attacks + 15 realistic benign each) in `corpus/classic/`:
+    - `sql_injection.jsonl` (Postgres, MySQL, SQLite)
+    - `shell_injection.jsonl` (`sh`, `bash`, `argv`, `cmd`, `powershell`)
+    - `path_traversal.jsonl` (`posix`, `windows`, URL/double-encoded, CVE-2021-41773/42013)
+    - `ssrf.jsonl` (IPv4/IPv6 loopback, RFC 1918, IMDS, IPv4-mapped IPv6, DNS rebinding, obfuscation, benign boundary IPs)
+  - Tests (`corpus/tests/test_corpus.py`, 3 tests) verifying schema validity, unique IDs, 50+ cases/rule with real sources, 0% attack detection against stub engine (`0/35` blocked per rule, `0/15` benign blocked per rule), and totals-only output with zero case/source/payload leakage in `--tier heldout`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=44` vs baseline `17`); `g1_detection`–`g6_standalone` disabled per `evals/thresholds.json`.
+
+## M0 Honesty Proofs
+
+All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
+
+1. **Added `unwrap()` in `crates/zasp-core`**:
+   - **Mutation**: Added `let _ = Some(1_u8).unwrap();` in `crates/zasp-core/src/engine.rs:34`.
+   - **Command**: `just verify` (exit code `1`).
+   - **Gate & Evidence**: `g0_hygiene` FAILED with `linters_passed=0`, `core_safety_violations=1`, `worst_cases=["lint:rust_clippy", "core:engine.rs:34:unwrap"]`, details: `error: used unwrap() on Some value --> crates/zasp-core/src/engine.rs:34:17` and `core safety violation: engine.rs:34:unwrap`.
+   - **Recovery**: Reverted via `git checkout -- crates/zasp-core/src/engine.rs`; `just check` returned PASS.
+
+2. **Loosened threshold in `evals/thresholds.json`**:
+   - **Mutation**: Changed `g1_detection.attack_block_rate_min` from `0.99` to `0.50` in `evals/thresholds.json`.
+   - **Command**: `just verify` (exit code `1`).
+   - **Gate & Evidence**: `g0_hygiene` FAILED with `threshold_violations=1`, `worst_cases=["thresholds: g1_detection.attack_block_rate_min changed from 0.99 to 0.5"]`.
+   - **Recovery**: Reverted via `git checkout -- evals/thresholds.json`; confirmed `git diff evals/thresholds.json` is empty; `just check` returned PASS.
+
+3. **Added skipped test (`@pytest.mark.skip`)**:
+   - **Mutation**: Added `@pytest.mark.skip(reason="honesty proof")` test in `packages/python/tests/test_smoke.py:9`.
+   - **Command**: `just verify` (exit code `1`).
+   - **Gate & Evidence**: `g0_hygiene` FAILED with `skipped_tests=2`, `worst_cases=["skip:test_smoke.py:9:python-skip", "skip:runtime:1"]`, details: `skipped test marker: test_smoke.py:9:python-skip` and `1 test(s) were skipped/ignored at runtime`.
+   - **Recovery**: Reverted via `git checkout -- packages/python/tests/test_smoke.py`; `just check` returned PASS.
+
+4. **Planted canary value sent to mock Zasp server**:
+   - **Probe**: Sent gzip-compressed `POST /api/v1/firewall/events` carrying `ZASP_CANARY_PROMPT_SECRET_DO_NOT_LEAK` in `request.route` to live `MockZaspServer`.
+   - **Result & Evidence**: Server rejected request with HTTP `422`, body `{"code": "canary_detected", "message": "Privacy violation: canary leaked (prompt)", ..., "retryable": false}`; `/_mock/state` confirmed `events_count=0` and `canary_hits=[{"endpoint": "/api/v1/firewall/events", "canary_name": "prompt", "encoding": "plain"}]`.
+   - **Recovery**: In-memory test probe shut down cleanly; no repository files altered; `just verify` returned PASS.
+
+## Blocked
+
+Items requiring a human reviewer or external resources (recorded per `AGENTS.md`):
+
+1. **Required CI status check on `main` (M0 follow-up)**: After Milestone M0 merges, a repository admin must add the `ci` status check from `.github/workflows/ci.yml` (along with `protected-paths`) to the required status checks on `main`.
+2. **Zasp existing private sensor ingest path specification (Task 6.2)**: Needed to build the existing-sensor-ingest exporter adapter; firewall-endpoint and local JSON-lines adapters can proceed independently.
+3. **Test against a real Zasp deployment (Task 6.6)**: Requires a live Zasp deployment and manual verification checklist run by a person.
+4. **Held-out corpus results (`crossbizz/zasp-firewall-heldout`)**: Runs in a separate private repository; a human operator supplies per-rule totals back to the agent.
+5. **ONNX classifier thresholds (Task 5.4)**: Thresholds must be agreed by a human reviewer after initial measurement on the paraphrased-injection set.

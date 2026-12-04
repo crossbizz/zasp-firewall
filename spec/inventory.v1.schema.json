@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zasp.io/schemas/firewall/inventory.v1.schema.json",
+  "title": "Zasp Firewall Discovery Inventory v1",
+  "description": "Observed LLM providers/models, MCP servers/tools (no args or env), and optional routes sent to POST /api/v1/firewall/inventory.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "instance_id", "service", "models", "mcp_servers"],
+  "properties": {
+    "schema": {
+      "const": "zasp.firewall.inventory/v1"
+    },
+    "instance_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "service": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent_id": {
+      "type": ["string", "null"]
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["provider", "model"],
+        "properties": {
+          "provider": { "type": "string", "minLength": 1 },
+          "model": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "mcp_servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["identity", "transport", "tools"],
+        "not": {
+          "anyOf": [
+            { "required": ["args"] },
+            { "required": ["arguments"] },
+            { "required": ["env"] }
+          ]
+        },
+        "properties": {
+          "identity": { "type": "string", "minLength": 1 },
+          "transport": {
+            "type": "string",
+            "enum": ["stdio", "http", "sse", "streamable_http"]
+          },
+          "tools": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["method", "route"],
+        "properties": {
+          "method": { "type": "string", "minLength": 1 },
+          "route": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

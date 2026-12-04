@@ -1,0 +1,20 @@
+[package]
+name = "zasp-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "PyO3 bindings for zasp-core (type conversion only)"
+
+[lib]
+name = "zasp_py"
+crate-type = ["cdylib"]
+test = false
+
+[features]
+default = ["extension-module"]
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+pyo3 = { version = "0.24", features = ["abi3-py310"] }
+zasp-core = { path = "../zasp-core" }
