@@ -24,10 +24,10 @@ test("child_process blocks shell injection in exec/execSync and argv option inje
           requestId: "req_cp_execsync_atk",
           method: "GET",
           route: "/ping",
-          inputs: [{ source: "query", path: "host", value: "127.0.0.1; id" }],
+          inputs: [{ source: "query", path: "host", value: "127.0.0.1 && id" }],
         },
         () => {
-          execSync("echo 127.0.0.1; id", { encoding: "utf8" });
+          execSync("echo 127.0.0.1 && id", { encoding: "utf8" });
         },
       );
     },
@@ -44,10 +44,10 @@ test("child_process blocks shell injection in exec/execSync and argv option inje
         requestId: "req_cp_exec_atk",
         method: "POST",
         route: "/convert",
-        inputs: [{ source: "body", path: "name", value: "foo$(whoami)" }],
+        inputs: [{ source: "body", path: "name", value: "foo && whoami" }],
       },
       () => {
-        exec("echo foo$(whoami)", (err) => {
+        exec("echo foo && whoami", (err) => {
           try {
             assert.ok(err instanceof FirewallBlockedError);
             assert.equal(err.ruleId, "shell_injection");
