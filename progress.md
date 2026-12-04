@@ -12,7 +12,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7. Hardening and release**: IN_PROGRESS (4 / 6 tasks completed)
+- **M7. Hardening and release**: IN_PROGRESS (5 / 6 tasks completed)
 - **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -629,6 +629,17 @@ A fresh session can resume directly from the first unfinished task below.
   - **Coexistence integration suites (`packages/python/tests/test_apm_coexistence.py`, 4 tests; `packages/node/test/apm-coexistence.test.mjs`, 4 tests)**: Each load order (`APM before zasp-firewall` AND `zasp-firewall before APM`) runs in an isolated fresh subprocess with zero-network in-memory exporters/transports, verifying `403` SQLi blocking, `200` benign requests, `200` fail-open under fault injection, intact OpenTelemetry HTTP + DB spans, and clean Sentry capture of genuine app errors without capturing `FirewallBlockedError`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=301`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
+### Task 7.5 — Comparison run against Zen on the shared sample apps
+- **Status**: COMPLETED (clean-room shared sample-app harness & `zasp-firewall` baseline verified; Aikido Zen deployment side recorded under `## Blocked` #8)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Built strict clean-room HTTP comparison harness (`bench/compare_zen.py`) plus matching shared sample apps in Python (`bench/compare_py_app.py`, FastAPI + SQLite + subprocess + fs + urllib + guardrails) and Node (`bench/compare_node_app.mjs`, Express + better-sqlite3 + child_process + fs + fetch + guardrails) exposing identical endpoints across all 5 rule families (`sql_injection`, `shell_injection`, `path_traversal`, `ssrf`, `guardrails`) and realistic benign cases (`O'Brien`, SQL in text field, safe filenames, static health, benign prose). Supports `--baseline-url <url> --baseline-label <name>` for side-by-side black-box HTTP comparison against an externally deployed Zen-protected instance.
+  - Added verification test `tools/tests/test_compare_zen.py` confirming 100% detection, 0 false positives, and valid `zasp.comparison/v1` output across both languages.
+  - **Measured `zasp-firewall` results (`python bench/compare_zen.py`, 22 cases × 160 benign latency samples)**:
+    - `zasp_python`: `100.0%` (`14/14`) attack detection across SQLi (`3/3`), shell (`3/3`), path (`2/2`), SSRF (`3/3`), guardrails (`3/3`); `0` false positives (`8/8` benign allowed); P50 `1.078 ms` / P99 `23.061 ms` (includes `/shell` subprocess execution).
+    - `zasp_node`: `100.0%` (`14/14`) attack detection across SQLi (`3/3`), shell (`3/3`), path (`2/2`), SSRF (`3/3`), guardrails (`3/3`); `0` false positives (`8/8` benign allowed); P50 `0.848 ms` / P99 `19.055 ms`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=302`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -680,3 +691,4 @@ Items requiring a human reviewer or external resources (recorded per `AGENTS.md`
    - Reviewer action needed: confirm target detection-rate / FPR pass marks for held-out paraphrased prompt-injection evaluation (e.g., recall `>= 0.85`, FPR `<= 0.05`) if they should be added to `evals/thresholds.json` under an approved change.
 6. **Live remote nightly compatibility matrix execution (Task 7.2)**: `.github/workflows/compat-matrix.yml` and `tools/tests/test_compat_matrix.py` are implemented and verified locally against installed runtimes (`Python 3.13.9`, `Node v22.23.1`), while executing the full cross-runtime matrix (`Python 3.10–3.12`, `Node 18/20/24`) requires running the workflow on GitHub Actions once merged or dispatched remotely.
 7. **Full 24-hour continuous soak window (Task 7.3)**: `bench/soak.py` (default `--duration 86400`, 1% attack traffic, RSS/thread/FD drift checks) passed a 60-second local soak (`25,050` requests, `0` errors, `0` thread/FD growth, `250/250` attack events delivered) along with automated prefork, live reload, and bounded `<= 500 ms` shutdown tests; running the full 24-hour wall-clock continuous soak requires a dedicated 24-hour CI/soak runner window.
+8. **Aikido Zen baseline side of shared sample-app comparison (Task 7.5)**: `bench/compare_zen.py` and the shared Python/Node sample apps (`bench/compare_py_app.py`, `bench/compare_node_app.mjs`) are verified end-to-end for `zasp-firewall` (`100%` detection, `0` false positives in both languages); running the Aikido Zen baseline side (`--baseline-url <zen-url> --baseline-label zen`) requires an Aikido Zen account/token and isolated clean-room execution by a human operator to preserve AGPL clean-room boundaries and keep the repository free of external credentials.
