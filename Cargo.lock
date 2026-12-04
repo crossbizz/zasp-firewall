@@ -272,6 +272,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zasp-ffi"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zasp-core",
+]
+
+[[package]]
 name = "zasp-py"
 version = "0.1.0"
 dependencies = [
