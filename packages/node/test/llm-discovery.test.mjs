@@ -57,7 +57,23 @@ async function startMockZasp(token) {
     url,
     close: () =>
       new Promise((resolve) => {
-        child.once("exit", () => resolve());
+        if (child.exitCode !== null) {
+          resolve();
+          return;
+        }
+        const killTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // already exited
+          }
+          resolve();
+        }, 2000);
+        killTimer.unref?.();
+        child.once("exit", () => {
+          clearTimeout(killTimer);
+          resolve();
+        });
         child.kill("SIGTERM");
       }),
   };
