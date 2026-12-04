@@ -12,7 +12,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7. Hardening and release**: IN_PROGRESS (1 / 6 tasks completed)
+- **M7. Hardening and release**: IN_PROGRESS (2 / 6 tasks completed)
 - **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -591,6 +591,16 @@ A fresh session can resume directly from the first unfinished task below.
     - `onnx_memory_mb`: `50.07–50.64 MB` (threshold `<= 150 MB`)
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=281`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
+### Task 7.2 — Compatibility matrix: Python 3.10–3.13, Node 18–24, two latest majors of each framework and driver
+- **Status**: COMPLETED (workflow & local validation complete; live remote nightly execution across non-local runtimes recorded under `## Blocked` #6)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Created NEW GitHub Actions workflow `.github/workflows/compat-matrix.yml` (nightly `cron: "0 4 * * *"` + `workflow_dispatch`; zero modifications to existing `.github/` files):
+    - `python-compat`: Python `3.10`, `3.11`, `3.12`, `3.13` × two tracks (`prev-major` and `latest-major`) covering two latest majors/series of FastAPI/Starlette, Flask (`2.x` & `3.x`), Django (`5.x` & `6.x`), `psycopg2` (`2.x`) + `psycopg` (`3.x`), `asyncpg`, `pymysql`, `openai` (`1.x` & `2.x+`), `anthropic` (`0.x` & `1.x+`), `boto3`/`botocore`, and `mcp`.
+    - `node-compat`: Node `18`, `20`, `22`, `24` × two tracks (`prev-major` and `latest-major`) covering two latest majors/series of Express (`4` & `5`), Fastify (`4` & `5`), Next.js (`14` & `15`), `pg`, `mysql2`, `better-sqlite3` (`11` & `13`), Prisma (`5` & `6`), `openai` (`4` & `7`), `@anthropic-ai/sdk` (`0.x` & `1.x`), `@aws-sdk/client-bedrock-runtime`, and `@modelcontextprotocol/sdk`.
+  - Added compatibility verification test suite `tools/tests/test_compat_matrix.py` (4 tests, zero external deps) validating `.github/workflows/compat-matrix.yml` structure, triggers, every required runtime version (`3.10`–`3.13`, `18`–`24`), two-major framework/driver tracks, direct cross-check against Python & Node `HOOK_COMPATIBILITY_TABLE`, and local runtime verification (`Python 3.13.9`, `Node v22.23.1`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=285`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -640,3 +650,4 @@ Items requiring a human reviewer or external resources (recorded per `AGENTS.md`
    - **Memory overhead**: Python `+36.02 MB` RSS (`69.77 MB` vs `33.75 MB` base); Node `+51.37 MB` RSS (`108.14 MB` vs `56.77 MB` base) (both well under `150 MB` limit). Base packages have zero `onnxruntime` dependencies and unchanged RSS when the extra is not installed.
    - **Cross-language parity**: `max_score_diff = 0.0`, `verdict_mismatches = 0`.
    - Reviewer action needed: confirm target detection-rate / FPR pass marks for held-out paraphrased prompt-injection evaluation (e.g., recall `>= 0.85`, FPR `<= 0.05`) if they should be added to `evals/thresholds.json` under an approved change.
+6. **Live remote nightly compatibility matrix execution (Task 7.2)**: `.github/workflows/compat-matrix.yml` and `tools/tests/test_compat_matrix.py` are implemented and verified locally against installed runtimes (`Python 3.13.9`, `Node v22.23.1`), while executing the full cross-runtime matrix (`Python 3.10–3.12`, `Node 18/20/24`) requires running the workflow on GitHub Actions once merged or dispatched remotely.
