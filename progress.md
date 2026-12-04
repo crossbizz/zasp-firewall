@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: TODO (next task: `1.1`)
+- **M1. One rule, end to end, both languages**: IN_PROGRESS (1 / 6 tasks completed — 17%; next task: `1.2`)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -66,6 +66,21 @@ A fresh session can resume directly from the first unfinished task below.
     - `ssrf.jsonl` (IPv4/IPv6 loopback, RFC 1918, IMDS, IPv4-mapped IPv6, DNS rebinding, obfuscation, benign boundary IPs)
   - Tests (`corpus/tests/test_corpus.py`, 3 tests) verifying schema validity, unique IDs, 50+ cases/rule with real sources, 0% attack detection against stub engine (`0/35` blocked per rule, `0/15` benign blocked per rule), and totals-only output with zero case/source/payload leakage in `--tier heldout`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=44` vs baseline `17`); `g1_detection`–`g6_standalone` disabled per `evals/thresholds.json`.
+
+## Milestone M1: One rule, end to end, both languages
+
+### Task 1.1 — Core: engine, input set, verdict, config swap, event buffer (drop-oldest, counted)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `crates/zasp-core/src/hash.rs`: pure-Rust FIPS 180-4 SHA-256 (`sha256_bytes`, `sha256_hex`) with zero extra dependencies, zero `unsafe`, and zero panics.
+  - `crates/zasp-core/src/config.rs`: `Config`, `RuleMode`, `FailureMode`, `ReportingMode` (default `metadata_only`), `PolicyOverride`, JSON parsing, validation, and `effective_mode` resolution matching `spec/config.v1.schema.json`.
+  - `crates/zasp-core/src/input.rs`: `InputSet`, `InputEntry`, `InputSource` with bounded limits (512 values, 64 KB total, depth 8), recursive JSON flattening, and panic-free `url_decode`.
+  - `crates/zasp-core/src/verdict.rs`: `Action`, `InputMatchRef`, and `Verdict` (`allow`, `block`, `monitor`, `redact`) carrying zero raw payload bytes.
+  - `crates/zasp-core/src/event.rs`: schema-aligned `Event`, `EventBatch` (`zasp.firewall.events/v1`), `PayloadMeta` (byte length + SHA-256 only in `metadata_only`), and `EventBuffer` implementing drop-oldest eviction with exact cumulative `dropped_count`.
+  - `crates/zasp-core/src/engine.rs`: thread-safe and wasm32-safe `Engine` with `Arc<Config>` atomic swap (rejects invalid config while preserving previous policy), contextual `check_request`, and bounded event buffer drain.
+  - Unit tests in `crates/zasp-core/tests/engine_and_buffer.rs` (7 tests) verifying NIST SHA-256 vectors, drop-oldest ring buffer eviction & accounting, live config swap + invalid config rejection, `InputSet` flattening & limits, and `metadata_only` privacy guarantees.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=51` vs baseline `17`).
 
 ## M0 Honesty Proofs
 
