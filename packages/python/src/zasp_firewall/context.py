@@ -1,0 +1,170 @@
+"""Per-request ContextVar state and bounded input extraction for Python."""
+
+from __future__ import annotations
+
+import contextvars
+import json
+import urllib.parse
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+MAX_INPUT_VALUES = 512
+MAX_INPUT_BYTES = 64 * 1024
+MAX_JSON_DEPTH = 8
+
+InputTuple = tuple[str, str, str]
+
+_SKIP_HEADERS = {
+    "authorization",
+    "content-length",
+    "content-type",
+    "host",
+    "connection",
+    "accept",
+    "accept-encoding",
+    "accept-language",
+    "user-agent",
+    "cookie",
+}
+
+
+@dataclass
+class RequestContext:
+    """Active HTTP/task request context stored in a ContextVar."""
+
+    request_id: str = field(default_factory=lambda: f"req_{uuid.uuid4().hex[:12]}")
+    method: str = ""
+    route: str = ""
+    client_ip: str | None = None
+    user_agent: str | None = None
+    user_id: str | None = None
+    user_role: str | None = None
+    agent_id: str | None = None
+    tenant_id: str | None = None
+    inputs: list[InputTuple] = field(default_factory=list)
+    _total_bytes: int = 0
+
+    def add_input(self, source: str, path: str, value: Any) -> bool:
+        """Append one user-controlled string value within memory and count bounds."""
+        if value is None:
+            return False
+        text = str(value)
+        if not text:
+            return False
+        if len(self.inputs) >= MAX_INPUT_VALUES:
+            return False
+        size = len(text.encode("utf-8", errors="ignore"))
+        if self._total_bytes + size > MAX_INPUT_BYTES:
+            return False
+        self._total_bytes += size
+        self.inputs.append((source, path or "root", text))
+        return True
+
+    def add_json_body(self, raw_body: bytes) -> None:
+        """Parse and flatten a JSON request body into dotted/indexed input paths."""
+        if not raw_body:
+            return
+        try:
+            parsed = json.loads(raw_body.decode("utf-8", errors="ignore"))
+        except (ValueError, TypeError):
+            return
+        self._flatten_value("body", "", parsed, 0)
+
+    def add_form_body(self, raw_body: bytes) -> None:
+        """Parse URL-encoded form body pairs into `body` inputs."""
+        if not raw_body:
+            return
+        try:
+            text = raw_body.decode("utf-8", errors="ignore")
+            for key, val in urllib.parse.parse_qsl(text, keep_blank_values=False):
+                self.add_input("body", key, val)
+        except Exception:
+            return
+
+    def add_query_string(self, query_bytes: bytes) -> None:
+        """Parse query string parameters into `query` inputs."""
+        if not query_bytes:
+            return
+        text = query_bytes.decode("utf-8", errors="ignore")
+        for key, val in urllib.parse.parse_qsl(text, keep_blank_values=False):
+            self.add_input("query", key, val)
+
+    def add_headers(self, raw_headers: list[tuple[bytes, bytes]]) -> None:
+        """Capture custom headers and cookie values while skipping auth/transport headers."""
+        for raw_k, raw_v in raw_headers:
+            key = raw_k.decode("latin1").lower()
+            val = raw_v.decode("latin1")
+            if key == "user-agent":
+                self.user_agent = val
+                continue
+            if key == "cookie":
+                for part in val.split(";"):
+                    if "=" in part:
+                        ck, cv = part.split("=", 1)
+                        self.add_input("cookie", ck.strip(), cv.strip())
+                continue
+            if key in _SKIP_HEADERS:
+                continue
+            self.add_input("header", key, val)
+
+    def _flatten_value(self, source: str, prefix: str, value: Any, depth: int) -> None:
+        if depth > MAX_JSON_DEPTH or len(self.inputs) >= MAX_INPUT_VALUES:
+            return
+        if isinstance(value, dict):
+            for k, v in value.items():
+                next_path = f"{prefix}.{k}" if prefix else str(k)
+                self._flatten_value(source, next_path, v, depth + 1)
+        elif isinstance(value, list):
+            for idx, item in enumerate(value):
+                next_path = f"{prefix}[{idx}]" if prefix else f"[{idx}]"
+                self._flatten_value(source, next_path, item, depth + 1)
+        elif isinstance(value, (str, int, float, bool)):
+            self.add_input(source, prefix or "root", value)
+
+    def to_request_json(self) -> str:
+        payload: dict[str, Any] = {}
+        if self.request_id:
+            payload["id"] = self.request_id
+        if self.method:
+            payload["method"] = self.method
+        if self.route:
+            payload["route"] = self.route
+        if self.client_ip:
+            payload["client_ip"] = self.client_ip
+        if self.user_agent:
+            payload["user_agent"] = self.user_agent
+        return json.dumps(payload)
+
+    def to_actor_json(self) -> str | None:
+        if not (self.user_id or self.user_role or self.tenant_id):
+            return None
+        payload: dict[str, Any] = {}
+        if self.user_id is not None:
+            payload["user_id"] = self.user_id
+        if self.user_role is not None:
+            payload["role"] = self.user_role
+        if self.tenant_id is not None:
+            payload["tenant_id"] = self.tenant_id
+        return json.dumps(payload)
+
+
+_CURRENT_CONTEXT: contextvars.ContextVar[RequestContext | None] = contextvars.ContextVar(
+    "zasp_firewall_request_context",
+    default=None,
+)
+
+
+def get_request_context() -> RequestContext | None:
+    """Return the active RequestContext for the current coroutine/thread, if any."""
+    return _CURRENT_CONTEXT.get()
+
+
+def set_request_context(ctx: RequestContext) -> contextvars.Token[RequestContext | None]:
+    """Activate `ctx` for the current coroutine/thread and return a reset token."""
+    return _CURRENT_CONTEXT.set(ctx)
+
+
+def reset_request_context(token: contextvars.Token[RequestContext | None]) -> None:
+    """Restore the previous RequestContext using the token from `set_request_context`."""
+    _CURRENT_CONTEXT.reset(token)

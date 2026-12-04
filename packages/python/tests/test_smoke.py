@@ -16,6 +16,7 @@ def test_public_api_exports_exist() -> None:
     zasp_firewall.set_agent("agent_1")
     zasp_firewall.set_tenant("tenant_1")
     zasp_firewall.on_block(lambda req: req)
+    zasp_firewall.on_block(None)
     assert zasp_firewall.__version__ == "0.1.0"
 
 

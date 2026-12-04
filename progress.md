@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: IN_PROGRESS (3 / 6 tasks completed — 50%; next task: `1.4`)
+- **M1. One rule, end to end, both languages**: IN_PROGRESS (4 / 6 tasks completed — 67%; next task: `1.5`)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -103,6 +103,17 @@ A fresh session can resume directly from the first unfinished task below.
   - `crates/zasp-core/examples/corpus_eval.rs`: Rust corpus evaluator binary used by Gate 5 parity.
   - `corpus/runner.py` and `corpus/tests/test_corpus.py`: wired real Rust, Python, and Node parity comparison in `--tier parity` (`checked=50`, `mismatches=0`) and verified `sql_injection` dev/heldout detection (`35/35` attacks blocked, `0/15` benign blocked).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=60` vs baseline `17`).
+
+### Task 1.4 — Python agent: `protect()`, context, FastAPI middleware, `psycopg2` and `sqlite3` hooks, fail-open wrapper
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `packages/python/src/zasp_firewall/` (`config.py`, `context.py`, `runtime.py`, `fail_open.py`, `api.py`, `__init__.py`): idempotent `protect()`, `ContextVar`-backed `RequestContext` with bounded input extraction (512 values / 64 KB / depth 8), `set_user`/`set_agent`/`set_tenant`/`on_block`, token-safe logging, and fail-open sink check boundary delegating all verdicts to Rust `_core.Engine`.
+  - `packages/python/src/zasp_firewall/middleware/asgi.py`: pure ASGI 3.0 `ZaspASGIFirewallMiddleware` capturing query/path/headers/cookies/JSON/form inputs, translating `FirewallBlockedError` into HTTP `403` `{"error": "request_blocked", "request_id": "..."}` (never leaking `rule_id`), and supporting `on_block`.
+  - `packages/python/src/zasp_firewall/hooks/` (`importer.py`, `db_proxy.py`, `sqlite3_hook.py`, `psycopg2_hook.py`, `fastapi_hook.py`): stdlib `sys.meta_path` post-import hooks, C-extension-safe DB-API connection/cursor proxy for `sqlite3` (`sqlite` dialect) and `psycopg2` (`postgres` dialect), and FastAPI auto-middleware hook.
+  - `e2e/python_fastapi/app.py` and `e2e/sinks.json` (registering `python:sqlite3` and `python:psycopg2`).
+  - Integration & E2E tests (`test_sqlite3_hook.py`, `test_psycopg2_hook.py`, `test_fastapi_e2e.py`, 10 new tests) verifying attack → `403`/blocked, benign (including apostrophe `O'Brien` & parameterized queries) → `200`/allowed, and injected detector panic → `200` (fail-open).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=70` vs baseline `17`).
 
 ## M0 Honesty Proofs
 

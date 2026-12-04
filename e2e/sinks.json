@@ -1,0 +1,22 @@
+{
+  "sinks": [
+    {
+      "id": "python:sqlite3",
+      "language": "python",
+      "package": "sqlite3",
+      "kind": "sql",
+      "attack_test": "packages/python/tests/test_sqlite3_hook.py::test_sqlite3_blocks_sqli_attack_before_execution",
+      "benign_test": "packages/python/tests/test_sqlite3_hook.py::test_sqlite3_allows_benign_parameterized_and_escaped_queries",
+      "fault_injection_test": "packages/python/tests/test_sqlite3_hook.py::test_sqlite3_hook_fails_open_when_core_raises_unexpected_error"
+    },
+    {
+      "id": "python:psycopg2",
+      "language": "python",
+      "package": "psycopg2",
+      "kind": "sql",
+      "attack_test": "packages/python/tests/test_psycopg2_hook.py::test_psycopg2_blocks_postgres_sqli_attack_before_driver_call",
+      "benign_test": "packages/python/tests/test_psycopg2_hook.py::test_psycopg2_allows_benign_postgres_queries",
+      "fault_injection_test": "packages/python/tests/test_psycopg2_hook.py::test_psycopg2_fails_open_on_injected_detector_error"
+    }
+  ]
+}

@@ -1,38 +1,48 @@
-"""Public API surface for zasp-firewall (Milestone M0 scaffold)."""
+"""Public API surface for zasp-firewall."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
-_PROTECTED = False
-_BLOCK_HANDLER: Callable[[Any], Any] | None = None
+from zasp_firewall.context import get_request_context
+from zasp_firewall.hooks import install_default_hooks
+from zasp_firewall.runtime import get_runtime
 
 
 def protect() -> None:
-    """Start the firewall. Safe to call more than once."""
-    global _PROTECTED
-    if _PROTECTED:
+    """Start the firewall and install default hooks. Safe to call more than once."""
+    runtime = get_runtime()
+    if runtime.protected:
         return
-    _PROTECTED = True
+    runtime.reload_env_config()
+    install_default_hooks()
+    runtime.protected = True
+    runtime.log_startup()
 
 
 def set_user(user_id: str, role: str | None = None) -> None:
     """Attach the authenticated user to the current request context."""
-    _ = (user_id, role)
+    ctx = get_request_context()
+    if ctx is not None:
+        ctx.user_id = str(user_id)
+        ctx.user_role = str(role) if role is not None else None
 
 
 def set_agent(agent_id: str) -> None:
     """Attach the AI agent identity to the current request context."""
-    _ = agent_id
+    ctx = get_request_context()
+    if ctx is not None:
+        ctx.agent_id = str(agent_id)
 
 
 def set_tenant(tenant_id: str) -> None:
     """Attach the tenant identifier to the current request context."""
-    _ = tenant_id
+    ctx = get_request_context()
+    if ctx is not None:
+        ctx.tenant_id = str(tenant_id)
 
 
-def on_block(handler: Callable[[Any], Any]) -> None:
-    """Register a custom response handler invoked when a request is blocked."""
-    global _BLOCK_HANDLER
-    _BLOCK_HANDLER = handler
+def on_block(handler: Callable[[Any], Any] | None) -> None:
+    """Register (or clear) a custom handler invoked when a request is blocked."""
+    get_runtime().block_handler = handler
