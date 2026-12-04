@@ -86,9 +86,11 @@ def main() -> int:
             )
         results.append({"canary": name, "status": status, "body": body})
 
-    # First flush exercises the injected 503 error log path; second flush delivers the batch.
-    runtime.flush_reporter()
-    runtime.flush_reporter()
+    # First flush exercises the injected 503 error log path; subsequent flushes deliver all batches.
+    for _ in range(5):
+        sent = runtime.flush_reporter()
+        if sent and runtime.buffered_events() == 0:
+            break
     runtime.stop_reporter()
 
     print(json.dumps({"results": results}))

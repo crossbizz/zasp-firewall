@@ -66,6 +66,12 @@ struct WireCheckRequest {
     dialect: Option<String>,
     payload: String,
     #[serde(default)]
+    argv: Option<Vec<String>>,
+    #[serde(default)]
+    resolved_ip: Option<String>,
+    #[serde(default)]
+    resolved_ips: Option<Vec<String>>,
+    #[serde(default)]
     service: Option<String>,
     #[serde(default)]
     request: Option<RequestInfo>,
@@ -230,6 +236,13 @@ pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_le
         return -1;
     };
 
+    let mut merged_ips: Vec<String> = wire.resolved_ips.unwrap_or_default();
+    if let Some(single_ip) = wire.resolved_ip {
+        if !single_ip.is_empty() && !merged_ips.contains(&single_ip) {
+            merged_ips.push(single_ip);
+        }
+    }
+
     let req = CheckRequest {
         inputs: &input_set,
         sink_kind: kind,
@@ -237,6 +250,12 @@ pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_le
         sink_operation: wire.sink_operation.as_deref().unwrap_or("execute"),
         dialect: wire.dialect.as_deref(),
         payload: &wire.payload,
+        argv: wire.argv.as_deref(),
+        resolved_ips: if merged_ips.is_empty() {
+            None
+        } else {
+            Some(merged_ips.as_slice())
+        },
         service: wire.service.as_deref(),
         request: wire.request,
         actor: wire.actor,

@@ -1,5 +1,6 @@
 import zlib from "node:zlib";
 import { logSafe } from "./config.js";
+import { runBypassingHooks } from "./context.js";
 import type { FirewallRuntime } from "./runtime.js";
 import type { CoreEventBatch } from "./wasm.js";
 
@@ -50,8 +51,9 @@ export class EventReporter {
   private readonly maxPendingBatches: number;
   private readonly pending: CoreEventBatch[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private stopController: AbortController | undefined;
   private running = false;
-  private flushing = false;
+  private activeFlush: Promise<boolean> | undefined;
   private consecutiveFailures = 0;
   private nextAllowedAt = 0;
 
@@ -83,7 +85,7 @@ export class EventReporter {
       return;
     }
     const now = Date.now();
-    if (now < this.nextAllowedAt || this.flushing) {
+    if (now < this.nextAllowedAt || this.activeFlush !== undefined) {
       return;
     }
     this.schedule(10);
@@ -95,40 +97,51 @@ export class EventReporter {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    if (this.stopController !== undefined) {
+      this.stopController.abort();
+      this.stopController = undefined;
+    }
   }
 
   public async flush(): Promise<boolean> {
     if (!this.isConfigured()) {
       return false;
     }
-    if (this.flushing) {
-      return false;
+    if (this.activeFlush !== undefined) {
+      await this.activeFlush;
     }
-    this.flushing = true;
-    let sentAny = false;
+    const run = this.drainAndSend();
+    this.activeFlush = run;
     try {
-      while (true) {
-        const batch = this.nextBatch();
-        if (!batch) {
-          break;
-        }
-        const outcome = await this.sendBatch(batch);
-        if (outcome.status === "ok") {
-          this.consecutiveFailures = 0;
-          this.nextAllowedAt = 0;
-          sentAny = true;
-          continue;
-        }
-        if (outcome.status === "retry") {
-          this.requeueFront(batch);
-          const delay = this.computeBackoffMs(outcome.retryAfterMs);
-          this.nextAllowedAt = Date.now() + delay;
-          break;
-        }
-        // Non-retryable 4xx: drop batch and continue.
-      }
+      return await run;
     } finally {
-      this.flushing = false;
+      if (this.activeFlush === run) {
+        this.activeFlush = undefined;
+      }
+    }
+  }
+
+  private async drainAndSend(): Promise<boolean> {
+    let sentAny = false;
+    while (true) {
+      const batch = this.nextBatch();
+      if (!batch) {
+        break;
+      }
+      const outcome = await this.sendBatch(batch);
+      if (outcome.status === "ok") {
+        this.consecutiveFailures = 0;
+        this.nextAllowedAt = 0;
+        sentAny = true;
+        continue;
+      }
+      if (outcome.status === "retry") {
+        this.requeueFront(batch);
+        const delay = this.computeBackoffMs(outcome.retryAfterMs);
+        this.nextAllowedAt = Date.now() + delay;
+        break;
+      }
+      // Non-retryable 4xx: drop batch and continue.
     }
     return sentAny;
   }
@@ -214,18 +227,28 @@ export class EventReporter {
     const token = cfg.zaspToken ?? "";
 
     const body = zlib.gzipSync(Buffer.from(JSON.stringify(batch), "utf8"));
+    const controller = new AbortController();
+    this.stopController = controller;
+    const timeoutHandle = setTimeout(() => controller.abort(), this.timeoutMs);
+    timeoutHandle.unref?.();
     try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          "Content-Encoding": "gzip",
-          "User-Agent": "zasp-firewall-node/0.1.0",
-        },
-        body,
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      const resp = await runBypassingHooks(() =>
+        fetch(url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "Content-Encoding": "gzip",
+            "User-Agent": "zasp-firewall-node/0.1.0",
+            Connection: "close",
+          },
+          body,
+          signal: controller.signal,
+        }),
+      );
+
+      // Drain/cancel body so undici never leaks open keep-alive handles on shutdown.
+      await resp.body?.cancel().catch(() => {});
 
       if (resp.status >= 200 && resp.status < 300) {
         return { status: "ok" };
@@ -248,6 +271,11 @@ export class EventReporter {
         token,
       );
       return { status: "retry" };
+    } finally {
+      clearTimeout(timeoutHandle);
+      if (this.stopController === controller) {
+        this.stopController = undefined;
+      }
     }
   }
 }

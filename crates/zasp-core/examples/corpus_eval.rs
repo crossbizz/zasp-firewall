@@ -15,6 +15,12 @@ struct InputCase {
     #[serde(default)]
     inputs: Vec<String>,
     payload: String,
+    #[serde(default)]
+    argv: Option<Vec<String>>,
+    #[serde(default)]
+    resolved_ip: Option<String>,
+    #[serde(default)]
+    resolved_ips: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,7 +51,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let verdict = match SinkKind::parse(&case.sink) {
             Some(kind) => {
                 let refs: Vec<&str> = case.inputs.iter().map(String::as_str).collect();
-                engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                if kind == SinkKind::Shell {
+                    if let Some(argv) = &case.argv {
+                        engine.check_shell_argv(&refs, argv, &case.payload)
+                    } else {
+                        engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                    }
+                } else if kind == SinkKind::Ssrf {
+                    let mut ips = case.resolved_ips.unwrap_or_default();
+                    if let Some(ip) = case.resolved_ip {
+                        if !ip.is_empty() && !ips.contains(&ip) {
+                            ips.push(ip);
+                        }
+                    }
+                    engine.check_ssrf(&refs, case.dialect.as_deref(), &case.payload, &ips)
+                } else {
+                    engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                }
             }
             None => zasp_core::Verdict::allow(),
         };

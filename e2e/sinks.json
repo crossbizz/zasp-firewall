@@ -19,6 +19,96 @@
       "fault_injection_test": "packages/python/tests/test_psycopg2_hook.py::test_psycopg2_fails_open_on_injected_detector_error"
     },
     {
+      "id": "python:psycopg",
+      "language": "python",
+      "package": "psycopg",
+      "kind": "sql",
+      "attack_test": "packages/python/tests/test_sql_drivers_m2.py::test_psycopg_blocks_postgres_sqli_before_execution",
+      "benign_test": "packages/python/tests/test_sql_drivers_m2.py::test_psycopg_allows_benign_postgres_query",
+      "fault_injection_test": "packages/python/tests/test_sql_drivers_m2.py::test_psycopg_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:asyncpg",
+      "language": "python",
+      "package": "asyncpg",
+      "kind": "sql",
+      "attack_test": "packages/python/tests/test_sql_drivers_m2.py::test_asyncpg_blocks_postgres_sqli_before_execution",
+      "benign_test": "packages/python/tests/test_sql_drivers_m2.py::test_asyncpg_allows_benign_parameterized_query",
+      "fault_injection_test": "packages/python/tests/test_sql_drivers_m2.py::test_asyncpg_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:pymysql",
+      "language": "python",
+      "package": "pymysql",
+      "kind": "sql",
+      "attack_test": "packages/python/tests/test_sql_drivers_m2.py::test_pymysql_blocks_mysql_sqli_before_execution",
+      "benign_test": "packages/python/tests/test_sql_drivers_m2.py::test_pymysql_allows_benign_mysql_query",
+      "fault_injection_test": "packages/python/tests/test_sql_drivers_m2.py::test_pymysql_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:subprocess",
+      "language": "python",
+      "package": "subprocess",
+      "kind": "shell",
+      "attack_test": "packages/python/tests/test_shell_hooks.py::test_subprocess_blocks_shell_injection_and_argv_option_injection",
+      "benign_test": "packages/python/tests/test_shell_hooks.py::test_subprocess_allows_benign_argv_metachars_and_safe_shell",
+      "fault_injection_test": "packages/python/tests/test_shell_hooks.py::test_subprocess_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:os_exec",
+      "language": "python",
+      "package": "os",
+      "kind": "shell",
+      "attack_test": "packages/python/tests/test_shell_hooks.py::test_os_exec_blocks_os_system_and_popen_injection",
+      "benign_test": "packages/python/tests/test_shell_hooks.py::test_os_exec_allows_benign_popen_and_fails_open_on_error",
+      "fault_injection_test": "packages/python/tests/test_shell_hooks.py::test_os_exec_allows_benign_popen_and_fails_open_on_error"
+    },
+    {
+      "id": "python:file_open",
+      "language": "python",
+      "package": "builtins",
+      "kind": "path",
+      "attack_test": "packages/python/tests/test_file_hook.py::test_file_open_blocks_path_traversal_across_open_apis",
+      "benign_test": "packages/python/tests/test_file_hook.py::test_file_open_allows_benign_files_and_double_dots_in_filename",
+      "fault_injection_test": "packages/python/tests/test_file_hook.py::test_file_open_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:socket",
+      "language": "python",
+      "package": "socket",
+      "kind": "ssrf",
+      "attack_test": "packages/python/tests/test_network_hooks.py::test_socket_blocks_user_controlled_loopback_connect_before_network",
+      "benign_test": "packages/python/tests/test_network_hooks.py::test_socket_allows_benign_internal_sidecar_and_fails_open",
+      "fault_injection_test": "packages/python/tests/test_network_hooks.py::test_socket_allows_benign_internal_sidecar_and_fails_open"
+    },
+    {
+      "id": "python:dns",
+      "language": "python",
+      "package": "socket",
+      "kind": "ssrf",
+      "attack_test": "packages/python/tests/test_network_hooks.py::test_dns_blocks_rebinding_to_private_ip_and_allows_public_ip",
+      "benign_test": "packages/python/tests/test_network_hooks.py::test_dns_blocks_rebinding_to_private_ip_and_allows_public_ip",
+      "fault_injection_test": "packages/python/tests/test_network_hooks.py::test_dns_blocks_rebinding_to_private_ip_and_allows_public_ip"
+    },
+    {
+      "id": "python:flask",
+      "language": "python",
+      "package": "flask",
+      "kind": "middleware",
+      "attack_test": "packages/python/tests/test_flask_django_middleware.py::test_flask_middleware_blocks_attack_with_403_without_leaking_rule",
+      "benign_test": "packages/python/tests/test_flask_django_middleware.py::test_flask_middleware_allows_benign_and_fails_open_on_error",
+      "fault_injection_test": "packages/python/tests/test_flask_django_middleware.py::test_flask_middleware_allows_benign_and_fails_open_on_error"
+    },
+    {
+      "id": "python:django",
+      "language": "python",
+      "package": "django",
+      "kind": "middleware",
+      "attack_test": "packages/python/tests/test_flask_django_middleware.py::test_django_middleware_blocks_attack_with_403_without_leaking_rule",
+      "benign_test": "packages/python/tests/test_flask_django_middleware.py::test_django_middleware_allows_benign_and_fails_open_on_error",
+      "fault_injection_test": "packages/python/tests/test_flask_django_middleware.py::test_django_middleware_allows_benign_and_fails_open_on_error"
+    },
+    {
       "id": "node:pg",
       "language": "node",
       "package": "pg",
@@ -26,6 +116,78 @@
       "attack_test": "packages/node/test/pg-hook.test.mjs::pg Client.prototype.query blocks SQL injection before touching network",
       "benign_test": "packages/node/test/pg-hook.test.mjs::pg Pool.prototype.query blocks query-object SQLi, allows benign, and fails open on fault",
       "fault_injection_test": "packages/node/test/pg-hook.test.mjs::pg Pool.prototype.query blocks query-object SQLi, allows benign, and fails open on fault"
+    },
+    {
+      "id": "node:mysql2",
+      "language": "node",
+      "package": "mysql2",
+      "kind": "sql",
+      "attack_test": "packages/node/test/sql-drivers-m2.test.mjs::mysql2 blocks MySQL SQLi on Connection and PromiseConnection before network",
+      "benign_test": "packages/node/test/sql-drivers-m2.test.mjs::mysql2 allows benign MySQL queries and fails open on injected error",
+      "fault_injection_test": "packages/node/test/sql-drivers-m2.test.mjs::mysql2 allows benign MySQL queries and fails open on injected error"
+    },
+    {
+      "id": "node:better-sqlite3",
+      "language": "node",
+      "package": "better-sqlite3",
+      "kind": "sql",
+      "attack_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 blocks SQLi attack before executing against in-memory DB",
+      "benign_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 allows benign parameterized/escaped queries and fails open on fault",
+      "fault_injection_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 allows benign parameterized/escaped queries and fails open on fault"
+    },
+    {
+      "id": "node:child_process",
+      "language": "node",
+      "package": "child_process",
+      "kind": "shell",
+      "attack_test": "packages/node/test/child-process-hook.test.mjs::child_process blocks shell injection in exec/execSync and argv option injection",
+      "benign_test": "packages/node/test/child-process-hook.test.mjs::child_process allows shell metacharacters in argv data args and benign shell commands",
+      "fault_injection_test": "packages/node/test/child-process-hook.test.mjs::child_process fails open when core throws unexpected error"
+    },
+    {
+      "id": "node:fs",
+      "language": "node",
+      "package": "fs",
+      "kind": "path",
+      "attack_test": "packages/node/test/fs-hook.test.mjs::fs and fs/promises block path traversal attacks across sync, callback, and promise APIs",
+      "benign_test": "packages/node/test/fs-hook.test.mjs::fs allows benign files, double-dots inside filenames, and fails open on fault",
+      "fault_injection_test": "packages/node/test/fs-hook.test.mjs::fs allows benign files, double-dots inside filenames, and fails open on fault"
+    },
+    {
+      "id": "node:dns",
+      "language": "node",
+      "package": "dns",
+      "kind": "ssrf",
+      "attack_test": "packages/node/test/network-hooks.test.mjs::dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open",
+      "benign_test": "packages/node/test/network-hooks.test.mjs::dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open",
+      "fault_injection_test": "packages/node/test/network-hooks.test.mjs::dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open"
+    },
+    {
+      "id": "node:net",
+      "language": "node",
+      "package": "net",
+      "kind": "ssrf",
+      "attack_test": "packages/node/test/network-hooks.test.mjs::net blocks connect to user-controlled loopback IP before TCP connect, allows benign, fails open",
+      "benign_test": "packages/node/test/network-hooks.test.mjs::net blocks connect to user-controlled loopback IP before TCP connect, allows benign, fails open",
+      "fault_injection_test": "packages/node/test/network-hooks.test.mjs::net blocks connect to user-controlled loopback IP before TCP connect, allows benign, fails open"
+    },
+    {
+      "id": "node:fetch",
+      "language": "node",
+      "package": "fetch",
+      "kind": "ssrf",
+      "attack_test": "packages/node/test/network-hooks.test.mjs::fetch blocks SSRF including HTTP redirects to private/metadata IPs, allows benign, fails open",
+      "benign_test": "packages/node/test/network-hooks.test.mjs::fetch blocks SSRF including HTTP redirects to private/metadata IPs, allows benign, fails open",
+      "fault_injection_test": "packages/node/test/network-hooks.test.mjs::fetch blocks SSRF including HTTP redirects to private/metadata IPs, allows benign, fails open"
+    },
+    {
+      "id": "node:fastify",
+      "language": "node",
+      "package": "fastify",
+      "kind": "middleware",
+      "attack_test": "packages/node/test/fastify-middleware.test.mjs::Fastify auto-hook blocks SQLi attacks with 403 and never leaks rule_id",
+      "benign_test": "packages/node/test/fastify-middleware.test.mjs::Fastify middleware allows benign requests and fails open on injected fault",
+      "fault_injection_test": "packages/node/test/fastify-middleware.test.mjs::Fastify middleware allows benign requests and fails open on injected fault"
     }
   ]
 }

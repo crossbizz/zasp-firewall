@@ -24,8 +24,11 @@ export interface IncomingRequestLike {
   url?: string;
   path?: string;
   originalUrl?: string;
+  routerPath?: string;
+  routeOptions?: { url?: string };
   ip?: string;
   socket?: { remoteAddress?: string };
+  raw?: { socket?: { remoteAddress?: string } };
   headers?: Record<string, string | string[] | undefined>;
   query?: Record<string, unknown>;
   params?: Record<string, unknown>;
@@ -54,6 +57,7 @@ export class RequestContext {
   public userRole: string | undefined;
   public agentId: string | undefined;
   public tenantId: string | undefined;
+  public readonly resolvedHosts: Map<string, string> = new Map();
   private readonly explicitInputs: WireInput[];
   private readonly reqRef: IncomingRequestLike | undefined;
 
@@ -62,7 +66,11 @@ export class RequestContext {
       init.requestId ?? `req_${crypto.randomBytes(6).toString("hex")}`;
     this.method = (init.method ?? init.req?.method ?? "GET").toUpperCase();
     this.route = init.route ?? extractRoute(init.req) ?? "";
-    this.clientIp = init.clientIp ?? init.req?.ip ?? init.req?.socket?.remoteAddress;
+    this.clientIp =
+      init.clientIp ??
+      init.req?.ip ??
+      init.req?.socket?.remoteAddress ??
+      init.req?.raw?.socket?.remoteAddress;
     const ua = init.userAgent ?? init.req?.headers?.["user-agent"];
     this.userAgent = Array.isArray(ua) ? ua[0] : ua;
     this.explicitInputs = init.inputs ? [...init.inputs] : [];
@@ -214,6 +222,12 @@ function extractRoute(req?: IncomingRequestLike): string | undefined {
   if (!req) {
     return undefined;
   }
+  if (req.routeOptions?.url) {
+    return req.routeOptions.url;
+  }
+  if (req.routerPath) {
+    return req.routerPath;
+  }
   if (req.route?.path) {
     return req.route.path;
   }
@@ -229,6 +243,8 @@ function extractRoute(req?: IncomingRequestLike): string | undefined {
 }
 
 const ALS_KEY = Symbol.for("zasp.firewall.als.v1");
+const BYPASS_ALS_KEY = Symbol.for("zasp.firewall.bypassAls.v1");
+const BYPASS_DEPTH_KEY = Symbol.for("zasp.firewall.bypassDepth.v1");
 
 function getStorage(): AsyncLocalStorage<RequestContext> {
   const g = globalThis as Record<symbol, unknown>;
@@ -238,6 +254,33 @@ function getStorage(): AsyncLocalStorage<RequestContext> {
     g[ALS_KEY] = als;
   }
   return als;
+}
+
+function getBypassStorage(): AsyncLocalStorage<boolean> {
+  const g = globalThis as Record<symbol, unknown>;
+  let als = g[BYPASS_ALS_KEY] as AsyncLocalStorage<boolean> | undefined;
+  if (!als) {
+    als = new AsyncLocalStorage<boolean>();
+    g[BYPASS_ALS_KEY] = als;
+  }
+  return als;
+}
+
+export function isBypassingHooks(): boolean {
+  const g = globalThis as Record<symbol, unknown>;
+  const depth = (g[BYPASS_DEPTH_KEY] as number | undefined) ?? 0;
+  return depth > 0 || getBypassStorage().getStore() === true;
+}
+
+export function runBypassingHooks<T>(fn: () => T): T {
+  const g = globalThis as Record<symbol, unknown>;
+  const prev = (g[BYPASS_DEPTH_KEY] as number | undefined) ?? 0;
+  g[BYPASS_DEPTH_KEY] = prev + 1;
+  try {
+    return getBypassStorage().run(true, fn);
+  } finally {
+    g[BYPASS_DEPTH_KEY] = prev;
+  }
 }
 
 export function getRequestContext(): RequestContext | undefined {

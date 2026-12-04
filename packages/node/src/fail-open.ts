@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { logSafe } from "./config.js";
-import { getRequestContext } from "./context.js";
+import {
+  getRequestContext,
+  isBypassingHooks,
+  runBypassingHooks,
+} from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { getRuntime } from "./runtime.js";
 import type { CoreVerdict } from "./wasm.js";
@@ -25,48 +29,60 @@ export interface SinkCheckParams {
   sinkOperation: string;
   payload: string;
   dialect?: string;
+  argv?: string[];
+  resolvedIps?: string[];
 }
 
 export function checkSink(params: SinkCheckParams): CoreVerdict {
-  const ctx = getRequestContext();
-  if (!ctx || !params.payload) {
+  if (isBypassingHooks()) {
     return { action: "allow" };
   }
 
   const runtime = getRuntime();
-  if (runtime.config.disabled || runtime.config.mode === "off") {
+  if (runtime.isKillSwitched() || runtime.isHookDisabled(params.sinkPackage)) {
     return { action: "allow" };
   }
 
+  const ctx = getRequestContext();
+  if (!ctx || (!params.payload && (!params.argv || params.argv.length === 0))) {
+    return { action: "allow" };
+  }
+
+  const eng = runtime.engine;
+  if (!eng) {
+    return { action: "allow" };
+  }
+
+  const deadlineMs = runtime.getCheckDeadlineMs();
+  const startedNs = process.hrtime.bigint();
   let verdict: CoreVerdict;
   try {
-    const injector = getFaultInjector();
-    if (injector) {
-      injector();
-    }
+    verdict = runBypassingHooks(() => {
+      const injector = getFaultInjector();
+      if (injector) {
+        injector();
+      }
 
-    const inputs = ctx.collectInputs();
-    if (inputs.length === 0) {
-      return { action: "allow" };
-    }
+      const inputs = ctx.collectInputs();
+      if (inputs.length === 0) {
+        return { action: "allow" } as CoreVerdict;
+      }
 
-    const eng = runtime.engine;
-    if (!eng) {
-      return { action: "allow" };
-    }
-
-    verdict = eng.check({
-      inputs,
-      sink_kind: params.sinkKind,
-      sink_package: params.sinkPackage,
-      sink_operation: params.sinkOperation,
-      dialect: params.dialect,
-      payload: params.payload,
-      service: runtime.config.service,
-      request: ctx.toWireRequest(),
-      actor: ctx.toWireActor(),
-      event_id: crypto.randomUUID(),
-      timestamp: new Date().toISOString(),
+      return eng.check({
+        inputs,
+        sink_kind: params.sinkKind,
+        sink_package: params.sinkPackage,
+        sink_operation: params.sinkOperation,
+        dialect: params.dialect,
+        payload: params.payload,
+        argv: params.argv,
+        resolved_ips: params.resolvedIps,
+        service: runtime.config.service,
+        request: ctx.toWireRequest(),
+        actor: ctx.toWireActor(),
+        event_id: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+      });
     });
   } catch (err) {
     if (isFirewallBlockedError(err)) {
@@ -74,6 +90,7 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
     }
     runtime.internalErrors += 1;
     const name = err instanceof Error ? err.name : typeof err;
+    runtime.recordHookFailure(params.sinkPackage, name);
     logSafe(
       "warn",
       `zasp-firewall fail-open on ${params.sinkPackage}.${params.sinkOperation}: ${name}`,
@@ -81,6 +98,20 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
     );
     return { action: "allow" };
   }
+
+  const elapsedMs = Number(process.hrtime.bigint() - startedNs) / 1_000_000;
+  if (deadlineMs > 0 && elapsedMs > deadlineMs) {
+    runtime.checksTimedOut += 1;
+    runtime.recordHookFailure(params.sinkPackage, "deadline_exceeded");
+    logSafe(
+      "warn",
+      `zasp-firewall check deadline exceeded on ${params.sinkPackage}.${params.sinkOperation} (${elapsedMs.toFixed(2)}ms > ${deadlineMs.toFixed(2)}ms); failing open`,
+      runtime.config.zaspToken,
+    );
+    return { action: "allow" };
+  }
+
+  runtime.recordHookSuccess(params.sinkPackage);
 
   const ruleId = verdict.rule_id ?? "unknown";
   if (verdict.action === "block" || verdict.action === "monitor") {

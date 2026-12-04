@@ -24,3 +24,11 @@ verify:
 # Full CI release verification (under 15 min)
 release:
     {{python}} evals/runner.py --tier release
+
+# Fast smoke run across all 4 Rust fuzz targets
+fuzz-smoke:
+    cargo build --release --manifest-path crates/zasp-core/fuzz/Cargo.toml
+    ./crates/zasp-core/fuzz/target/release/fuzz_sql_tokenizer --smoke
+    ./crates/zasp-core/fuzz/target/release/fuzz_shell_tokenizer --smoke
+    ./crates/zasp-core/fuzz/target/release/fuzz_input_matcher --smoke
+    ./crates/zasp-core/fuzz/target/release/fuzz_config_parser --smoke

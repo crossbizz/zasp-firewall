@@ -7,6 +7,9 @@ interface CorpusCase {
   dialect?: string | null;
   inputs?: string[];
   payload: string;
+  argv?: string[] | null;
+  resolved_ip?: string | null;
+  resolved_ips?: string[] | null;
 }
 
 interface ParityOutput {
@@ -28,6 +31,9 @@ function main(): void {
         sink_kind: c.sink,
         dialect: c.dialect ?? undefined,
         payload: c.payload,
+        argv: c.argv ?? undefined,
+        resolved_ip: c.resolved_ip ?? undefined,
+        resolved_ips: c.resolved_ips ?? undefined,
       });
       return {
         id: c.id,

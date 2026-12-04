@@ -1,0 +1,48 @@
+[package]
+name = "zasp-core-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+zasp-core = { path = ".." }
+serde_json = "1.0"
+
+[lib]
+name = "zasp_core_fuzz"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fuzz_sql_tokenizer"
+path = "fuzz_targets/fuzz_sql_tokenizer.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_shell_tokenizer"
+path = "fuzz_targets/fuzz_shell_tokenizer.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_input_matcher"
+path = "fuzz_targets/fuzz_input_matcher.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fuzz_config_parser"
+path = "fuzz_targets/fuzz_config_parser.rs"
+test = false
+doc = false
+
+[profile.release]
+opt-level = 3
+debug = 1
+overflow-checks = true

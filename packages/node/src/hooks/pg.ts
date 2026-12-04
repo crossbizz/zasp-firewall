@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { checkSink, isFirewallBlockedError } from "../fail-open.js";
 import { getRuntime } from "../runtime.js";
+import {
+  type HookCompatCheckOptions,
+  checkHookCompatibility,
+} from "./compatibility.js";
 
 const HOOKED_KEY = Symbol.for("zasp.firewall.pg.hooked.v1");
 const IN_POOL_ALS_KEY = Symbol.for("zasp.firewall.pg.inPoolAls.v1");
@@ -96,8 +100,15 @@ function wrapQueryPrototype(
   proto[HOOKED_KEY] = true;
 }
 
-export function hookPgModule(mod: unknown): void {
+export function hookPgModule(
+  mod: unknown,
+  compatOpts: HookCompatCheckOptions = {},
+): void {
   if (!mod || typeof mod !== "object") {
+    return;
+  }
+  const compat = checkHookCompatibility("pg", { ...compatOpts, mod });
+  if (!compat.supported) {
     return;
   }
   const pgMod = mod as PgModuleLike;
@@ -111,6 +122,6 @@ export function hookPgModule(mod: unknown): void {
     patched = true;
   }
   if (patched) {
-    getRuntime().registerHook("pg");
+    getRuntime().registerHook("pg", compat.version);
   }
 }

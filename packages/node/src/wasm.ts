@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,9 @@ export interface WireCheckRequest {
   sink_operation?: string;
   dialect?: string;
   payload: string;
+  argv?: string[];
+  resolved_ip?: string;
+  resolved_ips?: string[];
   service?: string;
   request?: WireRequestInfo;
   actor?: WireActorInfo;
@@ -161,6 +165,26 @@ export class WasmCoreEngine {
     if (this.handle === 0) {
       const err = readLastResult(this.exp) || "failed to initialize zasp-core engine";
       throw new Error(err);
+    }
+    // Warm up WASM JSON deserialization and all classic detector paths during init so
+    // V8 lazy Liftoff/TurboFan compilation never counts against the first request's deadline.
+    try {
+      const dummyInputs = [{ source: "query", path: "q", value: "warmup" }];
+      const warmupId = crypto.randomUUID();
+      const warmupTs = new Date().toISOString();
+      for (const sink of ["sql", "shell", "path", "ssrf"] as const) {
+        this.check({
+          inputs: dummyInputs,
+          sink_kind: sink,
+          sink_package: "warmup",
+          sink_operation: "init",
+          payload: "benign",
+          event_id: warmupId,
+          timestamp: warmupTs,
+        });
+      }
+    } catch {
+      // Ignore warm-up errors.
     }
   }
 

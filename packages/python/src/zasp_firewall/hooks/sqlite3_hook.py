@@ -6,6 +6,7 @@ import functools
 import types
 from typing import Any
 
+from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.db_proxy import ProxiedConnection
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
@@ -14,6 +15,9 @@ from zasp_firewall.runtime import get_runtime
 def hook_sqlite3_module(module: types.ModuleType) -> None:
     """Wrap `sqlite3.connect` idempotently so connections check queries via `zasp-core`."""
     if getattr(module, "_zasp_sqlite3_hooked", False):
+        return
+    supported, version = check_hook_compatibility("sqlite3", module)
+    if not supported:
         return
     orig_connect = getattr(module, "connect", None)
     if orig_connect is None:
@@ -32,9 +36,10 @@ def hook_sqlite3_module(module: types.ModuleType) -> None:
 
     module.connect = _wrapped_connect  # type: ignore[attr-defined]
     module._zasp_sqlite3_hooked = True  # type: ignore[attr-defined]
-    get_runtime().register_hook("sqlite3")
+    get_runtime().register_hook("sqlite3", version=version)
 
 
 def install_sqlite3_hook() -> None:
-    """Register post-import hook (and patch immediately if already loaded) for `sqlite3`."""
+    """Register post-import hooks for `sqlite3` and `sqlite3.dbapi2` (used by Django)."""
     register_post_import_hook("sqlite3", hook_sqlite3_module)
+    register_post_import_hook("sqlite3.dbapi2", hook_sqlite3_module)

@@ -12,7 +12,7 @@ from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
-IMPLEMENTED_RULES = {"sql_injection"}
+IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal", "ssrf"}
 
 
 def test_seed_corpus_has_50_valid_cases_per_classic_rule() -> None:
@@ -54,11 +54,11 @@ def test_python_core_detection_rates_on_classic_corpus() -> None:
             assert stats["attacks_blocked"] == 0
 
 
-def test_cross_language_parity_rust_python_node_on_sql_corpus() -> None:
-    cases = load_corpus_dir(REPO_ROOT / "corpus" / "classic", rules_filter={"sql_injection"})
+def test_cross_language_parity_rust_python_node_on_implemented_rules() -> None:
+    cases = load_corpus_dir(REPO_ROOT / "corpus" / "classic", rules_filter=IMPLEMENTED_RULES)
     result = evaluate_parity(cases)
     assert result["engines"] == ["rust", "python", "node"]
-    assert result["cases_checked"] >= 50
+    assert result["cases_checked"] >= 50 * len(IMPLEMENTED_RULES)
     assert result["mismatches"] == 0, f"Parity mismatches: {result['mismatched_cases']}"
 
 
@@ -164,7 +164,7 @@ def test_heldout_mode_produces_totals_only_report_and_supports_all_json_layouts(
         },
         "ssrf": {
             "attacks_total": 1,
-            "attacks_blocked": 0,
+            "attacks_blocked": 1,
             "benign_total": 0,
             "benign_blocked": 0,
         },

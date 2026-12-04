@@ -9,8 +9,22 @@ from dataclasses import dataclass
 from pathlib import Path
 
 VALID_MODES = {"block", "monitor", "off"}
+DEFAULT_CHECK_DEADLINE_MS = 25.0
 
 logger = logging.getLogger("zasp_firewall")
+
+
+def _parse_deadline_ms(raw: str) -> float:
+    text = raw.strip()
+    if not text:
+        return DEFAULT_CHECK_DEADLINE_MS
+    try:
+        val = float(text)
+    except ValueError:
+        return DEFAULT_CHECK_DEADLINE_MS
+    if val < 0:
+        return DEFAULT_CHECK_DEADLINE_MS
+    return val
 
 
 @dataclass(frozen=True)
@@ -23,12 +37,13 @@ class AgentConfig:
     zasp_token: str | None = None
     disabled: bool = False
     reporting_mode: str = "metadata_only"
+    check_deadline_ms: float = DEFAULT_CHECK_DEADLINE_MS
 
     @classmethod
     def from_env(cls) -> AgentConfig:
         raw_mode = os.environ.get("ZASP_FIREWALL_MODE", "block").strip().lower()
         mode = raw_mode if raw_mode in VALID_MODES else "block"
-        disabled = os.environ.get("ZASP_FIREWALL_DISABLED", "").strip() in {
+        disabled = os.environ.get("ZASP_FIREWALL_DISABLED", "").strip().lower() in {
             "1",
             "true",
             "yes",
@@ -36,6 +51,7 @@ class AgentConfig:
         service = os.environ.get("ZASP_SERVICE", "").strip() or Path.cwd().name or "app"
         zasp_url = os.environ.get("ZASP_URL", "").strip() or None
         zasp_token = os.environ.get("ZASP_TOKEN", "").strip() or None
+        check_deadline_ms = _parse_deadline_ms(os.environ.get("ZASP_CHECK_DEADLINE_MS", ""))
         return cls(
             mode=mode,
             service=service,
@@ -43,21 +59,24 @@ class AgentConfig:
             zasp_token=zasp_token,
             disabled=disabled,
             reporting_mode="metadata_only",
+            check_deadline_ms=check_deadline_ms,
         )
 
     def to_core_config_json(self, version: int = 1) -> str:
         enabled = (not self.disabled) and self.mode != "off"
-        sql_mode = self.mode if enabled else "off"
+        rule_mode = self.mode if enabled else "off"
         payload = {
             "schema": "zasp.firewall.config/v1",
             "version": version,
             "enabled": enabled,
-            "default_mode": sql_mode,
+            "kill_switch": not enabled,
+            "default_mode": rule_mode,
+            "check_deadline_ms": max(1, int(round(self.check_deadline_ms))),
             "rules": {
-                "sql_injection": {"mode": sql_mode, "failure_mode": "open"},
-                "shell_injection": {"mode": sql_mode, "failure_mode": "open"},
-                "path_traversal": {"mode": sql_mode, "failure_mode": "open"},
-                "ssrf": {"mode": sql_mode, "failure_mode": "open"},
+                "sql_injection": {"mode": rule_mode, "failure_mode": "open"},
+                "shell_injection": {"mode": rule_mode, "failure_mode": "open"},
+                "path_traversal": {"mode": rule_mode, "failure_mode": "open"},
+                "ssrf": {"mode": rule_mode, "failure_mode": "open"},
             },
             "reporting": {"mode": self.reporting_mode, "heartbeat_seconds": 60},
         }

@@ -10,6 +10,12 @@ pub const CONFIG_SCHEMA_V1: &str = "zasp.firewall.config/v1";
 /// Default bounded capacity for the in-core drop-oldest event ring buffer.
 pub const DEFAULT_EVENT_BUFFER_CAPACITY: usize = 1_000;
 
+/// Default per-check deadline budget in milliseconds (docs/design.md section 5.3).
+pub const DEFAULT_CHECK_DEADLINE_MS: u64 = 25;
+
+/// Default maximum classic sink payload length scanned in bytes (256 KB) to bound hot-path work.
+pub const DEFAULT_MAX_PAYLOAD_SCAN_BYTES: usize = 256 * 1024;
+
 /// Enforcement mode for a rule or global default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -173,6 +179,14 @@ fn default_buffer_capacity() -> usize {
     DEFAULT_EVENT_BUFFER_CAPACITY
 }
 
+fn default_check_deadline_ms() -> u64 {
+    DEFAULT_CHECK_DEADLINE_MS
+}
+
+fn default_max_payload_scan_bytes() -> usize {
+    DEFAULT_MAX_PAYLOAD_SCAN_BYTES
+}
+
 /// Validation or deserialization failure for a `Config`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
@@ -180,6 +194,7 @@ pub enum ConfigError {
     UnsupportedSchema(String),
     InvalidBufferCapacity,
     InvalidHeartbeatInterval,
+    InvalidPayloadScanBudget,
 }
 
 impl fmt::Display for ConfigError {
@@ -189,6 +204,7 @@ impl fmt::Display for ConfigError {
             Self::UnsupportedSchema(schema) => write!(f, "unsupported config schema: {schema}"),
             Self::InvalidBufferCapacity => write!(f, "event_buffer_capacity must be >= 1"),
             Self::InvalidHeartbeatInterval => write!(f, "heartbeat_seconds must be >= 5"),
+            Self::InvalidPayloadScanBudget => write!(f, "max_payload_scan_bytes must be >= 1"),
         }
     }
 }
@@ -205,6 +221,8 @@ pub struct Config {
     #[serde(default = "default_enabled")]
     pub enabled: bool,
     #[serde(default)]
+    pub kill_switch: bool,
+    #[serde(default)]
     pub default_mode: RuleMode,
     #[serde(default)]
     pub rules: BTreeMap<String, RulePolicy>,
@@ -214,6 +232,10 @@ pub struct Config {
     pub reporting: ReportingConfig,
     #[serde(default = "default_buffer_capacity")]
     pub event_buffer_capacity: usize,
+    #[serde(default = "default_check_deadline_ms")]
+    pub check_deadline_ms: u64,
+    #[serde(default = "default_max_payload_scan_bytes")]
+    pub max_payload_scan_bytes: usize,
 }
 
 impl Default for Config {
@@ -227,11 +249,14 @@ impl Default for Config {
             schema: default_schema(),
             version: 0,
             enabled: true,
+            kill_switch: false,
             default_mode: RuleMode::Block,
             rules,
             overrides: Vec::new(),
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
+            check_deadline_ms: DEFAULT_CHECK_DEADLINE_MS,
+            max_payload_scan_bytes: DEFAULT_MAX_PAYLOAD_SCAN_BYTES,
         }
     }
 }
@@ -256,7 +281,15 @@ impl Config {
         if self.reporting.heartbeat_seconds < 5 {
             return Err(ConfigError::InvalidHeartbeatInterval);
         }
+        if self.max_payload_scan_bytes == 0 {
+            return Err(ConfigError::InvalidPayloadScanBudget);
+        }
         Ok(())
+    }
+
+    /// Return `true` when global enforcement is disabled via `enabled: false` or `kill_switch: true`.
+    pub fn is_kill_switched(&self) -> bool {
+        !self.enabled || self.kill_switch
     }
 
     /// Update or insert a single rule's mode.
@@ -273,7 +306,7 @@ impl Config {
         role: Option<&str>,
         sink_package: Option<&str>,
     ) -> RuleMode {
-        if !self.enabled {
+        if self.is_kill_switched() {
             return RuleMode::Off;
         }
         let mut override_mode: Option<RuleMode> = None;

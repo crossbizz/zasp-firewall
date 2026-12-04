@@ -8,6 +8,12 @@ pub const MIN_GENERAL_INPUT_LEN: usize = 3;
 /// Maximum matches recorded per input variant to guarantee linear worst-case runtime.
 const MAX_MATCHES_PER_VARIANT: usize = 16;
 
+/// Maximum total matches collected across all inputs for one sink call.
+const MAX_TOTAL_MATCHES: usize = 64;
+
+/// Maximum cumulative haystack byte budget scanned across all input variants.
+const MAX_SCAN_BYTE_BUDGET: usize = 4 * 1024 * 1024;
+
 /// One occurrence of a captured user input inside a sink payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputMatch {
@@ -26,10 +32,14 @@ pub fn find_input_matches(inputs: &InputSet, payload: &str) -> Vec<InputMatch> {
 
     let payload_lower = ascii_lower_bytes(payload.as_bytes());
     let mut matches = Vec::new();
+    let mut scanned_bytes = 0usize;
 
-    for (entry_index, entry) in inputs.entries().iter().enumerate() {
+    'outer: for (entry_index, entry) in inputs.entries().iter().enumerate() {
         let variants = candidate_variants(&entry.value);
         for variant in variants {
+            if matches.len() >= MAX_TOTAL_MATCHES || scanned_bytes >= MAX_SCAN_BYTE_BUDGET {
+                break 'outer;
+            }
             if !is_matchable_candidate(&variant) {
                 continue;
             }
@@ -37,6 +47,7 @@ pub fn find_input_matches(inputs: &InputSet, payload: &str) -> Vec<InputMatch> {
             if needle.len() > payload_lower.len() {
                 continue;
             }
+            scanned_bytes = scanned_bytes.saturating_add(payload_lower.len());
             collect_occurrences(&payload_lower, payload, &needle, entry_index, &mut matches);
         }
     }
@@ -50,7 +61,7 @@ fn is_matchable_candidate(candidate: &str) -> bool {
         return true;
     }
     if trimmed.len() == 2 {
-        return matches!(trimmed, "';" | "'#" | "\";" | "\"#" | "`;" | "`#");
+        return matches!(trimmed, "';" | "'#" | "\";" | "\"#" | "`;" | "`#" | "..");
     }
     false
 }
@@ -122,11 +133,13 @@ pub fn candidate_variants(raw: &str) -> Vec<String> {
         }
     }
 
-    // Add SQL-escaped forms so properly escaped literals (`O''Brien`, `O\'Brien`) still map
-    // cleanly into their single enclosing string literal token.
+    // Add SQL-escaped and POSIX shell-escaped forms so properly escaped literals
+    // (`O''Brien`, `O\'Brien`, `O'"'"'Brien`) map cleanly into their single enclosing token.
     if raw.contains('\'') {
         push_unique(&mut out, raw.replace('\'', "''"));
         push_unique(&mut out, raw.replace('\\', "\\\\").replace('\'', "\\'"));
+        push_unique(&mut out, raw.replace('\'', "'\"'\"'"));
+        push_unique(&mut out, raw.replace('\'', "'\\''"));
     }
 
     out

@@ -89,6 +89,12 @@ class ProxiedCursor:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._cursor, name)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in {"_cursor", "_conn", "_package", "_dialect"}:
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._cursor, name, value)
+
 
 class ProxiedConnection:
     """Transparent DB-API connection proxy returning `ProxiedCursor` instances."""
@@ -152,3 +158,9 @@ class ProxiedConnection:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._conn, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in {"_conn", "_package", "_dialect"}:
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._conn, name, value)
