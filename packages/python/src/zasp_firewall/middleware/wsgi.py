@@ -101,22 +101,29 @@ class ZaspWSGIFirewallMiddleware:
     def __call__(self, environ: dict[str, Any], start_response: StartResponse) -> Iterable[bytes]:
         ctx = build_context_from_wsgi_environ(environ)
         response_started = False
+        response_status = 0
 
         def _tracking_start_response(
             status: str,
             headers: list[tuple[str, str]],
             exc_info: Any = None,
         ) -> Any:
-            nonlocal response_started
+            nonlocal response_started, response_status
             response_started = True
+            try:
+                response_status = int(str(status).split(" ", 1)[0])
+            except Exception:
+                response_status = 200
             return start_response(status, headers, exc_info)
 
-        get_runtime().stats.record_request()
+        runtime = get_runtime()
+        runtime.stats.record_request()
         token = set_request_context(ctx)
         try:
-            from zasp_firewall.ingress import check_ingress_access
+            if runtime.has_ingress_rules or runtime.has_rate_limits:
+                from zasp_firewall.ingress import check_ingress_access
 
-            check_ingress_access(ctx, "flask")
+                check_ingress_access(ctx, "flask")
             return self.app(environ, _tracking_start_response)
         except FirewallBlockedError as exc:
             if response_started:
@@ -139,4 +146,6 @@ class ZaspWSGIFirewallMiddleware:
             start_response(status_text, resp_headers)
             return [body_bytes]
         finally:
+            if not ctx._route_recorded and 100 <= response_status < 404:
+                runtime.discovery.record_route(ctx.method, ctx.route, is_template=False)
             reset_request_context(token)

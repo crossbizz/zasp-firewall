@@ -30,6 +30,7 @@ const SKIP_HEADERS = new Set<string>([
 export interface IncomingRequestLike {
   method?: string;
   url?: string;
+  baseUrl?: string;
   path?: string;
   originalUrl?: string;
   routerPath?: string;
@@ -262,7 +263,12 @@ function extractRoute(req?: IncomingRequestLike): string | undefined {
     return req.routerPath;
   }
   if (req.route?.path) {
-    return req.route.path;
+    const base = typeof req.baseUrl === "string" ? req.baseUrl : "";
+    const sub = typeof req.route.path === "string" ? req.route.path : "";
+    if (base && sub) {
+      return sub === "/" ? base : `${base}${sub.startsWith("/") ? sub : `/${sub}`}`;
+    }
+    return sub || base || undefined;
   }
   if (req.path) {
     return req.path;

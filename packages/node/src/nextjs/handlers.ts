@@ -311,7 +311,12 @@ export function withZaspRoute<
     }
     const { ctx, rawUrl, rawBody, contentType } = extracted;
 
-    getRuntime().stats.recordRequest();
+    const runtime = getRuntime();
+    runtime.stats.recordRequest();
+    const observedPath = options.route || ctx.resolvedRoute();
+    if (observedPath) {
+      runtime.discovery.recordRoute(ctx.method, observedPath, Boolean(options.route));
+    }
     try {
       return await runWithContext(ctx, () => {
         checkIngressAccess(ctx, "next");
@@ -397,7 +402,12 @@ export function withZaspPagesApi<
       ctx = new RequestContext({ route: options.route ?? "" });
     }
 
-    getRuntime().stats.recordRequest();
+    const runtime = getRuntime();
+    runtime.stats.recordRequest();
+    const observedPath = options.route || ctx.resolvedRoute();
+    if (observedPath) {
+      runtime.discovery.recordRoute(ctx.method, observedPath, Boolean(options.route));
+    }
     try {
       return await runWithContext(ctx, () => {
         checkIngressAccess(ctx, "next");

@@ -71,10 +71,12 @@ import {
   runDoctor,
 } from "./doctor.js";
 import { type HeartbeatPayload } from "./heartbeat.js";
+import { type DiscoveredRoute, DiscoveryTracker } from "./discovery.js";
 import { PolicyWatcher } from "./policy-watcher.js";
 
 export {
   CompositeExporter,
+  DiscoveryTracker,
   ExporterRegistry,
   FirewallBlockedError,
   FirewallHttpExporter,
@@ -113,6 +115,7 @@ export type {
   BlockHandler,
   CircuitBreakerOptions,
   CoreVerdict,
+  DiscoveredRoute,
   DoctorOptions,
   DoctorReport,
   ExportResult,

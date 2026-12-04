@@ -30,6 +30,7 @@ interface ExpressResponseLike {
   status?: (code: number) => ExpressResponseLike;
   json?: (body: unknown) => unknown;
   end?: (body?: string) => unknown;
+  once?: (event: string, listener: () => void) => unknown;
 }
 
 type NextFn = (err?: unknown) => void;
@@ -109,6 +110,43 @@ function sendBlockedResponse(
   res.end?.(JSON.stringify(resolved.body));
 }
 
+function observeExpressRoute(
+  req: IncomingRequestLike,
+  res: ExpressResponseLike,
+  ctx: RequestContext,
+): void {
+  const discovery = getRuntime().discovery;
+  const rawPath = ctx.route;
+  if (discovery.hasSeenRawRoute(ctx.method, rawPath)) {
+    return;
+  }
+  const record = (): void => {
+    if (req.route?.path) {
+      const base = typeof req.baseUrl === "string" ? req.baseUrl : "";
+      const sub = typeof req.route.path === "string" ? req.route.path : "";
+      const tmpl =
+        base && sub
+          ? sub === "/"
+            ? base
+            : `${base}${sub.startsWith("/") ? sub : `/${sub}`}`
+          : sub || base;
+      if (tmpl) {
+        discovery.recordRoute(ctx.method, tmpl, true, rawPath);
+        return;
+      }
+    }
+    const status = typeof res.statusCode === "number" ? res.statusCode : 0;
+    if (status >= 100 && status < 404 && rawPath) {
+      discovery.recordRoute(ctx.method, rawPath, false);
+    }
+  };
+  if (typeof res.once === "function") {
+    res.once("finish", record);
+  } else {
+    record();
+  }
+}
+
 export function zaspExpressMiddleware() {
   return function zaspMiddleware(
     req: IncomingRequestLike,
@@ -136,6 +174,7 @@ export function zaspExpressMiddleware() {
     }
     const ctx = new RequestContext({ req });
     getRuntime().stats.recordRequest();
+    observeExpressRoute(req, res, ctx);
     runWithContext(ctx, () => {
       try {
         checkIngressAccess(ctx, "express");
@@ -286,15 +325,17 @@ export function hookExpressModule(
 
     const ctx = new RequestContext({ req });
     getRuntime().stats.recordRequest();
-    const wrappedOut: NextFn = (err?: unknown) => {
-      if (isFirewallBlockedError(err)) {
-        sendBlockedResponse(res, err, ctx);
-        return;
-      }
-      if (typeof out === "function") {
-        out(err);
-      }
-    };
+    observeExpressRoute(req, res, ctx);
+    const nextOut: NextFn | undefined =
+      typeof out === "function"
+        ? (err?: unknown) => {
+            if (isFirewallBlockedError(err)) {
+              sendBlockedResponse(res, err, ctx);
+              return;
+            }
+            out(err);
+          }
+        : undefined;
 
     return runWithContext(ctx, () => {
       try {
@@ -313,7 +354,7 @@ export function hookExpressModule(
           return undefined;
         }
       }
-      return origHandle.call(this, req, res, wrappedOut);
+      return origHandle.call(this, req, res, nextOut);
     });
   };
 

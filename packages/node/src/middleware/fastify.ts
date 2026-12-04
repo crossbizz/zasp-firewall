@@ -102,7 +102,12 @@ export function attachFastifyHooks(instance: unknown): void {
       return;
     }
     const ctx = new RequestContext({ req: request });
-    getRuntime().stats.recordRequest();
+    const runtime = getRuntime();
+    runtime.stats.recordRequest();
+    const matchedTemplate = request.routeOptions?.url ?? request.routerPath;
+    if (matchedTemplate) {
+      runtime.discovery.recordRoute(ctx.method, matchedTemplate, true);
+    }
     runWithContext(ctx, () => {
       try {
         checkIngressAccess(ctx, "fastify");

@@ -12,6 +12,7 @@ import { runBypassingHooks } from "./context.js";
 import {
   type DiscoveredMcpServer,
   type DiscoveredModel,
+  type DiscoveredRoute,
   DiscoveryTracker,
   type InventoryPayload,
   type McpTransport,
@@ -404,6 +405,10 @@ export class FirewallRuntime {
 
   public getDiscoveredMcpServers(): DiscoveredMcpServer[] {
     return this.discovery.snapshotMcpServers();
+  }
+
+  public getDiscoveredRoutes(): DiscoveredRoute[] {
+    return this.discovery.snapshotRoutes();
   }
 
   public buildInventoryPayload(agentId?: string): InventoryPayload {

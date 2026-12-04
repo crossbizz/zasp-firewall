@@ -61,6 +61,7 @@ class RequestContext:
     resolved_hosts: dict[str, str] = field(default_factory=dict)
     _total_bytes: int = 0
     _cached_request_json: str | None = field(default=None, init=False, repr=False)
+    _route_recorded: bool = field(default=False, init=False, repr=False)
 
     def add_input(self, source: str, path: str, value: Any) -> bool:
         """Append one user-controlled string value within memory and count bounds."""

@@ -341,6 +341,9 @@ class FirewallRuntime:
     def get_discovered_mcp_servers(self) -> list[dict[str, Any]]:
         return self.discovery.snapshot_mcp_servers()
 
+    def get_discovered_routes(self) -> list[dict[str, Any]]:
+        return self.discovery.snapshot_routes()
+
     def build_inventory_payload(self, *, agent_id: str | None = None) -> dict[str, Any]:
         return self.discovery.build_inventory_payload(
             instance_id=self.instance_id,

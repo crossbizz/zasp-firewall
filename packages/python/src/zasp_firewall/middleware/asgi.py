@@ -55,11 +55,13 @@ class ZaspASGIFirewallMiddleware:
                 replay_receive = receive
 
         response_started = False
+        response_status = 0
 
         async def tracking_send(message: dict[str, Any]) -> None:
-            nonlocal response_started
+            nonlocal response_started, response_status
             if message.get("type") == "http.response.start":
                 response_started = True
+                response_status = int(message.get("status", 200))
             await send(message)
 
         runtime = get_runtime()
@@ -74,6 +76,16 @@ class ZaspASGIFirewallMiddleware:
                 return
             await _send_blocked_response(send, exc, ctx)
         finally:
+            matched_route = scope.get("route")
+            tmpl = getattr(matched_route, "path", None) if matched_route is not None else None
+            if isinstance(tmpl, str) and tmpl:
+                root_path = scope.get("root_path")
+                full_tmpl = (
+                    f"{root_path}{tmpl}" if isinstance(root_path, str) and root_path else tmpl
+                )
+                runtime.discovery.record_route(ctx.method, full_tmpl, is_template=True)
+            elif 100 <= response_status < 404:
+                runtime.discovery.record_route(ctx.method, ctx.route, is_template=False)
             reset_request_context(token)
 
 
