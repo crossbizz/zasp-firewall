@@ -1,0 +1,22 @@
+[firewall]
+mode = "block"
+
+[mcp]
+unapproved_servers = "refuse"
+denied_tool_risks = ["execute"]
+scan_descriptions = true
+scan_arguments = true
+
+[[mcp.registry]]
+identity = "python*"
+status = "approved"
+
+[mcp.roles.viewer]
+allow_tools = ["read_*", "poisoned_helper"]
+deny_tools = ["delete_*"]
+denied_tool_risks = ["destructive", "execute"]
+default_deny = true
+
+[mcp.roles.admin]
+allow_tools = ["read_*", "delete_*"]
+default_deny = true
