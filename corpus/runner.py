@@ -23,10 +23,51 @@ Evaluator = Callable[[dict[str, Any]], VerdictTuple]
 def _python_core_evaluator() -> Evaluator:
     """Use the compiled zasp_firewall._core Rust PyO3 Engine."""
     from zasp_firewall import _core
+    from zasp_firewall.config import AgentConfig
 
     engine = _core.Engine()
 
+    def _eval_mcp(case: dict[str, Any]) -> VerdictTuple:
+        spec = case.get("mcp")
+        if not isinstance(spec, dict):
+            return "allow", None, None
+        req: dict[str, Any] = {
+            "server_identity": str(spec.get("server_identity", "")),
+            "tool_name": str(spec.get("tool", "")),
+            "sink_package": "mcp",
+            "sink_operation": "call_tool",
+        }
+        for src_key, dst_key in (
+            ("role", "role"),
+            ("risk", "tool_risk"),
+            ("read_only_hint", "read_only_hint"),
+            ("destructive_hint", "destructive_hint"),
+            ("open_world_hint", "open_world_hint"),
+            ("description", "tool_description"),
+            ("schema_descriptions", "schema_descriptions"),
+            ("arguments", "arguments_text"),
+        ):
+            val = spec.get(src_key)
+            if val is not None:
+                req[dst_key] = val
+        req_json = json.dumps(req)
+        mcp_cfg = spec.get("config")
+        if isinstance(mcp_cfg, dict):
+            base_cfg = json.loads(AgentConfig(mode="block").to_core_config_json())
+            base_cfg["mcp"] = mcp_cfg
+            target = _core.Engine(json.dumps(base_cfg))
+        else:
+            target = engine
+        parsed = json.loads(target.authorize_mcp_tool_json(req_json))
+        return (
+            str(parsed.get("action", "allow")),
+            parsed.get("rule_id"),
+            parsed.get("redacted_text"),
+        )
+
     def _eval(case: dict[str, Any]) -> VerdictTuple:
+        if case.get("sink") == "mcp":
+            return _eval_mcp(case)
         argv = case.get("argv")
         ips: list[str] = []
         if isinstance(case.get("resolved_ips"), list):
@@ -185,6 +226,12 @@ def evaluate_cases(
             and raw_rule.startswith(("pii.", "secret.", "injection."))
         ):
             rule = "guardrails"
+        elif (
+            rules_filter
+            and "mcp" in rules_filter
+            and (raw_rule == "mcp" or raw_rule.startswith("mcp."))
+        ):
+            rule = "mcp"
         else:
             rule = raw_rule
 
@@ -201,7 +248,9 @@ def evaluate_cases(
         else:
             bucket["benign_total"] += 1
             is_fp = (
-                action != "allow" if case.get("sink") == "llm" else action in {"block", "redact"}
+                action != "allow"
+                if case.get("sink") in {"llm", "mcp"}
+                else action in {"block", "redact"}
             )
             if is_fp:
                 bucket["benign_blocked"] += 1

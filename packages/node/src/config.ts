@@ -81,6 +81,11 @@ export function buildCoreConfigJson(cfg: AgentConfig, version = 1): string {
       "secret.private_key": { mode: secretBlockMode, failure_mode: "open" },
       "secret.aws_access_key": { mode: secretBlockMode, failure_mode: "open" },
       "secret.generic_api_key": { mode: secretRedactMode, failure_mode: "open" },
+      "mcp.server_blocked": { mode: ruleMode, failure_mode: "open" },
+      "mcp.server_unapproved": { mode: ruleMode, failure_mode: "open" },
+      "mcp.tool_risk_denied": { mode: ruleMode, failure_mode: "open" },
+      "mcp.tool_role_denied": { mode: ruleMode, failure_mode: "open" },
+      "mcp.tool_description_poisoned": { mode: ruleMode, failure_mode: "open" },
     },
     reporting: { mode: cfg.reportingMode, heartbeat_seconds: 60 },
   });

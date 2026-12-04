@@ -13,6 +13,7 @@ pub enum SinkKind {
     Path,
     Ssrf,
     Llm,
+    Mcp,
 }
 
 impl SinkKind {
@@ -23,6 +24,7 @@ impl SinkKind {
             Self::Path => "path",
             Self::Ssrf => "ssrf",
             Self::Llm => "llm",
+            Self::Mcp => "mcp",
         }
     }
 
@@ -33,6 +35,7 @@ impl SinkKind {
             "path" => Some(Self::Path),
             "ssrf" => Some(Self::Ssrf),
             "llm" => Some(Self::Llm),
+            "mcp" => Some(Self::Mcp),
             _ => None,
         }
     }

@@ -5,7 +5,31 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
-use zasp_core::{Action, Engine, SinkKind};
+use zasp_core::{Action, Config, Engine, McpConfig, McpToolRequest, SinkKind, ToolRiskClass};
+
+#[derive(Debug, Deserialize)]
+struct McpCaseSpec {
+    server_identity: String,
+    tool: String,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    risk: Option<ToolRiskClass>,
+    #[serde(default)]
+    read_only_hint: Option<bool>,
+    #[serde(default)]
+    destructive_hint: Option<bool>,
+    #[serde(default)]
+    open_world_hint: Option<bool>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    schema_descriptions: Vec<String>,
+    #[serde(default)]
+    arguments: Option<String>,
+    #[serde(default)]
+    config: Option<McpConfig>,
+}
 
 #[derive(Debug, Deserialize)]
 struct InputCase {
@@ -21,6 +45,8 @@ struct InputCase {
     resolved_ip: Option<String>,
     #[serde(default)]
     resolved_ips: Option<Vec<String>>,
+    #[serde(default)]
+    mcp: Option<McpCaseSpec>,
 }
 
 #[derive(Debug, Serialize)]
@@ -40,6 +66,38 @@ fn action_to_str(action: Action) -> &'static str {
     }
 }
 
+fn eval_mcp(default_engine: &Engine, spec: &McpCaseSpec) -> zasp_core::Verdict {
+    let req = McpToolRequest {
+        server_identity: &spec.server_identity,
+        tool_name: &spec.tool,
+        role: spec.role.as_deref(),
+        tool_risk: spec.risk,
+        read_only_hint: spec.read_only_hint,
+        destructive_hint: spec.destructive_hint,
+        open_world_hint: spec.open_world_hint,
+        tool_description: spec.description.as_deref(),
+        schema_descriptions: &spec.schema_descriptions,
+        arguments_text: spec.arguments.as_deref(),
+        sink_package: "mcp",
+        sink_operation: "call_tool",
+        service: None,
+        request: None,
+        actor: None,
+        event_id: None,
+        timestamp: None,
+    };
+    if let Some(mcp_cfg) = &spec.config {
+        let cfg = Config {
+            mcp: mcp_cfg.clone(),
+            ..Default::default()
+        };
+        let custom_engine = Engine::with_config(cfg);
+        custom_engine.authorize_mcp_tool(&req)
+    } else {
+        default_engine.authorize_mcp_tool(&req)
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut raw = String::new();
     io::stdin().read_to_string(&mut raw)?;
@@ -49,6 +107,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut results = Vec::with_capacity(cases.len());
     for case in cases {
         let verdict = match SinkKind::parse(&case.sink) {
+            Some(SinkKind::Mcp) => match &case.mcp {
+                Some(spec) => eval_mcp(&engine, spec),
+                None => zasp_core::Verdict::allow(),
+            },
             Some(kind) => {
                 let refs: Vec<&str> = case.inputs.iter().map(String::as_str).collect();
                 if kind == SinkKind::Shell {

@@ -97,6 +97,11 @@ class AgentConfig:
                 "secret.private_key": {"mode": secret_block_mode, "failure_mode": "open"},
                 "secret.aws_access_key": {"mode": secret_block_mode, "failure_mode": "open"},
                 "secret.generic_api_key": {"mode": secret_redact_mode, "failure_mode": "open"},
+                "mcp.server_blocked": {"mode": rule_mode, "failure_mode": "open"},
+                "mcp.server_unapproved": {"mode": rule_mode, "failure_mode": "open"},
+                "mcp.tool_risk_denied": {"mode": rule_mode, "failure_mode": "open"},
+                "mcp.tool_role_denied": {"mode": rule_mode, "failure_mode": "open"},
+                "mcp.tool_description_poisoned": {"mode": rule_mode, "failure_mode": "open"},
             },
             "reporting": {"mode": self.reporting_mode, "heartbeat_seconds": 60},
         }

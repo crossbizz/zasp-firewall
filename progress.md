@@ -9,7 +9,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
-- **M4–M9**: TODO
+- **M4. MCP governance**: IN_PROGRESS (1 / 5 tasks completed — 20%)
+- **M5–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -336,6 +337,22 @@ A fresh session can resume directly from the first unfinished task below.
   - `g3_fail_open`: PASS (`app_visible_errors=0`)
   - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0` including LLM prompt & API-key canary coverage)
   - `g5_parity`: PASS (`mismatches=0` across all classic + guardrails corpus cases including redacted text parity across Rust, Python, and Node)
+
+## Milestone M4: MCP governance
+
+### Task 4.1 — Core: registry status, unapproved-server setting, tool risk class, per-role allow and deny
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Pure-Rust, panic-free, zero-I/O MCP governance module in `crates/zasp-core/src/mcp/`:
+    - `policy.rs`: `RegistryStatus` (`approved`, `unapproved`, `blocked`/`revoked`, `unknown`), `UnapprovedServerPolicy` (`allow`, `monitor`, `refuse`/`block`), `ToolRiskClass` (`read`, `network`, `write`, `destructive`, `credentials`, `execute`, `unclassified` with canonical `events.v1` mapping), `RegistryEntry`, `RolePolicy`, `McpConfig`, exact-before-wildcard registry resolution, non-recursive two-pointer `glob_match`, and `host:port`-safe `matches_tool_pattern`.
+    - `risk.rs`: deterministic tool risk classification combining explicit request/config/registry overrides, MCP `ToolAnnotations` (`destructiveHint`, `readOnlyHint`, `openWorldHint`), and camelCase/snake_case identifier tokenization.
+    - `poisoning.rs`: tool description & parameter schema poisoning scanner reusing `crates/zasp-core::guardrails` indirect/prompt-injection detectors alongside MCP-specific hidden wrapper tags (`<IMPORTANT>`), covert concealment, cross-tool shadowing, sensitive file harvesting (`~/.ssh/id_rsa`, `~/.cursor/mcp.json`, `~/.aws/credentials`), and invisible Unicode Tag steganography.
+    - `evaluator.rs` & `engine_ext.rs`: strict precedence enforcement (kill switch → blocked/revoked server → unapproved server setting → per-role explicit `deny_tools` overriding `allow_tools` → global & per-role `denied_tool_risks`/`max_risk` → per-role `allow_tools`/`default_deny` → description poisoning → argument guardrail scan), emitting `metadata_only` `Event` records with `McpInfo` (`server_identity`, `tool`, `risk`) and zero raw tool arguments or env vars.
+  - Updated `crates/zasp-core/src/{config,engine,event,sink,lib}.rs`, `packages/python/src/zasp_firewall/config.py`, and `packages/node/src/config.ts` with `SinkKind::Mcp`, `McpInfo`, and the 5 canonical `mcp.*` rules.
+  - Exposed thin bindings in PyO3 (`crates/zasp-py/src/mcp.rs`: `authorize_mcp_tool_json`, `evaluate_mcp_tool_list_json`), WebAssembly (`crates/zasp-core-wasm/src/mcp.rs`: `zasp_engine_authorize_mcp_json`, `zasp_engine_eval_mcp_list_json`), and Node (`packages/node/src/wasm.ts`).
+  - Added 49 sourced MCP governance corpus cases in `corpus/mcp/governance.jsonl`, wired `mcp` into Rust (`corpus_eval.rs`), Python (`corpus/loader.py`, `corpus/runner.py`), and Node (`corpus-runner.ts`), and added unit + 3,000-iteration property tests (`crates/zasp-core/tests/mcp_governance.rs`, `mcp_properties.rs`, `corpus/tests/test_corpus.py`, `packages/node/test/wasm.test.mjs`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=194`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct MCP corpus runs: `attacks=35/35` (`100.0%`, `fp=0/14`, accuracy `1.0`), parity `checked=49 mismatches=0`.
 
 ## M0 Honesty Proofs
 

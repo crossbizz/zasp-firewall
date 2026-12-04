@@ -17,5 +17,6 @@ extension-module = ["pyo3/extension-module"]
 
 [dependencies]
 pyo3 = { version = "0.24", features = ["abi3-py310"] }
+serde.workspace = true
 serde_json.workspace = true
 zasp-core = { path = "../zasp-core" }
