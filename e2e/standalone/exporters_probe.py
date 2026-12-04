@@ -288,6 +288,25 @@ def run_exporter_probes() -> tuple[int, int, list[str]]:
         if state.schema_violations:
             failures.append("http_adapter:schema_violations")
 
+        hb_langs = {hb.get("agent", {}).get("language") for hb in state.heartbeats}
+        for lang in ("python", "node"):
+            if lang not in hb_langs:
+                failures.append(f"http_adapter:missing_heartbeat_{lang}")
+        for hb in state.heartbeats:
+            errs = validate_document("heartbeat", hb)
+            if errs:
+                schema_violations += len(errs)
+                failures.append("http_adapter:invalid_heartbeat_schema")
+            if not hb.get("hooks"):
+                failures.append("http_adapter:heartbeat_missing_hooks")
+        for inv in state.inventories:
+            errs = validate_document("inventory", inv)
+            if errs:
+                schema_violations += len(errs)
+                failures.append("http_adapter:invalid_inventory_schema")
+            if not inv.get("models"):
+                failures.append("http_adapter:inventory_missing_models")
+
     # 2. JsonlFileExporter offline (zero outbound network) in Python + Node
     with tempfile.TemporaryDirectory() as tmpdir:
         py_jsonl = Path(tmpdir) / "py.jsonl"

@@ -50,6 +50,7 @@ export interface HeartbeatPayload {
     reload_count: number;
     error_count: number;
     last_error: string | null;
+    rules: Record<string, string>;
   };
   hooks: Array<{
     package: string;
@@ -183,6 +184,29 @@ function safeCoreVersion(): string {
   }
 }
 
+function effectiveRulesSummary(runtime: FirewallRuntime): Record<string, string> {
+  const eng = runtime.engine;
+  if (!eng) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(eng.configJson()) as { rules?: Record<string, { mode?: unknown }> };
+    if (!parsed.rules || typeof parsed.rules !== "object") {
+      return {};
+    }
+    const out: Record<string, string> = {};
+    for (const key of Object.keys(parsed.rules).sort()) {
+      const mode = parsed.rules[key]?.mode;
+      if (typeof mode === "string") {
+        out[key] = mode;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function buildHeartbeatPayload(runtime: FirewallRuntime): HeartbeatPayload {
   const snap = runtime.stats.snapshotAndAdvanceWindow();
   const rawMode = runtime.isKillSwitched() ? "off" : runtime.effectiveMode;
@@ -247,6 +271,7 @@ export function buildHeartbeatPayload(runtime: FirewallRuntime): HeartbeatPayloa
       reload_count: runtime.policyReloadCount,
       error_count: runtime.policyErrorCount,
       last_error: runtime.policyLastError ?? null,
+      rules: effectiveRulesSummary(runtime),
     },
     hooks,
     window: {

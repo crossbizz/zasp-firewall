@@ -117,6 +117,7 @@ class ZaspWSGIFirewallMiddleware:
             response_started = True
             return start_response(status, headers, exc_info)
 
+        get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
             return self.app(environ, _tracking_start_response)

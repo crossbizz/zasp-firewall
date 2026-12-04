@@ -11,7 +11,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
-- **M6. Reporting and developer experience**: IN_PROGRESS (2 / 5 implementable tasks completed; Task 6.2 private sensor ingest adapter & Task 6.6 BLOCKED on owner spec / human checklist)
+- **M6. Reporting and developer experience**: IN_PROGRESS (3 / 5 implementable tasks completed; Task 6.2 private sensor ingest adapter & Task 6.6 BLOCKED on owner spec / human checklist)
 - **M7–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -512,6 +512,21 @@ A fresh session can resume directly from the first unfinished task below.
   - Refactored `EventReporter` in Python (`reporter.py`) and Node (`reporter.ts`) to delegate all telemetry transport to the active `Exporter` interface, tracking reporter-side queue drops, and added initial schema-valid heartbeat builders (`heartbeat.py`, `heartbeat.ts`) plus `policy-manager.ts`.
   - Added unit/E2E tests (`packages/python/tests/test_exporters.py`, 3 tests; `packages/node/test/exporters.test.mjs`, 2 tests) and wired `e2e/standalone/exporters_probe.py` into `e2e/standalone/run.py` running the exact same attack/benign/discovery/heartbeat workload through BOTH `FirewallHttpExporter` (against live `MockZaspServer`) and `JsonlFileExporter` (offline, `0` outbound connections, `0` schema violations, `0` canary leaks).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=248`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct `e2e/standalone/run.py`: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
+
+### Task 6.3 — Heartbeat and inventory payloads
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Schema-valid Heartbeat (`zasp.firewall.heartbeat/v1`) in Python (`heartbeat.py`) and Node (`heartbeat.ts`)**:
+    - Emits `instance_id`, `service`, `agent` (`language`, `version`, `core_version`), `runtime`, `host`, `config_etag`, effective `mode`, `uptime_seconds`, `policy` (`source`, `hash`, `reload_count`, `error_count`, `last_error`, effective `rules` summary from `zasp-core`), `hooks` (active, circuit-broken `disabled_errors` with `reason`, `unsupported_version` with `version` and `supported_range`, `bypassed`), `window` (`from`/`to`), and `stats` (`requests`, per-sink `calls`/`checked`/`detected`/`blocked`/`check_latency_us` P50/P99/max, cumulative `events_dropped` from `EventBuffer` + reporter queue drops, `internal_errors`, `checks_timed_out`).
+    - Wired `stats.record_request()` / `stats.recordRequest()` across all Python (ASGI, WSGI, Django) and Node (Express, Fastify, Next.js App & Pages Router) middlewares, and `stats.record_sink_check()` / `stats.recordSinkCheck()` across fail-open sink boundaries.
+  - **Schema-valid Inventory (`zasp.firewall.inventory/v1`) in Python (`discovery.py`, `runtime.py`) and Node (`discovery.ts`, `runtime.ts`)**:
+    - Includes discovered LLM `(provider, model)` pairs (OpenAI, Anthropic, Bedrock), sanitized MCP servers (stdio command base name or HTTP `host[:port]` ONLY — zero args/env/credentials) with sorted tool names, and observed `hooks` (`package`, `version`, `state`).
+  - **Background periodic reporting & mock state inspection**:
+    - Periodic fork-safe (Python) and `unref()`'d timer (Node) background heartbeat & dirty-inventory emission through the active `Exporter` interface (zero outbound connections when no HTTP exporter is configured).
+    - Exposed `"heartbeats"` list in `tools/mock_zasp/handler.py` `GET /_mock/state` and strengthened Gate 6 validation in `e2e/standalone/exporters_probe.py`.
+  - Integration tests (`packages/python/tests/test_heartbeat_inventory.py`, 2 tests; `packages/node/test/heartbeat-inventory.test.mjs`, 2 tests) verifying dropped-event overflow reporting (`events_dropped >= 4`), circuit-broken hook reporting (`disabled_errors` + `reason`), unsupported driver version reporting (`unsupported_version` + `supported_range`), OpenAI/Anthropic/Bedrock + MCP inventory sanitization, periodic background delivery, zero schema violations, and zero canary/token leakage.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=252`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct `e2e/standalone/run.py`: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
 
 ## M0 Honesty Proofs
 

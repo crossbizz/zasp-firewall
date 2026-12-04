@@ -59,6 +59,7 @@ class ZaspASGIFirewallMiddleware:
                 response_started = True
             await send(message)
 
+        get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
             await self.app(scope, replay_receive, tracking_send)

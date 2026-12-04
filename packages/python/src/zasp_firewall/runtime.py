@@ -307,6 +307,7 @@ class FirewallRuntime:
                     "package": package,
                     "version": version,
                     "state": "disabled_errors",
+                    "reason": reason,
                 }
             log_safe(
                 logging.WARNING,
@@ -327,6 +328,7 @@ class FirewallRuntime:
                 entry = self.hook_statuses.get(pkg)
                 if entry and entry.get("state") == "disabled_errors":
                     entry["state"] = "active"
+                    entry.pop("reason", None)
 
     def drain_event_batch(self, max_events: int = 100) -> dict[str, Any]:
         """Drain buffered detection events as a schema-valid `events.v1` dict."""
@@ -434,6 +436,7 @@ class FirewallRuntime:
             instance_id=self.instance_id,
             service=self.config.service,
             agent_id=agent_id,
+            hooks=self.get_hook_statuses(),
         )
 
     def flush_inventory(self) -> bool:

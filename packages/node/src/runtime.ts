@@ -435,6 +435,7 @@ export class FirewallRuntime {
       instanceId: this.instanceId,
       service: this.config.service,
       agentId,
+      hooks: this.getHookStatuses(),
     });
   }
 

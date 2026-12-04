@@ -84,6 +84,7 @@ export function zaspExpressMiddleware() {
       return;
     }
     const ctx = new RequestContext({ req });
+    getRuntime().stats.recordRequest();
     runWithContext(ctx, () => {
       next();
     });
@@ -141,6 +142,7 @@ export function hookExpressModule(
     }
 
     const ctx = new RequestContext({ req });
+    getRuntime().stats.recordRequest();
     const wrappedOut: NextFn = (err?: unknown) => {
       if (isFirewallBlockedError(err)) {
         sendBlockedResponse(res, err, ctx);

@@ -115,6 +115,7 @@ export function attachFastifyHooks(instance: unknown): void {
       return;
     }
     const ctx = new RequestContext({ req: request });
+    getRuntime().stats.recordRequest();
     runWithContext(ctx, () => {
       done();
     });

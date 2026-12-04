@@ -198,6 +198,7 @@ class DiscoveryTracker:
         instance_id: str,
         service: str,
         agent_id: str | None = None,
+        hooks: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Build a schema-valid `zasp.firewall.inventory/v1` document."""
         payload: dict[str, Any] = {
@@ -209,4 +210,13 @@ class DiscoveryTracker:
         }
         if agent_id is not None:
             payload["agent_id"] = agent_id
+        if hooks is not None:
+            payload["hooks"] = [
+                {
+                    "package": str(h["package"]),
+                    "version": str(h.get("version", "")),
+                    "state": str(h["state"]),
+                }
+                for h in hooks
+            ]
         return payload

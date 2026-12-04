@@ -285,6 +285,7 @@ export function withZaspRoute<
       });
     }
 
+    getRuntime().stats.recordRequest();
     try {
       return await runWithContext(ctx, () => handler(request, context));
     } catch (err) {
@@ -349,6 +350,7 @@ export function withZaspPagesApi<
       ctx = new RequestContext({ route: options.route ?? "" });
     }
 
+    getRuntime().stats.recordRequest();
     try {
       return await runWithContext(ctx, () => handler(req, res));
     } catch (err) {

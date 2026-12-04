@@ -116,6 +116,13 @@ def check_sink(
 
         action = verdict.get("action", "allow")
         rule_id = verdict.get("rule_id") or "unknown"
+        runtime.stats.record_sink_check(
+            sink_kind=sink_kind,
+            checked=True,
+            detected=action in {"block", "monitor", "redact"},
+            blocked=action == "block",
+            latency_us=elapsed_ms * 1000.0,
+        )
         if action in {"block", "monitor"}:
             _log_detection(
                 action,

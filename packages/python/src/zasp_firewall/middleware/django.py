@@ -94,6 +94,9 @@ class ZaspDjangoFirewallMiddleware:
             return self.get_response(request)
 
         ctx = build_context_from_django_request(request)
+        from zasp_firewall.runtime import get_runtime
+
+        get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
             return self.get_response(request)

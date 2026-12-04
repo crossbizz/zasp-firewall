@@ -114,6 +114,16 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
   runtime.recordHookSuccess(params.sinkPackage);
 
   const ruleId = verdict.rule_id ?? "unknown";
+  runtime.stats.recordSinkCheck({
+    sinkKind: params.sinkKind,
+    checked: true,
+    detected:
+      verdict.action === "block" ||
+      verdict.action === "monitor" ||
+      verdict.action === "redact",
+    blocked: verdict.action === "block",
+    latencyUs: elapsedMs * 1000,
+  });
   if (verdict.action === "block" || verdict.action === "monitor") {
     const label = verdict.action === "block" ? "BLOCKED" : "MONITORED";
     const inp = verdict.input_source

@@ -69,6 +69,12 @@ interface InternalMcpServerRecord {
   last_seen_at: string;
 }
 
+export interface InventoryHookEntry {
+  package: string;
+  version: string;
+  state: string;
+}
+
 export interface InventoryPayload {
   schema: "zasp.firewall.inventory/v1";
   instance_id: string;
@@ -76,6 +82,7 @@ export interface InventoryPayload {
   agent_id?: string;
   models: DiscoveredModel[];
   mcp_servers: DiscoveredMcpServer[];
+  hooks?: InventoryHookEntry[];
 }
 
 export class DiscoveryTracker {
@@ -207,6 +214,7 @@ export class DiscoveryTracker {
     instanceId: string;
     service: string;
     agentId?: string;
+    hooks?: InventoryHookEntry[];
   }): InventoryPayload {
     const payload: InventoryPayload = {
       schema: "zasp.firewall.inventory/v1",
@@ -217,6 +225,13 @@ export class DiscoveryTracker {
     };
     if (opts.agentId !== undefined) {
       payload.agent_id = opts.agentId;
+    }
+    if (opts.hooks !== undefined) {
+      payload.hooks = opts.hooks.map((h) => ({
+        package: h.package,
+        version: h.version,
+        state: h.state,
+      }));
     }
     return payload;
   }

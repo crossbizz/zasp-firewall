@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import socket
@@ -130,6 +131,24 @@ def _safe_hostname() -> str | None:
         return None
 
 
+def _effective_rules_summary(runtime: FirewallRuntime) -> dict[str, str]:
+    eng = runtime.engine
+    if eng is None:
+        return {}
+    try:
+        parsed = json.loads(eng.config_json())
+    except Exception:
+        return {}
+    rules = parsed.get("rules")
+    if not isinstance(rules, dict):
+        return {}
+    summary: dict[str, str] = {}
+    for rule_id, rule_cfg in sorted(rules.items()):
+        if isinstance(rule_cfg, dict) and isinstance(rule_cfg.get("mode"), str):
+            summary[str(rule_id)] = str(rule_cfg["mode"])
+    return summary
+
+
 def build_heartbeat_payload(runtime: FirewallRuntime) -> dict[str, Any]:
     """Build a schema-valid `zasp.firewall.heartbeat/v1` payload."""
     window_from, window_to, requests, sinks, uptime_s = runtime.stats.snapshot_and_advance_window()
@@ -156,6 +175,7 @@ def build_heartbeat_payload(runtime: FirewallRuntime) -> dict[str, Any]:
         "reload_count": runtime.policy_reload_count,
         "error_count": runtime.policy_error_count,
         "last_error": runtime.policy_last_error,
+        "rules": _effective_rules_summary(runtime),
     }
 
     return {
