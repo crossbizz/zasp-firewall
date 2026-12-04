@@ -94,6 +94,7 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
       `zasp-firewall ${label} ${ruleId} · ${route}${inp} · ${ctx.requestId}`,
       runtime.config.zaspToken,
     );
+    runtime.notifyReporter();
   }
 
   if (verdict.action === "block") {

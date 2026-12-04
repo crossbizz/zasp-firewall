@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: IN_PROGRESS (5 / 6 tasks completed — 83%; next task: `1.6`)
+- **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -126,6 +126,16 @@ A fresh session can resume directly from the first unfinished task below.
   - Sample Express apps in `e2e/node_express/app.mjs` (ESM via `--import`) and `e2e/node_express/app.cjs` (CommonJS via `require`), plus `node:pg` registered in `e2e/sinks.json`.
   - Tests (`packages/node/test/pg-hook.test.mjs`, `packages/node/test/express-e2e.test.mjs`, 4 new tests) verifying query & POST JSON attacks → `403`, benign & apostrophe parameterized queries → `200`, injected fault → `200` (fail-open), and `metadata_only` buffered events under BOTH ESM `--import` and CommonJS `require`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=74` vs baseline `17`).
+
+### Task 1.6 — Reporter in both agents: drain, gzip, send, backoff + Gate 4 privacy suite
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `packages/python/src/zasp_firewall/reporter.py`: fork-safe (`os.register_at_fork`) background daemon thread `EventReporter` draining `events.v1` batches from the Rust core, gzip-compressing (`Content-Encoding: gzip`), sending to `${ZASP_URL}/api/v1/firewall/events` with `Authorization: Bearer ${ZASP_TOKEN}`, applying jittered exponential backoff + `Retry-After` on `429`/`5xx`/network errors with bounded retry queue, making zero outbound requests when unconfigured, and never logging `ZASP_TOKEN`. Wired into `FirewallRuntime`, `protect()`, and non-blocking `notify_reporter()` in `fail_open.py`.
+  - `packages/node/src/reporter.ts`: `unref()`'d timer background `EventReporter` draining `events.v1` batches from the Rust WASM core, gzip-compressing with `node:zlib.gzipSync`, POSTing via `fetch` with `AbortSignal.timeout`, applying jittered exponential backoff + `Retry-After` on `429`/`5xx`/transport errors, zero network access when unconfigured, and token-safe logging. Wired into `FirewallRuntime`, `protect()`, and `fail-open.ts`.
+  - Reporter integration tests (`packages/python/tests/test_reporter.py`, 4 tests; `packages/node/test/reporter.test.mjs`, 2 tests) verifying schema-valid gzipped delivery against `tools/mock_zasp` (route, actor user/role, `sql_injection`, `metadata_only` SHA-256), non-blocking request hot path under a 2.5–3s hanging mock server, `429` (`Retry-After`) + `503` recovery, zero connections when unconfigured, and zero token leakage in logs.
+  - Gate 4 privacy suite (`e2e/privacy/run.py`, `e2e/privacy/python_probe.py`): plants all 5 canaries (`ssn`, `card`, `api_key`, `sql_literal`, `prompt`) plus a secret `ZASP_TOKEN` into attack traffic through both Python and Node sample apps pointed at `MockZaspServer` (including injected `503` error paths) and verifies `canary_hits=0`, `token_in_logs=0`, `events_received=10`, `schema_violations=0`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=80` vs baseline `17`).
 
 ## M0 Honesty Proofs
 

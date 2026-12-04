@@ -32,6 +32,7 @@ export function protect(): void {
   }
   runtime.reloadEnvConfig();
   installNodeModuleHooks();
+  runtime.startReporter();
   runtime.protected = true;
   runtime.logStartup();
 }

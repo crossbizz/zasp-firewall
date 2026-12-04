@@ -17,6 +17,7 @@ def protect() -> None:
         return
     runtime.reload_env_config()
     install_default_hooks()
+    runtime.start_reporter()
     runtime.protected = True
     runtime.log_startup()
 

@@ -81,8 +81,15 @@ def check_sink(
     rule_id = verdict.get("rule_id") or "unknown"
     if action in {"block", "monitor"}:
         _log_detection(
-            action, rule_id, verdict.get("input_source"), ctx.method, ctx.route, ctx.request_id
+            action,
+            rule_id,
+            verdict.get("input_source"),
+            ctx.method,
+            ctx.route,
+            ctx.request_id,
+            runtime.config.zasp_token,
         )
+        runtime.notify_reporter()
 
     if action == "block":
         raise FirewallBlockedError(rule_id=rule_id, request_id=ctx.request_id)
@@ -97,6 +104,7 @@ def _log_detection(
     method: str,
     route: str,
     request_id: str,
+    token: str | None = None,
 ) -> None:
     label = "BLOCKED" if action == "block" else "MONITORED"
     inp_desc = ""
@@ -108,4 +116,5 @@ def _log_detection(
     log_safe(
         logging.WARNING,
         f"zasp-firewall {label} {rule_id} · {route_desc}{inp_desc} · {request_id}",
+        token=token,
     )

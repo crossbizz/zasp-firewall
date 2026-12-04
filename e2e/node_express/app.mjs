@@ -94,6 +94,11 @@ app.get("/__test/events", (_req, res) => {
   res.json(getRuntime().drainEventBatch(100));
 });
 
+app.post("/__test/flush", async (_req, res) => {
+  const sent = await getRuntime().flushReporter();
+  res.json({ sent });
+});
+
 const port = Number.parseInt(process.env.PORT ?? "0", 10);
 const server = app.listen(port, "127.0.0.1", () => {
   const addr = server.address();

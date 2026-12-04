@@ -26,6 +26,7 @@ class FirewallRuntime:
         self.block_handler: BlockHandler | None = None
         self.internal_errors: int = 0
         self._engine: Any = None
+        self._reporter: Any = None
 
     @property
     def engine(self) -> Any:
@@ -80,6 +81,32 @@ class FirewallRuntime:
     def dropped_events(self) -> int:
         eng = self.engine
         return int(eng.dropped_events()) if eng is not None else 0
+
+    def start_reporter(self) -> None:
+        from zasp_firewall.reporter import EventReporter
+
+        with self._lock:
+            if self._reporter is None:
+                self._reporter = EventReporter(self)
+            reporter = self._reporter
+        if reporter.is_configured():
+            reporter.start()
+
+    def notify_reporter(self) -> None:
+        reporter = self._reporter
+        if reporter is not None:
+            reporter.notify()
+
+    def flush_reporter(self) -> bool:
+        reporter = self._reporter
+        if reporter is None:
+            return False
+        return bool(reporter.flush_once())
+
+    def stop_reporter(self, *, flush: bool = False) -> None:
+        reporter = self._reporter
+        if reporter is not None:
+            reporter.stop(flush=flush)
 
     def log_startup(self) -> None:
         hooks_str = ", ".join(self.active_hooks) if self.active_hooks else "none"

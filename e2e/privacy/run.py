@@ -1,0 +1,255 @@
+"""Gate 4 privacy audit runner: verifies zero canary leakage and zero tokens in logs."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from tools.mock_zasp.canary import DEFAULT_CANARIES, CanaryScanner
+from tools.mock_zasp.server import MockZaspServer
+from tools.mock_zasp.state import FaultConfig
+
+PRIVACY_TEST_TOKEN = "zasp_live_privacy_audit_secret_token_9f8e7d6c5b4a"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _http_request(
+    url: str,
+    *,
+    method: str = "GET",
+    json_body: dict[str, Any] | None = None,
+    timeout_s: float = 5.0,
+) -> tuple[int, str]:
+    data = json.dumps(json_body).encode("utf-8") if json_body is not None else None
+    headers: dict[str, str] = {}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return int(resp.status), resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as err:
+        return int(err.code), err.read().decode("utf-8", errors="replace")
+
+
+def _run_python_probe(mock_url: str, token: str) -> tuple[str, list[dict[str, Any]], list[str]]:
+    env = dict(os.environ)
+    env.update(
+        {
+            "PYTHONPATH": str(REPO_ROOT),
+            "ZASP_URL": mock_url,
+            "ZASP_TOKEN": token,
+            "ZASP_FLUSH_INTERVAL_MS": "50",
+        }
+    )
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "e2e" / "privacy" / "python_probe.py")],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    failures: list[str] = []
+    if proc.returncode != 0:
+        failures.append(f"python_probe:exit_{proc.returncode}")
+        return proc.stdout + "\n" + proc.stderr, [], failures
+
+    try:
+        parsed = json.loads(proc.stdout.strip().splitlines()[-1])
+        results = list(parsed.get("results", []))
+    except (ValueError, IndexError):
+        failures.append("python_probe:invalid_output")
+        return proc.stdout + "\n" + proc.stderr, [], failures
+
+    return proc.stderr, results, failures
+
+
+def _run_node_probe(mock_url: str, token: str) -> tuple[str, list[dict[str, Any]], list[str]]:
+    register_path = (REPO_ROOT / "packages" / "node" / "dist" / "register.js").resolve()
+    app_path = (REPO_ROOT / "e2e" / "node_express" / "app.mjs").resolve()
+    env = dict(os.environ)
+    env.update(
+        {
+            "PORT": "0",
+            "ZASP_URL": mock_url,
+            "ZASP_TOKEN": token,
+            "ZASP_FLUSH_INTERVAL_MS": "50",
+        }
+    )
+
+    child = subprocess.Popen(
+        ["node", "--import", register_path.as_uri(), str(app_path)],
+        cwd=REPO_ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    failures: list[str] = []
+    results: list[dict[str, Any]] = []
+    stdout_lines: list[str] = []
+
+    try:
+        port: int | None = None
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline and child.stdout is not None:
+            line = child.stdout.readline()
+            if not line:
+                break
+            stdout_lines.append(line)
+            match = re.search(r"LISTENING:(\d+)", line)
+            if match:
+                port = int(match.group(1))
+                break
+
+        if port is None:
+            failures.append("node_probe:startup_failed")
+            return "".join(stdout_lines), results, failures
+
+        base_url = f"http://127.0.0.1:{port}"
+        for idx, (name, canary) in enumerate(DEFAULT_CANARIES.items()):
+            attack = f"' OR '{canary}'='{canary}"
+            if idx % 2 == 0:
+                qs = urllib.parse.urlencode({"name": attack})
+                status, body = _http_request(f"{base_url}/users/search?{qs}")
+            else:
+                status, body = _http_request(
+                    f"{base_url}/orders/search",
+                    method="POST",
+                    json_body={"filters": {"name": attack}},
+                )
+            results.append({"canary": name, "status": status, "body": body})
+
+        # Flush twice: first exercises the injected 503 error log path, second delivers the batch.
+        _http_request(f"{base_url}/__test/flush", method="POST")
+        _http_request(f"{base_url}/__test/flush", method="POST")
+    finally:
+        child.terminate()
+        try:
+            out_tail, err_text = child.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            out_tail, err_text = child.communicate(timeout=5)
+
+    combined_logs = "".join(stdout_lines) + (out_tail or "") + "\n" + (err_text or "")
+    return combined_logs, results, failures
+
+
+def run_privacy_audit() -> dict[str, Any]:
+    """Run planted canary attacks through Python and Node apps and audit mock server + logs."""
+    failed_cases: list[str] = []
+    log_canary_scanner = CanaryScanner()
+    token_scanner = CanaryScanner(initial={})
+    token_scanner._canaries = {"zasp_token": PRIVACY_TEST_TOKEN}
+
+    with MockZaspServer(valid_tokens={PRIVACY_TEST_TOKEN}) as mock_zasp:
+        # Inject one transient 503 on Python's first flush so error-path logs are audited too.
+        mock_zasp.state.set_fault(
+            "/api/v1/firewall/events",
+            FaultConfig(status=503, remaining=1),
+        )
+        py_logs, py_results, py_failures = _run_python_probe(mock_zasp.url, PRIVACY_TEST_TOKEN)
+        failed_cases.extend(py_failures)
+
+        # Inject one transient 503 on Node's first flush so Node error-path logs are audited too.
+        mock_zasp.state.set_fault(
+            "/api/v1/firewall/events",
+            FaultConfig(status=503, remaining=1),
+        )
+        node_logs, node_results, node_failures = _run_node_probe(mock_zasp.url, PRIVACY_TEST_TOKEN)
+        failed_cases.extend(node_failures)
+
+        # Wait briefly for any in-flight background flushes to finish.
+        expected_min_events = len(DEFAULT_CANARIES) * 2
+        deadline = time.monotonic() + 3.0
+        while len(mock_zasp.state.events) < expected_min_events and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+        server_canary_hits = list(mock_zasp.state.canary_hits)
+        schema_violations = list(mock_zasp.state.schema_violations)
+        events_received = len(mock_zasp.state.events)
+
+    for hit in server_canary_hits:
+        failed_cases.append(f"wire_canary:{hit.endpoint}:{hit.canary_name}:{hit.encoding}")
+    for err in schema_violations:
+        failed_cases.append(f"schema:{err}")
+    if events_received < len(DEFAULT_CANARIES) * 2:
+        failed_cases.append(
+            f"events_missing:got_{events_received}_expected_{len(DEFAULT_CANARIES) * 2}"
+        )
+
+    # Audit HTTP 403 responses from both apps (must block, must not leak canaries or rule_id).
+    response_canary_hits = 0
+    for lang, res_list in (("python", py_results), ("node", node_results)):
+        for item in res_list:
+            cname = item.get("canary", "unknown")
+            if item.get("status") != 403:
+                failed_cases.append(f"{lang}:{cname}:status_{item.get('status')}")
+            body_bytes = str(item.get("body", "")).encode("utf-8")
+            if b"sql_injection" in body_bytes:
+                failed_cases.append(f"{lang}:{cname}:rule_leaked_in_403")
+            hits = log_canary_scanner.scan(f"{lang}_http_403", body_bytes)
+            response_canary_hits += len(hits)
+            for h in hits:
+                failed_cases.append(f"response_canary:{lang}:{h.canary_name}:{h.encoding}")
+
+    # Audit stdout/stderr logs from both processes for canaries and ZASP_TOKEN.
+    log_canary_hits = 0
+    token_hits = 0
+    for lang, text in (("python", py_logs), ("node", node_logs)):
+        blob = text.encode("utf-8", errors="replace")
+        c_hits = log_canary_scanner.scan(f"{lang}_logs", blob)
+        log_canary_hits += len(c_hits)
+        for h in c_hits:
+            failed_cases.append(f"log_canary:{lang}:{h.canary_name}:{h.encoding}")
+
+        t_hits = token_scanner.scan(f"{lang}_logs", blob)
+        token_hits += len(t_hits)
+        for h in t_hits:
+            failed_cases.append(f"token_in_logs:{lang}:{h.encoding}")
+
+    total_canary_hits = len(server_canary_hits) + response_canary_hits + log_canary_hits
+    return {
+        "canary_hits": total_canary_hits,
+        "token_in_logs": token_hits,
+        "events_received": events_received,
+        "schema_violations": len(schema_violations),
+        "failed_cases": failed_cases,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Gate 4 privacy canary & token-in-logs runner.")
+    parser.add_argument("--report", type=Path, default=None, help="Output JSON report path.")
+    args = parser.parse_args(argv)
+
+    report = run_privacy_audit()
+    payload = json.dumps(report, indent=2) + "\n"
+    if args.report is not None:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(payload, encoding="utf-8")
+    else:
+        print(payload, end="")
+
+    passed = (
+        report["canary_hits"] == 0
+        and report["token_in_logs"] == 0
+        and len(report["failed_cases"]) == 0
+    )
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

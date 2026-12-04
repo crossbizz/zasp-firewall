@@ -5,6 +5,7 @@ import {
   loadAgentConfigFromEnv,
   logSafe,
 } from "./config.js";
+import { EventReporter } from "./reporter.js";
 import { type CoreEventBatch, WasmCoreEngine } from "./wasm.js";
 
 export type BlockHandler = (context: {
@@ -21,6 +22,7 @@ export class FirewallRuntime {
   public blockHandler: BlockHandler | undefined;
   public internalErrors = 0;
   private engineInstance: WasmCoreEngine | undefined;
+  private reporterInstance: EventReporter | undefined;
 
   public get engine(): WasmCoreEngine | undefined {
     if (!this.engineInstance) {
@@ -71,6 +73,30 @@ export class FirewallRuntime {
 
   public droppedEvents(): number {
     return this.engine?.droppedEvents() ?? 0;
+  }
+
+  public startReporter(): void {
+    if (!this.reporterInstance) {
+      this.reporterInstance = new EventReporter(this);
+    }
+    if (this.reporterInstance.isConfigured()) {
+      this.reporterInstance.start();
+    }
+  }
+
+  public notifyReporter(): void {
+    this.reporterInstance?.notify();
+  }
+
+  public async flushReporter(): Promise<boolean> {
+    if (!this.reporterInstance) {
+      this.reporterInstance = new EventReporter(this);
+    }
+    return this.reporterInstance.flush();
+  }
+
+  public stopReporter(): void {
+    this.reporterInstance?.stop();
   }
 
   public logStartup(): void {
