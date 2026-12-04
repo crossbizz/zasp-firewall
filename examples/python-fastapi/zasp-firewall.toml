@@ -1,0 +1,10 @@
+[firewall]
+mode = "block"
+
+[[rate_limits]]
+route = "/login"
+method = "POST"
+key = "ip"
+max_requests = 3
+window_secs = 60
+mode = "block"
