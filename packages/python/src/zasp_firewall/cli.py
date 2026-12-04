@@ -31,6 +31,11 @@ def _run_with_protection(cmd: Sequence[str]) -> int:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     cwd = Path(args.cwd).resolve() if args.cwd else Path.cwd()
     report = run_doctor(cwd=cwd, policy_path=args.policy)
     sys.stdout.write(report.format_output())

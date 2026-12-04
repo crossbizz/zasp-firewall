@@ -19,9 +19,9 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../../..");
-const PRISMA_BIN = path.resolve(REPO_ROOT, "packages/node/node_modules/.bin/prisma");
-const FIXTURE_SCHEMA = path.resolve(HERE, "fixtures/prisma/schema.prisma");
 const req = createRequire(import.meta.url);
+const PRISMA_BIN = req.resolve("prisma/build/index.js");
+const FIXTURE_SCHEMA = path.resolve(HERE, "fixtures/prisma/schema.prisma");
 
 function createTables(dbPath) {
   const db = new Database(dbPath);
@@ -56,12 +56,12 @@ function generateTestPrismaClient(workDir) {
   fs.symlinkSync(
     path.resolve(REPO_ROOT, "packages/node/node_modules"),
     path.join(workDir, "node_modules"),
-    "dir",
+    process.platform === "win32" ? "junction" : "dir",
   );
   const rawSchema = fs.readFileSync(FIXTURE_SCHEMA, "utf8");
   fs.writeFileSync(
     schemaCopy,
-    rawSchema.replace("./generated-client", outDir),
+    rawSchema.replace("./generated-client", outDir.replace(/\\/g, "/")),
     "utf8",
   );
   const res = spawnSync(
@@ -229,7 +229,7 @@ test("Prisma raw query methods block SQLi, allow parameterized $queryRaw, and su
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zasp-prisma-e2e-"));
   const dbPath = path.join(workDir, "direct.db");
   const prevUrl = process.env.PRISMA_TEST_DATABASE_URL;
-  process.env.PRISMA_TEST_DATABASE_URL = `file:${dbPath}`;
+  process.env.PRISMA_TEST_DATABASE_URL = `file:${dbPath.replace(/\\/g, "/")}`;
 
   let prisma;
   try {
@@ -389,7 +389,11 @@ test("Prisma raw query methods block SQLi, allow parameterized $queryRaw, and su
     } else {
       process.env.PRISMA_TEST_DATABASE_URL = prevUrl;
     }
-    fs.rmSync(workDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // On Windows, Prisma's loaded query_engine DLL remains locked until process exit.
+    }
   }
 });
 
@@ -398,16 +402,18 @@ test("Prisma driver-adapter path (@prisma/adapter-better-sqlite3) flows through 
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zasp-prisma-adapter-"));
   const dbPath = path.join(workDir, "adapter.db");
   const prevUrl = process.env.PRISMA_TEST_DATABASE_URL;
-  process.env.PRISMA_TEST_DATABASE_URL = `file:${dbPath}`;
+  const dbUrl = `file:${dbPath.replace(/\\/g, "/")}`;
+  process.env.PRISMA_TEST_DATABASE_URL = dbUrl;
 
   let prisma;
+  let adapterConn;
   try {
     createTables(dbPath);
     const prismaMod = generateTestPrismaClient(workDir);
     hookPrismaModule(prismaMod);
 
-    const adapter = new PrismaBetterSQLite3({ url: `file:${dbPath}` });
-    const adapterConn = await adapter.connect();
+    const adapter = new PrismaBetterSQLite3({ url: dbUrl });
+    adapterConn = await adapter.connect();
     const adapterDb =
       adapterConn.client ??
       Object.values(adapterConn).find((v) => v && typeof v.prepare === "function");
@@ -472,11 +478,16 @@ test("Prisma driver-adapter path (@prisma/adapter-better-sqlite3) flows through 
     assert.equal(benignRows[0].name, "O'Reilly");
   } finally {
     await prisma?.$disconnect().catch(() => {});
+    await adapterConn?.close?.().catch?.(() => {});
     if (prevUrl === undefined) {
       delete process.env.PRISMA_TEST_DATABASE_URL;
     } else {
       process.env.PRISMA_TEST_DATABASE_URL = prevUrl;
     }
-    fs.rmSync(workDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // On Windows, Prisma's loaded query_engine DLL remains locked until process exit.
+    }
   }
 });

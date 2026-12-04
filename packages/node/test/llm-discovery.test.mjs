@@ -18,41 +18,91 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 function findPython() {
-  const venvPy = path.join(REPO_ROOT, ".venv", "bin", "python");
-  return fs.existsSync(venvPy) ? venvPy : "python3";
+  for (const candidate of [
+    path.join(REPO_ROOT, ".venv", "bin", "python"),
+    path.join(REPO_ROOT, ".venv", "Scripts", "python.exe"),
+  ]) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 }
 
 async function startMockZasp(token) {
-  const child = spawn(findPython(), ["-m", "tools.mock_zasp", "--port", "0", "--token", token], {
+  const child = spawn(findPython(), ["-u", "-m", "tools.mock_zasp", "--port", "0", "--token", token], {
     cwd: REPO_ROOT,
     env: { ...process.env, PYTHONPATH: REPO_ROOT },
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-  const url = await new Promise((resolve, reject) => {
-    let buf = "";
-    const timer = setTimeout(() => reject(new Error("mock_zasp startup timeout")), 10_000);
-    child.stdout.on("data", (chunk) => {
-      buf += chunk.toString("utf8");
-      const m = /http:\/\/127\.0\.0\.1:\d+/.exec(buf);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[0]);
+  let errBuf = "";
+  child.stderr.on("data", (chunk) => {
+    errBuf += chunk.toString("utf8");
+  });
+
+  const killChild = () =>
+    new Promise((resolve) => {
+      if (child.exitCode !== null) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+        return;
+      }
+      const killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // already exited
+        }
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+      }, 2000);
+      killTimer.unref?.();
+      child.once("exit", () => {
+        clearTimeout(killTimer);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+      });
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        clearTimeout(killTimer);
+        resolve();
       }
     });
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`mock_zasp exited early: ${code}`));
+
+  let url;
+  try {
+    url = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(
+        () => reject(new Error(`mock_zasp startup timeout (stdout=${buf}, stderr=${errBuf})`)),
+        20_000,
+      );
+      child.stdout.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        const m = /http:\/\/127\.0\.0\.1:\d+/.exec(buf);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[0]);
+        }
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`mock_zasp exited early: ${code} (stderr=${errBuf})`));
+      });
     });
-  });
+  } catch (err) {
+    await killChild();
+    throw err;
+  }
 
   return {
     url,
-    close: () =>
-      new Promise((resolve) => {
-        child.once("exit", () => resolve());
-        child.kill("SIGTERM");
-      }),
+    close: killChild,
   };
 }
 
@@ -111,7 +161,9 @@ test("Node discovery records OpenAI & Anthropic provider/model and flushes schem
     const flushed = await runtime.flushInventory();
     assert.equal(flushed, true);
 
-    const stateResp = await fetch(`${mockZasp.url}/_mock/state`);
+    const stateResp = await fetch(`${mockZasp.url}/_mock/state`, {
+      headers: { Connection: "close" },
+    });
     assert.equal(stateResp.status, 200);
     const state = await stateResp.json();
     assert.deepEqual(state.schema_violations, []);

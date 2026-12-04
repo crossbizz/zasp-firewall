@@ -41,8 +41,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-wasm.mjs",
+    "build:ts": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node --test --test-timeout=150000 test/*.test.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -58,7 +59,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
-    "better-sqlite3": "^13.2.0",
+    "better-sqlite3": "^12.11.1",
     "express": "^5.3.0",
     "fastify": "^5.12.8",
     "mysql2": "^3.26.1",
