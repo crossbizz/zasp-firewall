@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: IN_PROGRESS (1 / 6 tasks completed — 17%; next task: `1.2`)
+- **M1. One rule, end to end, both languages**: IN_PROGRESS (2 / 6 tasks completed — 33%; next task: `1.3`)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -81,6 +81,17 @@ A fresh session can resume directly from the first unfinished task below.
   - `crates/zasp-core/src/engine.rs`: thread-safe and wasm32-safe `Engine` with `Arc<Config>` atomic swap (rejects invalid config while preserving previous policy), contextual `check_request`, and bounded event buffer drain.
   - Unit tests in `crates/zasp-core/tests/engine_and_buffer.rs` (7 tests) verifying NIST SHA-256 vectors, drop-oldest ring buffer eviction & accounting, live config swap + invalid config rejection, `InputSet` flattening & limits, and `metadata_only` privacy guarantees.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=51` vs baseline `17`).
+
+### Task 1.2 — Core: input matcher; SQL tokenizer for Postgres, MySQL, SQLite; `sql_injection`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `crates/zasp-core/src/matcher.rs`: input-to-payload span matcher with raw, URL-decoded, double-URL-decoded, JSON-unescaped, and SQL-escaped variants, bounded linear matching, and fast no-input early exit.
+  - `crates/zasp-core/src/sql_lexer/` (`mod.rs`, `scanners.rs`): dialect-aware, panic-free, UTF-8-safe SQL tokenizer covering Postgres (`$tag$...$tag$`, `E'...'`, nested `/* */`, `"ident"`, `$1`), MySQL (`` `ident` ``, `\'`, `#`, `/*!50000...*/` conditional comments, `"..."`, `-- `), and SQLite (`[ident]`, `"ident"`, `` `ident` ``, `'...'`, `?`, `:name`, `--`).
+  - `crates/zasp-core/src/detectors/` (`sql.rs`, `sql_guards.rs`): token-boundary `sql_injection` detector wired into `Engine::detect_sink`, enforcing input correlation, single-literal/identifier confinement, unary signed-number preservation, and pure-placeholder-query safety.
+  - Corpus and dialect tests (`crates/zasp-core/tests/sql_injection.rs`) achieving `35/35` (100%) attack block rate and `0/15` (0%) false positives on `corpus/classic/sql_injection.jsonl`, plus dialect edge cases and policy mode/override tests.
+  - Deterministic property tests (`crates/zasp-core/tests/sql_properties.rs`) verifying: (1) queries of parameter placeholders never block across every contiguous substring and 4,000 randomized adversarial inputs, (2) arbitrary inputs properly escaped inside one string literal never block across 6,000 cases (`'...'`, `\'`, `E'...'`), and (3) empty `InputSet` never blocks.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=56` vs baseline `17`).
 
 ## M0 Honesty Proofs
 

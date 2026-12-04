@@ -8,10 +8,13 @@
 )]
 
 pub mod config;
+pub mod detectors;
 pub mod engine;
 pub mod event;
 pub mod hash;
 pub mod input;
+pub mod matcher;
+pub mod sql_lexer;
 pub mod verdict;
 
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};

@@ -258,9 +258,21 @@ impl Engine {
 
     fn detect_sink(
         &self,
-        _req: &CheckRequest<'_>,
+        req: &CheckRequest<'_>,
     ) -> Option<(&'static str, EventCategory, Severity, Option<InputMatchRef>)> {
-        // Concrete detectors are wired in Task 1.2 (sql_injection) and M2+.
-        None
+        match req.sink_kind {
+            SinkKind::Sql => {
+                crate::detectors::sql::detect_sql_injection(req.inputs, req.dialect, req.payload)
+                    .map(|matched| {
+                        (
+                            crate::detectors::sql::RULE_SQL_INJECTION,
+                            EventCategory::Injection,
+                            Severity::Critical,
+                            Some(matched),
+                        )
+                    })
+            }
+            SinkKind::Shell | SinkKind::Path | SinkKind::Ssrf => None,
+        }
     }
 }
