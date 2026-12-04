@@ -9,6 +9,7 @@ export const ZASP_EXTERNAL_PACKAGES: readonly string[] = Object.freeze([
   "pg",
   "mysql2",
   "better-sqlite3",
+  "mongodb",
   "@prisma/client",
   "@prisma/adapter-better-sqlite3",
   "@prisma/adapter-pg",

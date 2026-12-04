@@ -285,7 +285,13 @@ impl Default for Config {
     fn default() -> Self {
         let mut rules = BTreeMap::new();
         // Secure-by-default rules per docs/implementation-plan.md section 0.
-        for rule_id in ["sql_injection", "shell_injection", "path_traversal", "ssrf"] {
+        for rule_id in [
+            "sql_injection",
+            "shell_injection",
+            "path_traversal",
+            "ssrf",
+            "nosql_injection",
+        ] {
             rules.insert(rule_id.to_string(), RulePolicy::new(RuleMode::Block));
         }
         for rule_id in crate::guardrails::ALL_GUARDRAIL_RULES {

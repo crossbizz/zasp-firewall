@@ -13,7 +13,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
 - **M7. Hardening and release**: COMPLETED (6 / 6 tasks completed; Gate 2 performance gate enabled — all 7 evaluation gates active and passing)
-- **M8–M9**: TODO
+- **M8. Zen parity**: IN_PROGRESS (1 / 7 tasks completed — 14%)
+- **M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -666,6 +667,17 @@ A fresh session can resume directly from the first unfinished task below.
   - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
   - `g5_parity`: PASS (`mismatches=0`)
   - `g6_standalone`: PASS (`outbound_connections_without_token=0`, `schema_violations=0`)
+
+## Milestone M8: Zen parity
+
+### Task 8.1 — NoSQL injection; `pymongo`, `motor`, `mongodb` hooks
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Core detector (`crates/zasp-core/src/detectors/nosql.rs` + `nosql_js.rs`)**: Input-correlated MongoDB/NoSQL query, update, and aggregation pipeline injection detector wired to `SinkKind::Nosql` (`sink.rs`, `config.rs`, `engine/classic.rs`). Detects user-injected operators (`$where`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$eq`, `$in`, `$nin`, `$regex`, `$or`, `$and`, `$nor`, `$not`, `$exists`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$lookup`, `$merge`, `$out`, `$unionWith`, `$set`, etc.) via structured input paths (`password.$ne`, `password[$gt]`), JSON/URL-decoded payloads, key-level injection, and JSON string breakouts, plus zero-panic JS token-boundary injection detection inside `$where` / `$function` / `$accumulator` expressions. Static application operators and plain scalar values containing `$` (`"$100 price"`, `"$HOME"`, literal `"$ne"` search term) are never blocked.
+  - **Sourced corpus & property tests**: Added `corpus/classic/nosql_injection.jsonl` (58 sourced cases: 40 attacks from OWASP/PayloadsAllTheThings/PortSwigger/MongoDB security docs + 18 realistic benign queries/pipelines), `crates/zasp-core/tests/nosql_injection.rs`, and `crates/zasp-core/tests/nosql_properties.rs` (10,000 randomized scalar-in-static-query cases + empty `InputSet` invariants). Wired `nosql_injection` into `corpus/tests/test_corpus.py`; `corpus/runner.py --tier dev --rules nosql_injection` reports `40/40 (100.0%)` attacks blocked, `0/18` FP, and `--tier parity --rules nosql_injection` reports `58/58` with `0` mismatches across Rust, Python, and Node.
+  - **Real driver hooks & request input capture**: Updated `packages/python/src/zasp_firewall/context.py` and `packages/node/src/context.ts` to preserve `$`-prefixed JSON keys and empty-value `$` query keys; implemented `packages/python/src/zasp_firewall/hooks/pymongo_hook.py`, `packages/python/src/zasp_firewall/hooks/motor_hook.py` (with `IN_NOSQL_OP` ContextVar guard preventing double-checks when delegating to `pymongo`), and `packages/node/src/hooks/mongodb.ts` (with `AsyncLocalStorage` guard and BSON-safe JSON serializer covering `ObjectId`, `Date`, `RegExp`, `Code`, `BigInt`). Registered `python:pymongo`, `python:motor`, `node:mongodb` in compatibility tables, `ZASP_EXTERNAL_PACKAGES`, and `e2e/sinks.json` (`sink_coverage=1.0`), with blocking, benign, and fault-injection suites (`packages/python/tests/test_nosql_hooks.py`, `packages/node/test/mongodb-hook.test.mjs`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=317`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g2_performance` PASS (`no_input_allow_path_ns=3.918`, `classic_check_4kb_p99_us=28.417`, `llm_scan_32kb_p99_us=312.125`, `added_request_p99_ms=0.143`, `throughput_loss=0.0182`, `added_memory_mb=10.61`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
 ## M0 Honesty Proofs
 

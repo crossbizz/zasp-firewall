@@ -228,7 +228,10 @@ impl Engine {
             SinkKind::Ssrf => {
                 crate::detectors::ssrf::detect_ssrf(inputs, dialect, payload, None).is_some()
             }
-            SinkKind::Llm | SinkKind::Mcp => false,
+            SinkKind::Nosql => {
+                crate::detectors::nosql::detect_nosql_injection(inputs, dialect, payload).is_some()
+            }
+            SinkKind::Ingress | SinkKind::Llm | SinkKind::Mcp => false,
         }
     }
 
@@ -287,7 +290,20 @@ impl Engine {
                     Some(matched),
                 )
             }),
-            SinkKind::Llm | SinkKind::Mcp => None,
+            SinkKind::Nosql => crate::detectors::nosql::detect_nosql_injection(
+                req.inputs,
+                req.dialect,
+                req.payload,
+            )
+            .map(|matched| {
+                (
+                    crate::detectors::nosql::RULE_NOSQL_INJECTION,
+                    EventCategory::Injection,
+                    Severity::Critical,
+                    Some(matched),
+                )
+            }),
+            SinkKind::Ingress | SinkKind::Llm | SinkKind::Mcp => None,
         }
     }
 }

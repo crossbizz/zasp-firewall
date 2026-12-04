@@ -201,7 +201,7 @@ export class WasmCoreEngine {
       const dummyInputs = [{ source: "query", path: "q", value: "warmup" }];
       const warmupId = crypto.randomUUID();
       const warmupTs = new Date().toISOString();
-      for (const sink of ["sql", "shell", "path", "ssrf"] as const) {
+      for (const sink of ["sql", "shell", "path", "ssrf", "nosql"] as const) {
         this.check({
           inputs: dummyInputs,
           sink_kind: sink,

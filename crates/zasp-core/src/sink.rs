@@ -12,6 +12,8 @@ pub enum SinkKind {
     Shell,
     Path,
     Ssrf,
+    Nosql,
+    Ingress,
     Llm,
     Mcp,
 }
@@ -23,6 +25,8 @@ impl SinkKind {
             Self::Shell => "shell",
             Self::Path => "path",
             Self::Ssrf => "ssrf",
+            Self::Nosql => "nosql",
+            Self::Ingress => "ingress",
             Self::Llm => "llm",
             Self::Mcp => "mcp",
         }
@@ -34,6 +38,8 @@ impl SinkKind {
             "shell" => Some(Self::Shell),
             "path" => Some(Self::Path),
             "ssrf" => Some(Self::Ssrf),
+            "nosql" => Some(Self::Nosql),
+            "ingress" => Some(Self::Ingress),
             "llm" => Some(Self::Llm),
             "mcp" => Some(Self::Mcp),
             _ => None,

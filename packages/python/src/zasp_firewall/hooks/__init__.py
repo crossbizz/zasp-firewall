@@ -9,11 +9,13 @@ from zasp_firewall.hooks.file_hook import install_file_open_hook
 from zasp_firewall.hooks.flask_hook import install_flask_hook
 from zasp_firewall.hooks.mcp_client_hook import install_mcp_client_hook
 from zasp_firewall.hooks.mcp_server_hook import install_mcp_server_hook
+from zasp_firewall.hooks.motor_hook import install_motor_hook
 from zasp_firewall.hooks.network_hook import install_network_hooks
 from zasp_firewall.hooks.openai_hook import install_openai_hook
 from zasp_firewall.hooks.os_exec_hook import install_os_exec_hook
 from zasp_firewall.hooks.psycopg2_hook import install_psycopg2_hook
 from zasp_firewall.hooks.psycopg_hook import install_psycopg_hook
+from zasp_firewall.hooks.pymongo_hook import install_pymongo_hook
 from zasp_firewall.hooks.pymysql_hook import install_pymysql_hook
 from zasp_firewall.hooks.sqlite3_hook import install_sqlite3_hook
 from zasp_firewall.hooks.subprocess_hook import install_subprocess_hook
@@ -26,6 +28,8 @@ def install_default_hooks() -> None:
     install_psycopg_hook()
     install_asyncpg_hook()
     install_pymysql_hook()
+    install_pymongo_hook()
+    install_motor_hook()
     install_subprocess_hook()
     install_os_exec_hook()
     install_file_open_hook()
@@ -51,11 +55,13 @@ __all__ = [
     "install_flask_hook",
     "install_mcp_client_hook",
     "install_mcp_server_hook",
+    "install_motor_hook",
     "install_network_hooks",
     "install_openai_hook",
     "install_os_exec_hook",
     "install_psycopg2_hook",
     "install_psycopg_hook",
+    "install_pymongo_hook",
     "install_pymysql_hook",
     "install_sqlite3_hook",
     "install_subprocess_hook",

@@ -11,12 +11,13 @@ from corpus.loader import load_corpus_dir, validate_case
 from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
+CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf", "nosql_injection")
 IMPLEMENTED_RULES = {
     "sql_injection",
     "shell_injection",
     "path_traversal",
     "ssrf",
+    "nosql_injection",
     "guardrails",
     "mcp",
 }

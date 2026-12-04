@@ -93,8 +93,11 @@ class RequestContext:
             return
         try:
             text = raw_body.decode("utf-8", errors="ignore")
-            for key, val in urllib.parse.parse_qsl(text, keep_blank_values=False):
-                self.add_input("body", key, val)
+            for key, val in urllib.parse.parse_qsl(text, keep_blank_values=True):
+                if val:
+                    self.add_input("body", key, val)
+                elif "$" in key:
+                    self.add_input("body", key, key)
         except Exception:
             return
 
@@ -103,8 +106,11 @@ class RequestContext:
         if not query_bytes:
             return
         text = query_bytes.decode("utf-8", errors="ignore")
-        for key, val in urllib.parse.parse_qsl(text, keep_blank_values=False):
-            self.add_input("query", key, val)
+        for key, val in urllib.parse.parse_qsl(text, keep_blank_values=True):
+            if val:
+                self.add_input("query", key, val)
+            elif "$" in key:
+                self.add_input("query", key, key)
 
     def add_headers(self, raw_headers: list[tuple[bytes, bytes]]) -> None:
         """Capture custom headers and cookie values while skipping auth/transport headers."""
@@ -139,7 +145,10 @@ class RequestContext:
             return
         if isinstance(value, dict):
             for k, v in value.items():
-                next_path = f"{prefix}.{k}" if prefix else str(k)
+                key_str = str(k)
+                next_path = f"{prefix}.{key_str}" if prefix else key_str
+                if key_str.startswith("$"):
+                    self.add_input(source, next_path, key_str)
                 self._flatten_value(source, next_path, v, depth + 1)
         elif isinstance(value, list):
             for idx, item in enumerate(value):

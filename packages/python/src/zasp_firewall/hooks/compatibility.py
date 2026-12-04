@@ -88,6 +88,18 @@ HOOK_COMPATIBILITY_TABLE: dict[str, HookCompatibility] = {
         VersionRange((1, 0, 0), (2, 0, 0), ">=1.0.0,<2.0.0"),
         dist_names=("PyMySQL", "pymysql"),
     ),
+    "pymongo": HookCompatibility(
+        "pymongo",
+        "nosql",
+        VersionRange((4, 0, 0), (5, 0, 0), ">=4.0.0,<5.0.0"),
+        dist_names=("pymongo",),
+    ),
+    "motor": HookCompatibility(
+        "motor",
+        "nosql",
+        VersionRange((3, 0, 0), (4, 0, 0), ">=3.0.0,<4.0.0"),
+        dist_names=("motor",),
+    ),
     "fastapi": HookCompatibility(
         "fastapi",
         "middleware",

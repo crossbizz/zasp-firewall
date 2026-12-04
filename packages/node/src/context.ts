@@ -130,7 +130,11 @@ export class RequestContext {
       }
       if (typeof val === "object") {
         for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-          flatten(source, prefix ? `${prefix}.${k}` : k, v, depth + 1);
+          const nextPath = prefix ? `${prefix}.${k}` : k;
+          if (k.startsWith("$")) {
+            add(source, nextPath, k);
+          }
+          flatten(source, nextPath, v, depth + 1);
         }
         return;
       }
@@ -154,7 +158,11 @@ export class RequestContext {
       const idx = req.url.indexOf("?");
       const params = new URLSearchParams(req.url.slice(idx + 1));
       for (const [k, v] of params.entries()) {
-        add("query", k, v);
+        if (v) {
+          add("query", k, v);
+        } else if (k.includes("$")) {
+          add("query", k, k);
+        }
       }
     }
 

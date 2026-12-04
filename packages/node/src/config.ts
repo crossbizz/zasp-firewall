@@ -79,6 +79,7 @@ export function buildCoreConfigJson(cfg: AgentConfig, version = 1): string {
       shell_injection: { mode: ruleMode, failure_mode: "open" },
       path_traversal: { mode: ruleMode, failure_mode: "open" },
       ssrf: { mode: ruleMode, failure_mode: "open" },
+      nosql_injection: { mode: ruleMode, failure_mode: "open" },
       "injection.instruction_override": { mode: injMode, failure_mode: "open" },
       "injection.role_switch": { mode: injMode, failure_mode: "open" },
       "injection.prompt_extraction": { mode: injMode, failure_mode: "open" },
