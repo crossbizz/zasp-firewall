@@ -115,6 +115,9 @@ class PolicyWatcher:
             return False
 
         stat_sig = (st.st_mtime_ns, st.st_size)
+        if st.st_size == 0:
+            # Skip transient 0-byte state caused by non-atomic O_TRUNC writes.
+            return False
         try:
             raw = self._path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
@@ -126,6 +129,9 @@ class PolicyWatcher:
                 f"unable to read policy file '{self._path}': {exc}",
                 source=f"file:{self._path}",
             )
+            return False
+
+        if not raw.strip():
             return False
 
         content_hash = sha256_text(raw)

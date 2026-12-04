@@ -62,7 +62,9 @@ function getInPrismaRawStorage(): AsyncLocalStorage<boolean> {
 }
 
 export function isInPrismaRawQuery(): boolean {
-  return getInPrismaRawStorage().getStore() === true;
+  const g = globalThis as Record<symbol, unknown>;
+  const als = g[IN_PRISMA_RAW_ALS] as AsyncLocalStorage<boolean> | undefined;
+  return als !== undefined && als.getStore() === true;
 }
 
 function inferDialect(client: unknown): "postgres" | "mysql" | "sqlite" | "generic" {

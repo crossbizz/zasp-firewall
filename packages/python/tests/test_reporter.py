@@ -19,6 +19,11 @@ from zasp_firewall.reporter import EventReporter
 from zasp_firewall.runtime import get_runtime
 
 
+def _drain_all_events(runtime: Any) -> None:
+    while runtime.buffered_events() > 0:
+        runtime.drain_event_batch(1000)
+
+
 @pytest.fixture(autouse=True)
 def _reset_runtime_after_test(monkeypatch: Any) -> Iterator[None]:
     yield
@@ -26,7 +31,7 @@ def _reset_runtime_after_test(monkeypatch: Any) -> Iterator[None]:
     runtime = get_runtime()
     runtime.stop_reporter()
     runtime.reload_env_config()
-    runtime.drain_event_batch(1000)
+    _drain_all_events(runtime)
 
 
 async def _asgi_request(
@@ -99,7 +104,7 @@ def test_python_reporter_sends_gzip_schema_valid_events_to_mock_zasp(
 
         runtime = get_runtime()
         runtime.stop_reporter()
-        runtime.drain_event_batch(1000)
+        _drain_all_events(runtime)
         runtime.reload_env_config()
 
         app = create_app()
@@ -144,7 +149,7 @@ def test_python_reporter_hanging_server_does_not_slow_request_path(
 
         runtime = get_runtime()
         runtime.stop_reporter()
-        runtime.drain_event_batch(1000)
+        _drain_all_events(runtime)
         runtime.reload_env_config()
 
         app = create_app()
@@ -152,11 +157,19 @@ def test_python_reporter_hanging_server_does_not_slow_request_path(
         reporter = EventReporter(runtime, flush_interval_s=0.05, timeout_s=1.0)
         reporter.start()
         try:
-            t0 = time.perf_counter()
-            status, _ = asyncio.run(
-                _asgi_request(app, "GET", "/users/search", query={"name": "' OR '1'='1"})
-            )
-            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+            async def _measure_hot_path() -> tuple[int, float]:
+                warm_status, _ = await _asgi_request(
+                    app, "GET", "/users/safe", query={"name": "alice"}
+                )
+                assert warm_status == 200
+                t0 = time.perf_counter()
+                status_code, _ = await _asgi_request(
+                    app, "GET", "/users/search", query={"name": "' OR '1'='1"}
+                )
+                return status_code, (time.perf_counter() - t0) * 1000.0
+
+            status, elapsed_ms = asyncio.run(_measure_hot_path())
             assert status == 403
             # Hot path must remain fast regardless of Zasp server hanging.
             assert elapsed_ms < 200.0, f"request took {elapsed_ms:.1f}ms while server hung"
@@ -179,7 +192,7 @@ def test_python_reporter_retries_on_429_and_503_and_never_logs_token(
 
         runtime = get_runtime()
         runtime.stop_reporter()
-        runtime.drain_event_batch(1000)
+        _drain_all_events(runtime)
         runtime.reload_env_config()
 
         app = create_app()

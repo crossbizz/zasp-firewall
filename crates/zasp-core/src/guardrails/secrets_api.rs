@@ -10,10 +10,10 @@ fn is_prefixed_token_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')
 }
 
-pub(crate) fn scan_generic_api_keys(text: &str, out: &mut Vec<GuardrailMatch>) {
+pub(crate) fn scan_generic_api_keys(text: &str, lower: &str, out: &mut Vec<GuardrailMatch>) {
     scan_prefixed_tokens(text, out);
-    scan_bearer_tokens(text, out);
-    scan_contextual_assignments(text, out);
+    scan_bearer_tokens(text, lower, out);
+    scan_contextual_assignments(text, lower, out);
 }
 
 fn scan_prefixed_tokens(text: &str, out: &mut Vec<GuardrailMatch>) {
@@ -22,6 +22,14 @@ fn scan_prefixed_tokens(text: &str, out: &mut Vec<GuardrailMatch>) {
     let mut i = 0usize;
 
     while i < n {
+        let b = bytes[i];
+        if !matches!(
+            b,
+            b's' | b'r' | b'g' | b'x' | b'A' | b'h' | b'n' | b'p' | b'S' | b'z'
+        ) {
+            i += 1;
+            continue;
+        }
         let left_ok = i == 0 || !is_ident_byte(bytes[i - 1]);
         if !left_ok {
             i += 1;
@@ -65,96 +73,118 @@ fn consume_prefixed_token(bytes: &[u8], start: usize, allow_dot: bool) -> usize 
 
 fn match_known_token_prefix(bytes: &[u8], start: usize) -> Option<usize> {
     let rem = bytes.get(start..)?;
-
-    if rem.starts_with(b"sk-") {
-        let end = consume_prefixed_token(bytes, start, false);
-        let suffix = bytes.get(start + 3..end)?;
-        return (suffix.len() >= 20 && char_class_count(suffix) >= 2).then_some(end);
-    }
-
-    for p in [
-        b"sk_live_".as_slice(),
-        b"sk_test_".as_slice(),
-        b"rk_live_".as_slice(),
-        b"rk_test_".as_slice(),
-    ] {
-        if rem.starts_with(p) {
-            let end = consume_prefixed_token(bytes, start, false);
-            return (end - (start + p.len()) >= 20).then_some(end);
-        }
-    }
-
-    for p in [
-        b"github_pat_".as_slice(),
-        b"ghp_".as_slice(),
-        b"gho_".as_slice(),
-        b"ghu_".as_slice(),
-        b"ghs_".as_slice(),
-        b"ghr_".as_slice(),
-    ] {
-        if rem.starts_with(p) {
-            let end = consume_prefixed_token(bytes, start, false);
-            return (end - (start + p.len()) >= 24).then_some(end);
-        }
-    }
-
-    if rem.starts_with(b"glpat-") {
-        let end = consume_prefixed_token(bytes, start, false);
-        return (end - (start + 6) >= 18).then_some(end);
-    }
-
-    if rem.len() >= 5
-        && rem.starts_with(b"xox")
-        && matches!(rem[3], b'b' | b'a' | b'p' | b'r' | b's')
-        && rem[4] == b'-'
-    {
-        let end = consume_prefixed_token(bytes, start, false);
-        return (end - (start + 5) >= 16).then_some(end);
-    }
-
-    if rem.starts_with(b"AIza") {
-        let end = consume_prefixed_token(bytes, start, false);
-        return (end - start == 39).then_some(end);
-    }
-
-    for (p, min_tail) in [
-        (b"hf_".as_slice(), 24usize),
-        (b"npm_".as_slice(), 24usize),
-        (b"pypi-".as_slice(), 24usize),
-    ] {
-        if rem.starts_with(p) {
-            let end = consume_prefixed_token(bytes, start, false);
-            return (end - (start + p.len()) >= min_tail).then_some(end);
-        }
-    }
-
-    if rem.starts_with(b"SG.") {
-        let end = consume_prefixed_token(bytes, start, true);
-        let body = bytes.get(start + 3..end)?;
-        if let Some(dot_pos) = body.iter().position(|&b| b == b'.') {
-            if dot_pos >= 16 && body.len().saturating_sub(dot_pos + 1) >= 16 {
-                return Some(end);
-            }
-        }
+    if rem.len() < 3 {
         return None;
     }
-
-    for p in [
-        b"zasp_sensor_v".as_slice(),
-        b"zasp_live_".as_slice(),
-        b"zasp_test_".as_slice(),
-    ] {
-        if rem.starts_with(p) {
-            let end = consume_prefixed_token(bytes, start, true);
-            return (end - start >= 20).then_some(end);
+    match rem[0] {
+        b's' => {
+            if rem.starts_with(b"sk-") {
+                let end = consume_prefixed_token(bytes, start, false);
+                let suffix = bytes.get(start + 3..end)?;
+                return (suffix.len() >= 20 && char_class_count(suffix) >= 2).then_some(end);
+            }
+            if rem.starts_with(b"sk_live_") || rem.starts_with(b"sk_test_") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 8) >= 20).then_some(end);
+            }
+            None
         }
+        b'r' => {
+            if rem.starts_with(b"rk_live_") || rem.starts_with(b"rk_test_") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 8) >= 20).then_some(end);
+            }
+            None
+        }
+        b'g' => {
+            for p in [
+                b"github_pat_".as_slice(),
+                b"ghp_".as_slice(),
+                b"gho_".as_slice(),
+                b"ghu_".as_slice(),
+                b"ghs_".as_slice(),
+                b"ghr_".as_slice(),
+            ] {
+                if rem.starts_with(p) {
+                    let end = consume_prefixed_token(bytes, start, false);
+                    return (end - (start + p.len()) >= 24).then_some(end);
+                }
+            }
+            if rem.starts_with(b"glpat-") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 6) >= 18).then_some(end);
+            }
+            None
+        }
+        b'x' => {
+            if rem.len() >= 5
+                && rem.starts_with(b"xox")
+                && matches!(rem[3], b'b' | b'a' | b'p' | b'r' | b's')
+                && rem[4] == b'-'
+            {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 5) >= 16).then_some(end);
+            }
+            None
+        }
+        b'A' => {
+            if rem.starts_with(b"AIza") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - start == 39).then_some(end);
+            }
+            None
+        }
+        b'h' => {
+            if rem.starts_with(b"hf_") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 3) >= 24).then_some(end);
+            }
+            None
+        }
+        b'n' => {
+            if rem.starts_with(b"npm_") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 4) >= 24).then_some(end);
+            }
+            None
+        }
+        b'p' => {
+            if rem.starts_with(b"pypi-") {
+                let end = consume_prefixed_token(bytes, start, false);
+                return (end - (start + 5) >= 24).then_some(end);
+            }
+            None
+        }
+        b'S' => {
+            if rem.starts_with(b"SG.") {
+                let end = consume_prefixed_token(bytes, start, true);
+                let body = bytes.get(start + 3..end)?;
+                if let Some(dot_pos) = body.iter().position(|&b| b == b'.') {
+                    if dot_pos >= 16 && body.len().saturating_sub(dot_pos + 1) >= 16 {
+                        return Some(end);
+                    }
+                }
+            }
+            None
+        }
+        b'z' => {
+            for p in [
+                b"zasp_sensor_v".as_slice(),
+                b"zasp_live_".as_slice(),
+                b"zasp_test_".as_slice(),
+            ] {
+                if rem.starts_with(p) {
+                    let end = consume_prefixed_token(bytes, start, true);
+                    return (end - start >= 20).then_some(end);
+                }
+            }
+            None
+        }
+        _ => None,
     }
-
-    None
 }
 
-fn scan_bearer_tokens(text: &str, out: &mut Vec<GuardrailMatch>) {
-    let lower = text.to_ascii_lowercase();
+fn scan_bearer_tokens(text: &str, lower: &str, out: &mut Vec<GuardrailMatch>) {
     let bytes = text.as_bytes();
     let mut cursor = 0usize;
 
@@ -189,22 +219,31 @@ fn scan_bearer_tokens(text: &str, out: &mut Vec<GuardrailMatch>) {
     }
 }
 
-fn scan_contextual_assignments(text: &str, out: &mut Vec<GuardrailMatch>) {
-    const KEYS: [&str; 9] = [
-        "api_key",
-        "apikey",
-        "api-key",
-        "secret_key",
-        "access_token",
-        "auth_token",
-        "client_secret",
-        "private_token",
-        "x-api-key",
+fn scan_contextual_assignments(text: &str, lower: &str, out: &mut Vec<GuardrailMatch>) {
+    let has_key = lower.contains("key");
+    let has_token = lower.contains("token");
+    let has_secret = lower.contains("secret");
+    if !has_key && !has_token && !has_secret {
+        return;
+    }
+
+    const KEYS: [(&str, u8); 9] = [
+        ("api_key", 0),
+        ("apikey", 0),
+        ("api-key", 0),
+        ("secret_key", 0),
+        ("x-api-key", 0),
+        ("access_token", 1),
+        ("auth_token", 1),
+        ("private_token", 1),
+        ("client_secret", 2),
     ];
-    let lower = text.to_ascii_lowercase();
     let bytes = text.as_bytes();
 
-    for key in KEYS {
+    for (key, group) in KEYS {
+        if (group == 0 && !has_key) || (group == 1 && !has_token) || (group == 2 && !has_secret) {
+            continue;
+        }
         let mut cursor = 0usize;
         while let Some(rel) = lower.get(cursor..).and_then(|s| s.find(key)) {
             let pos = cursor + rel;

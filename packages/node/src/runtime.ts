@@ -448,6 +448,12 @@ export class FirewallRuntime {
     this.reporterInstance?.stop();
   }
 
+  public async shutdown(timeoutMs = 500): Promise<boolean> {
+    this.stopPolicyWatcher();
+    const rep = this.reporterInstance ?? this.ensureReporter();
+    return rep.shutdown(timeoutMs);
+  }
+
   public logStartup(): void {
     const statuses = this.getHookStatuses();
     const unsupported = statuses

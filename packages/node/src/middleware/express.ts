@@ -24,9 +24,19 @@ interface ExpressResponseLike {
 
 type NextFn = (err?: unknown) => void;
 
+interface ExpressLayerLike {
+  handle?: unknown;
+}
+
+interface ExpressRouterLike {
+  stack?: ExpressLayerLike[];
+}
+
 interface ExpressAppLike {
   handle?: (req: IncomingRequestLike, res: ExpressResponseLike, out?: NextFn) => unknown;
   use?: (...handlers: unknown[]) => unknown;
+  router?: ExpressRouterLike;
+  _router?: ExpressRouterLike;
   [ERROR_MW_ATTACHED]?: boolean;
   [EXPRESS_HOOKED]?: boolean;
 }
@@ -93,6 +103,36 @@ export function zaspExpressErrorMiddleware() {
   };
 }
 
+function attachErrorMiddlewareBeforeUserErrorHandlers(app: ExpressAppLike): void {
+  if (typeof app.use !== "function") {
+    return;
+  }
+  const errorMw = zaspExpressErrorMiddleware();
+  app.use(errorMw);
+  // Move our 4-arg error middleware right BEFORE the first user/APM error middleware
+  // (e.g., Sentry.setupExpressErrorHandler or custom 500 handlers) so FirewallBlockedError
+  // always returns 403 and never pollutes APM error tracking, while non-firewall errors
+  // pass through via next(err).
+  const stack = app.router?.stack ?? app._router?.stack;
+  if (!Array.isArray(stack) || stack.length < 2) {
+    return;
+  }
+  const insertedIdx = stack.findIndex((layer) => layer?.handle === errorMw);
+  if (insertedIdx <= 0) {
+    return;
+  }
+  const firstErrorIdx = stack.findIndex(
+    (layer, idx) =>
+      idx < insertedIdx && typeof layer?.handle === "function" && layer.handle.length === 4,
+  );
+  if (firstErrorIdx !== -1 && firstErrorIdx < insertedIdx) {
+    const [layer] = stack.splice(insertedIdx, 1);
+    if (layer) {
+      stack.splice(firstErrorIdx, 0, layer);
+    }
+  }
+}
+
 export function hookExpressModule(
   mod: unknown,
   compatOpts: HookCompatCheckOptions = {},
@@ -118,11 +158,12 @@ export function hookExpressModule(
     res: ExpressResponseLike,
     out?: NextFn,
   ): unknown {
-    // Attach our 4-arg error middleware lazily on first request so it sits AFTER all user routes.
+    // Attach our 4-arg error middleware lazily on first request so it sits AFTER user routes
+    // and BEFORE user/APM 4-arg error handlers (e.g., Sentry).
     if (!this[ERROR_MW_ATTACHED] && typeof this.use === "function") {
       this[ERROR_MW_ATTACHED] = true;
       try {
-        this.use(zaspExpressErrorMiddleware());
+        attachErrorMiddlewareBeforeUserErrorHandlers(this);
       } catch {
         // Fail open if app does not support late middleware attachment.
       }

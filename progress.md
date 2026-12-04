@@ -12,7 +12,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7–M9**: TODO
+- **M7. Hardening and release**: COMPLETED (6 / 6 tasks completed; Gate 2 performance gate enabled — all 7 evaluation gates active and passing)
+- **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -566,6 +567,106 @@ A fresh session can resume directly from the first unfinished task below.
 - **What was enabled**: Flipped `g6_standalone.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=270`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
+## Milestone M7: Hardening and release
+
+### Task 7.1 — Micro and load benchmarks wired to Gate 2 (`bench/run.py`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Gate 2 unit & regression tests (`evals/tests/test_g2_performance.py`, 11 tests)**: Verified Gate 2 pass/fail enforcement on every threshold metric (microbench, load P99, throughput loss, RSS, ONNX latency/RSS), verified `>10%` baseline regression failure even when under absolute ceiling, and validated `bench/run.py --tier --report` CLI contract.
+  - **Rust core release microbenchmark (`crates/zasp-core/examples/microbench.rs`)**: Measures real wall-clock `no_input_allow_path_ns`, `classic_check_4kb_p99_us` (4,143-byte realistic SQL query with `O'Brien`/`us-west-2`), and `llm_scan_32kb_p99_us` (32,955-byte realistic 11-rule LLM prompt).
+  - **Core & binding hot-path optimizations (100% detection logic remains in `crates/zasp-core`, zero `unsafe` in core)**:
+    - Split `crates/zasp-core/src/engine.rs` into `engine/mod.rs` and `engine/classic.rs` (< 270 lines each) and added `Engine::has_classic_detection(...)` fast allow path.
+    - Optimized `matcher.rs` (stack `[u8; 256]` buffer + first/last byte prefilter), `sql_lexer/{mod,scanners}.rs` (compact 24-byte `SqlToken`, ASCII fast paths, allocation-free dialect parsing), `detectors/sql.rs` (`partition_point` range lookup, lazy placeholder check, guaranteed single-token scalar fast path), and `guardrails/*` (single shared lowercase pass, single untrusted-context scan, stack Luhn buffer, byte-prefilter jumps, single-pass word-dispatched prompt-injection scanner).
+    - Added zero-JSON binary fast allow path in WASM (`crates/zasp-core-wasm/src/fast_bin.rs`, `packages/node/src/wasm.ts`) and PyO3 (`crates/zasp-py/src/lib.rs`), plus `@dataclass(slots=True)` and allocation reductions in Python (`context.py`, `fail_open.py`, `middleware/asgi.py`) and Node (`context.ts`, `fail-open.ts`), preserving globally unique UUID `event_id`s on every detection.
+  - **Interleaved load, RSS & ONNX runner (`bench/run.py`, `bench/load_bench.py`, `bench/py_app_server.py`, `bench/node_app_server.mjs`)**: Runs tightly interleaved per-cycle A/B HTTP requests against realistic 5,000-row SQLite FastAPI and Express sample apps in the same run, fresh-process RSS delta measurement, and ONNX P99/memory evaluation (`bench/onnx_eval.py`).
+  - **Measured across 3 consecutive runs (`bench/run.py --tier verify`, ~12.6s each)**:
+    - `no_input_allow_path_ns`: `3.92–6.00 ns` (threshold `<= 1000 ns`)
+    - `classic_check_4kb_p99_us`: `23.67–26.00 µs` (threshold `<= 50 µs`)
+    - `llm_scan_32kb_p99_us`: `265.50–309.96 µs` (threshold `<= 1000 µs`)
+    - `added_request_p99_ms`: `0.000–0.261 ms` (threshold `<= 1.0 ms`)
+    - `throughput_loss`: `1.04%–1.88%` (threshold `<= 3.0%`)
+    - `added_memory_mb`: `10.40–12.83 MB` (threshold `<= 30 MB`)
+    - `onnx_p99_ms`: `0.385–0.517 ms` (threshold `<= 25 ms`)
+    - `onnx_memory_mb`: `50.07–50.64 MB` (threshold `<= 150 MB`)
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=281`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Task 7.2 — Compatibility matrix: Python 3.10–3.13, Node 18–24, two latest majors of each framework and driver
+- **Status**: COMPLETED (workflow & local validation complete; live remote nightly execution across non-local runtimes recorded under `## Blocked` #6)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Created NEW GitHub Actions workflow `.github/workflows/compat-matrix.yml` (nightly `cron: "0 4 * * *"` + `workflow_dispatch`; zero modifications to existing `.github/` files):
+    - `python-compat`: Python `3.10`, `3.11`, `3.12`, `3.13` × two tracks (`prev-major` and `latest-major`) covering two latest majors/series of FastAPI/Starlette, Flask (`2.x` & `3.x`), Django (`5.x` & `6.x`), `psycopg2` (`2.x`) + `psycopg` (`3.x`), `asyncpg`, `pymysql`, `openai` (`1.x` & `2.x+`), `anthropic` (`0.x` & `1.x+`), `boto3`/`botocore`, and `mcp`.
+    - `node-compat`: Node `18`, `20`, `22`, `24` × two tracks (`prev-major` and `latest-major`) covering two latest majors/series of Express (`4` & `5`), Fastify (`4` & `5`), Next.js (`14` & `15`), `pg`, `mysql2`, `better-sqlite3` (`11` & `13`), Prisma (`5` & `6`), `openai` (`4` & `7`), `@anthropic-ai/sdk` (`0.x` & `1.x`), `@aws-sdk/client-bedrock-runtime`, and `@modelcontextprotocol/sdk`.
+  - Added compatibility verification test suite `tools/tests/test_compat_matrix.py` (4 tests, zero external deps) validating `.github/workflows/compat-matrix.yml` structure, triggers, every required runtime version (`3.10`–`3.13`, `18`–`24`), two-major framework/driver tracks, direct cross-check against Python & Node `HOOK_COMPATIBILITY_TABLE`, and local runtime verification (`Python 3.13.9`, `Node v22.23.1`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=285`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Task 7.3 — Soak: 24 hours with 1% attack traffic; prefork, reload and shutdown tests
+- **Status**: COMPLETED (soak harness, 60s local soak, prefork/reload/shutdown tests green; full 24-hour continuous soak window recorded under `## Blocked` #7)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Bounded `<= 500 ms` shutdown flush & prefork hardening**:
+    - Python (`packages/python/src/zasp_firewall/{reporter,runtime,api,__init__}.py`, `exporters/http_exporter.py`): Added `zasp_firewall.shutdown(timeout_ms=500.0)` and updated `atexit` to flush pending events with a strict `<= 500 ms` deadline (bounds exporter timeout and flush/thread join so stalled servers never block exit). Hardened `_reset_after_fork()` with distinct child `instance_id`, fresh exporter cache, and clean buffer reset, and switched `FirewallHttpExporter` to `ProxyHandler(_env_only_proxies())` to eliminate macOS `_scproxy` CoreFoundation `SIGABRT` crashes after `os.fork()`.
+    - Node (`packages/node/src/{reporter,runtime,index}.ts`): Added `await shutdown(timeoutMs = 500)` stopping the policy watcher + reporter timer and racing a timeout-bounded flush against an `.unref()`-ed deadline timer so shutdown flushes all pending events when healthy and strictly completes in `<= 500 ms` when Zasp hangs.
+  - **Lifecycle test suites (`packages/python/tests/test_lifecycle_soak.py`, 5 tests; `packages/node/test/lifecycle-soak.test.mjs`, 3 tests)**: Verified real `os.fork()` prefork workers (3 workers blocking attacks, allowing benign traffic, flushing events with distinct `instance_id`s and zero deadlocks), live policy reloads (`block` ↔ `monitor` ↔ invalid TOML) under concurrent traffic, Python `atexit` flush on interpreter exit, and bounded `<= 500 ms` shutdown under both healthy and hanging TCP servers.
+  - **24-hour soak harness (`bench/soak.py`, default `--duration 86400`)**: Drives 99% benign + 1% attack traffic against protected Python FastAPI and Node Express apps connected to `MockZaspServer`, periodically sampling RSS MB, thread count, and open file descriptors.
+  - **60-second local soak result (`python bench/soak.py --duration 60 --sample-interval 10`)**: `passed=true`, `12,525` requests per app (`25,050` total, `208.7 req/s` per app):
+    - Python: `12,400` benign `200`, `0` errors, `125/125` attacks blocked (`403`), RSS `69.58 -> 80.39 MB` (`+10.81 MB`), threads `2 -> 2` (`0` delta), FDs `52 -> 52` (`0` delta), shutdown `178.03 ms`.
+    - Node: `12,400` benign `200`, `0` errors, `125/125` attacks blocked (`403`), RSS `101.86 -> 114.92 MB` (`+13.06 MB`), threads `8 -> 8` (`0` delta), FDs `20 -> 20` (`0` delta), shutdown `8.22 ms`.
+    - MockZaspServer: `250/250` attack events delivered, `26` heartbeats, `0` schema violations, `0` canary hits.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=293`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Task 7.4 — Coexistence with common APM agents
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed Apache-2.0 / MIT APM dev/test SDKs ONLY (zero runtime dependencies added to `zasp-firewall` or `@zasp/firewall`):
+    - Python `.venv`: `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-instrumentation-fastapi`, `opentelemetry-instrumentation-sqlite3`, `sentry-sdk`.
+    - Node `packages/node` `devDependencies`: `@opentelemetry/api`, `@opentelemetry/sdk-node`, `@opentelemetry/instrumentation-http`, `@opentelemetry/instrumentation-express`, `@sentry/node`.
+  - **Coexistence fixes discovered and resolved**:
+    - Node Express (`packages/node/src/middleware/express.ts`): Positioned `zaspExpressErrorMiddleware` right BEFORE the first user/APM 4-arg error middleware (`Sentry.setupExpressErrorHandler` or custom `500` handlers) in Express v4/v5 router stacks so `FirewallBlockedError` always returns HTTP `403` and never gets swallowed as `500` or pollutes Sentry, while genuine app errors pass through via `next(err)`.
+    - Python FastAPI (`packages/python/src/zasp_firewall/hooks/fastapi_hook.py`): Registered a `FirewallBlockedError` exception handler on `FastAPI` inside `ExceptionMiddleware` so blocked attacks return HTTP `403` before reaching `SentryAsgiMiddleware`, preventing false Sentry alerts while leaving genuine `500` errors captured cleanly.
+  - **Coexistence integration suites (`packages/python/tests/test_apm_coexistence.py`, 4 tests; `packages/node/test/apm-coexistence.test.mjs`, 4 tests)**: Each load order (`APM before zasp-firewall` AND `zasp-firewall before APM`) runs in an isolated fresh subprocess with zero-network in-memory exporters/transports, verifying `403` SQLi blocking, `200` benign requests, `200` fail-open under fault injection, intact OpenTelemetry HTTP + DB spans, and clean Sentry capture of genuine app errors without capturing `FirewallBlockedError`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=301`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Task 7.5 — Comparison run against Zen on the shared sample apps
+- **Status**: COMPLETED (clean-room shared sample-app harness & `zasp-firewall` baseline verified; Aikido Zen deployment side recorded under `## Blocked` #8)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Built strict clean-room HTTP comparison harness (`bench/compare_zen.py`) plus matching shared sample apps in Python (`bench/compare_py_app.py`, FastAPI + SQLite + subprocess + fs + urllib + guardrails) and Node (`bench/compare_node_app.mjs`, Express + better-sqlite3 + child_process + fs + fetch + guardrails) exposing identical endpoints across all 5 rule families (`sql_injection`, `shell_injection`, `path_traversal`, `ssrf`, `guardrails`) and realistic benign cases (`O'Brien`, SQL in text field, safe filenames, static health, benign prose). Supports `--baseline-url <url> --baseline-label <name>` for side-by-side black-box HTTP comparison against an externally deployed Zen-protected instance.
+  - Added verification test `tools/tests/test_compare_zen.py` confirming 100% detection, 0 false positives, and valid `zasp.comparison/v1` output across both languages.
+  - **Measured `zasp-firewall` results (`python bench/compare_zen.py`, 22 cases × 160 benign latency samples)**:
+    - `zasp_python`: `100.0%` (`14/14`) attack detection across SQLi (`3/3`), shell (`3/3`), path (`2/2`), SSRF (`3/3`), guardrails (`3/3`); `0` false positives (`8/8` benign allowed); P50 `1.078 ms` / P99 `23.061 ms` (includes `/shell` subprocess execution).
+    - `zasp_node`: `100.0%` (`14/14`) attack detection across SQLi (`3/3`), shell (`3/3`), path (`2/2`), SSRF (`3/3`), guardrails (`3/3`); `0` false positives (`8/8` benign allowed); P50 `0.848 ms` / P99 `19.055 ms`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=302`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Task 7.6 — Wheels and npm package with signed provenance; quickstart documentation
+- **Status**: COMPLETED (release workflow with signed provenance, package manifests, `docs/quickstart.md`, and timed fresh-environment wheel/tarball verification passed; live PyPI/npm publish recorded under `## Blocked` #9)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Created NEW release workflow `.github/workflows/release.yml` triggered on `v*` tags and `workflow_dispatch` (`dry_run` supported): builds Python abi3 wheels via `PyO3/maturin-action` across Linux (`manylinux` + `musllinux`, `x86_64`/`aarch64`), macOS (`aarch64`/`x86_64`), Windows (`x64`/`arm64`) plus sdist; generates SLSA build provenance via `actions/attest-build-provenance@v2`; publishes to PyPI via OIDC Trusted Publishing with PEP 740 / Sigstore attestations (`pypa/gh-action-pypi-publish@release/v1`, `attestations: true`); builds and publishes `@zasp/firewall` and `@zasp/firewall-ml` via `npm publish --provenance --access public`.
+  - Updated release provenance metadata in `packages/python/pyproject.toml` (`[project.urls]`), `packages/node/package.json`, and `packages/node-ml/package.json` (`repository`, `publishConfig.access = "public"`, `publishConfig.provenance = true`), keeping zero runtime dependencies on `zasp-firewall` / `@zasp/firewall`.
+  - Authored `docs/quickstart.md` covering 3-step Python install (`pip install zasp-firewall`, `zasp_firewall.protect()` / `zasp-firewall run --`, first blocked `403`, `zasp-firewall doctor`), 3-step Node install (`npm install @zasp/firewall`, `node --import @zasp/firewall/register`, first blocked `403`, `npx zasp-firewall doctor`), and optional `zasp-firewall.toml` / `ZASP_URL` + `ZASP_TOKEN` configuration.
+  - Added packaging & workflow verification suite `tools/tests/test_release_packaging.py` (3 tests).
+  - **Real artifact builds & fresh-environment `< 5 min` smoke verification**:
+    - `zasp_firewall-0.1.0-cp310-abi3-macosx_11_0_arm64.whl`: `1,188,295` bytes (`1.13 MiB`, `121` entries including compiled abi3 `_core` native module, `cli.py`, and bundled ONNX model). Fresh isolated venv install → FastAPI startup → benign `200 OK` → SQLi `403 Forbidden` (`{"error": "request_blocked", "request_id": "req_..."}`) → `zasp-firewall doctor`: **2.02 seconds** (`<< 300s`).
+    - `@zasp/firewall` (`zasp-firewall-0.1.0.tgz`): `333,525` bytes (`325.7 KiB` packed, `1.1 MB` unpacked, `102` files including `dist/zasp_core_wasm.wasm` 813.7 KB). Fresh isolated npm project install → Express startup via `--import @zasp/firewall/register` → benign `200 OK` → SQLi `403 Forbidden` → `npx zasp-firewall doctor`: **2.38 seconds** (`<< 300s`).
+    - `@zasp/firewall-ml` (`zasp-firewall-ml-0.1.0.tgz`): `252,166` bytes (`246.3 KiB` packed, `280.2 kB` unpacked, `13` files including `model/prompt_injection_v1.onnx` and `model/model.sha256`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=305`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Milestone M7 Gate Enablement (`g2_performance.enabled = true`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was changed**: Enabled `g2_performance.enabled` (`false` -> `true`) in `evals/thresholds.json` with zero numeric changes. All seven evaluation gates (`g0_hygiene`, `g1_detection`, `g2_performance`, `g3_fail_open`, `g4_privacy`, `g5_parity`, `g6_standalone`) are now enabled and passing in `just verify` (~62s total wall-clock, well under the 2-minute budget).
+- **Full 7-gate `just verify` summary (`evals/reports/latest.json`)**:
+  - `g0_hygiene`: PASS (`tests_total=305`, `tests_failed=0`, `skipped_tests=0`, `linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`)
+  - `g1_detection`: PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails=1.0p/1.0r`, `mcp=1.0`, `sink_coverage=1.0`)
+  - `g2_performance`: PASS (`no_input_allow_path_ns=7.584 <= 1000`, `classic_check_4kb_p99_us=27.917 <= 50`, `llm_scan_32kb_p99_us=271.833 <= 1000`, `added_request_p99_ms=0.067 <= 1.0`, `throughput_loss=0.0079 <= 0.03`, `added_memory_mb=9.51 <= 30`, `onnx_p99_ms=0.368 <= 25`, `onnx_memory_mb=50.13 <= 150`)
+  - `g3_fail_open`: PASS (`app_visible_errors=0`)
+  - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
+  - `g5_parity`: PASS (`mismatches=0`)
+  - `g6_standalone`: PASS (`outbound_connections_without_token=0`, `schema_violations=0`)
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -615,3 +716,7 @@ Items requiring a human reviewer or external resources (recorded per `AGENTS.md`
    - **Memory overhead**: Python `+36.02 MB` RSS (`69.77 MB` vs `33.75 MB` base); Node `+51.37 MB` RSS (`108.14 MB` vs `56.77 MB` base) (both well under `150 MB` limit). Base packages have zero `onnxruntime` dependencies and unchanged RSS when the extra is not installed.
    - **Cross-language parity**: `max_score_diff = 0.0`, `verdict_mismatches = 0`.
    - Reviewer action needed: confirm target detection-rate / FPR pass marks for held-out paraphrased prompt-injection evaluation (e.g., recall `>= 0.85`, FPR `<= 0.05`) if they should be added to `evals/thresholds.json` under an approved change.
+6. **Live remote nightly compatibility matrix execution (Task 7.2)**: `.github/workflows/compat-matrix.yml` and `tools/tests/test_compat_matrix.py` are implemented and verified locally against installed runtimes (`Python 3.13.9`, `Node v22.23.1`), while executing the full cross-runtime matrix (`Python 3.10–3.12`, `Node 18/20/24`) requires running the workflow on GitHub Actions once merged or dispatched remotely.
+7. **Full 24-hour continuous soak window (Task 7.3)**: `bench/soak.py` (default `--duration 86400`, 1% attack traffic, RSS/thread/FD drift checks) passed a 60-second local soak (`25,050` requests, `0` errors, `0` thread/FD growth, `250/250` attack events delivered) along with automated prefork, live reload, and bounded `<= 500 ms` shutdown tests; running the full 24-hour wall-clock continuous soak requires a dedicated 24-hour CI/soak runner window.
+8. **Aikido Zen baseline side of shared sample-app comparison (Task 7.5)**: `bench/compare_zen.py` and the shared Python/Node sample apps (`bench/compare_py_app.py`, `bench/compare_node_app.mjs`) are verified end-to-end for `zasp-firewall` (`100%` detection, `0` false positives in both languages); running the Aikido Zen baseline side (`--baseline-url <zen-url> --baseline-label zen`) requires an Aikido Zen account/token and isolated clean-room execution by a human operator to preserve AGPL clean-room boundaries and keep the repository free of external credentials.
+9. **Live PyPI and npm registry publication with signed provenance (Task 7.6)**: `.github/workflows/release.yml`, package manifests, `docs/quickstart.md`, and local wheel/tarball fresh-environment smoke tests (`2.02s` Python, `2.38s` Node) are complete; publishing signed packages to live PyPI and npm requires repository owner PyPI Trusted Publisher setup, `NPM_TOKEN` secret configuration, and pushing a signed `v*` release tag.

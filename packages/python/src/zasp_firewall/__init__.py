@@ -1,6 +1,6 @@
 """zasp-firewall Python package public exports."""
 
-from zasp_firewall.api import on_block, protect, set_agent, set_tenant, set_user
+from zasp_firewall.api import on_block, protect, set_agent, set_tenant, set_user, shutdown
 from zasp_firewall.doctor import DoctorReport, run_doctor
 from zasp_firewall.errors import FirewallBlockedError
 from zasp_firewall.middleware.asgi import ZaspASGIFirewallMiddleware
@@ -18,4 +18,5 @@ __all__ = [
     "set_agent",
     "set_tenant",
     "set_user",
+    "shutdown",
 ]

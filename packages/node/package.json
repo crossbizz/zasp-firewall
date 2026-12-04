@@ -30,6 +30,15 @@
   "files": [
     "dist"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/crossbizz/zasp-firewall.git",
+    "directory": "packages/node"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-wasm.mjs",
     "build:ts": "tsc -p tsconfig.json",
@@ -40,8 +49,13 @@
     "@anthropic-ai/sdk": "^1.17.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1184.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/instrumentation-express": "^0.74.1",
+    "@opentelemetry/instrumentation-http": "^0.302.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
     "@prisma/adapter-better-sqlite3": "^6.19.3",
     "@prisma/client": "^6.19.3",
+    "@sentry/node": "^11.23.0",
     "@types/express": "^5.0.6",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",

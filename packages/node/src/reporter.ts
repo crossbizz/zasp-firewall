@@ -75,8 +75,10 @@ export class EventReporter {
     return this.reporterDroppedEvents;
   }
 
-  private activeExporter(): Exporter | undefined {
-    return this.runtime.getExporter(this.timeoutMs);
+  private activeExporter(timeoutMsOverride?: number): Exporter | undefined {
+    const effectiveMs =
+      timeoutMsOverride !== undefined ? Math.max(50, timeoutMsOverride) : this.timeoutMs;
+    return this.runtime.getExporter(effectiveMs);
   }
 
   private effectiveHeartbeatIntervalMs(): number {
@@ -118,6 +120,33 @@ export class EventReporter {
     this.activeExporter()?.close();
   }
 
+  public async shutdown(timeoutMs = 500): Promise<boolean> {
+    this.running = false;
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (!this.isConfigured()) {
+      return false;
+    }
+    const budgetMs = Math.max(20, Math.min(timeoutMs, 30_000));
+    const raceMs = Math.max(15, budgetMs - 30);
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeoutPromise = new Promise<boolean>((resolve) => {
+        timerId = setTimeout(() => resolve(false), raceMs);
+        timerId.unref?.();
+      });
+      const flushPromise = this.drainAndSend(raceMs).catch(() => false);
+      return await Promise.race([flushPromise, timeoutPromise]);
+    } finally {
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
+      this.activeExporter()?.close();
+    }
+  }
+
   public async flush(): Promise<boolean> {
     if (!this.isConfigured()) {
       return false;
@@ -136,8 +165,8 @@ export class EventReporter {
     }
   }
 
-  private async drainAndSend(): Promise<boolean> {
-    const exporter = this.activeExporter();
+  private async drainAndSend(timeoutMsOverride?: number): Promise<boolean> {
+    const exporter = this.activeExporter(timeoutMsOverride);
     if (!exporter) {
       return false;
     }

@@ -20,6 +20,7 @@ ASGIApp = Callable[
 ]
 
 MAX_BUFFERED_BODY_BYTES = 256 * 1024
+_BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 class ZaspASGIFirewallMiddleware:
@@ -41,15 +42,16 @@ class ZaspASGIFirewallMiddleware:
         ctx = _build_context_from_scope(scope)
         replay_receive = receive
 
-        try:
-            body_chunks, content_type = await _buffer_request_body(scope, receive)
-            if body_chunks is not None:
-                raw_body = b"".join(body_chunks)
-                _populate_body_inputs(ctx, content_type, raw_body)
-                replay_receive = _make_replay_receive(raw_body, receive)
-        except Exception:
-            # Fail open: if body inspection ever fails, pass original receive through untouched.
-            replay_receive = receive
+        if ctx.method not in _BODYLESS_METHODS:
+            try:
+                body_chunks, content_type = await _buffer_request_body(scope, receive)
+                if body_chunks is not None:
+                    raw_body = b"".join(body_chunks)
+                    _populate_body_inputs(ctx, content_type, raw_body)
+                    replay_receive = _make_replay_receive(raw_body, receive)
+            except Exception:
+                # Fail open: if body inspection ever fails, pass original receive through untouched.
+                replay_receive = receive
 
         response_started = False
 
@@ -72,13 +74,25 @@ class ZaspASGIFirewallMiddleware:
 
 
 def _build_context_from_scope(scope: dict[str, Any]) -> RequestContext:
-    path = str(scope.get("path", ""))
-    method = str(scope.get("method", "GET")).upper()
+    raw_path = scope.get("path", "")
+    path = raw_path if isinstance(raw_path, str) else str(raw_path)
+    raw_method = scope.get("method", "GET")
+    method = (
+        raw_method
+        if isinstance(raw_method, str) and raw_method.isupper()
+        else str(raw_method).upper()
+    )
     client = scope.get("client")
-    client_ip = str(client[0]) if isinstance(client, (list, tuple)) and client else None
+    client_ip = (
+        client[0]
+        if isinstance(client, (list, tuple)) and client and isinstance(client[0], str)
+        else (str(client[0]) if isinstance(client, (list, tuple)) and client else None)
+    )
 
     ctx = RequestContext(method=method, route=path, client_ip=client_ip)
-    ctx.add_query_string(bytes(scope.get("query_string", b"")))
+    qs = scope.get("query_string", b"")
+    if qs:
+        ctx.add_query_string(qs if isinstance(qs, bytes) else bytes(qs))
 
     raw_headers = scope.get("headers") or []
     if isinstance(raw_headers, list):
@@ -90,9 +104,10 @@ def _build_context_from_scope(scope: dict[str, Any]) -> RequestContext:
             ctx.add_input("path", str(k), v)
     else:
         for idx, segment in enumerate(path.strip("/").split("/")):
-            decoded = urllib.parse.unquote(segment)
-            if decoded:
-                ctx.add_input("path", f"segment[{idx}]", decoded)
+            if segment:
+                decoded = urllib.parse.unquote(segment) if "%" in segment else segment
+                if decoded:
+                    ctx.add_input("path", f"segment[{idx}]", decoded)
     return ctx
 
 
@@ -100,13 +115,18 @@ async def _buffer_request_body(
     scope: dict[str, Any],
     receive: Callable[[], Awaitable[dict[str, Any]]],
 ) -> tuple[list[bytes] | None, str]:
-    method = str(scope.get("method", "GET")).upper()
-    if method in {"GET", "HEAD", "OPTIONS"}:
+    raw_method = scope.get("method", "GET")
+    method = (
+        raw_method
+        if isinstance(raw_method, str) and raw_method.isupper()
+        else str(raw_method).upper()
+    )
+    if method in _BODYLESS_METHODS:
         return None, ""
 
     content_type = ""
     for raw_k, raw_v in scope.get("headers") or []:
-        if raw_k.decode("latin1").lower() == "content-type":
+        if raw_k == b"content-type" or raw_k.lower() == b"content-type":
             content_type = raw_v.decode("latin1").lower()
             break
 

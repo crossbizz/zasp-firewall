@@ -56,12 +56,20 @@ class FirewallRuntime:
             os.register_at_fork(after_in_child=self._reset_after_fork)
 
     def _reset_after_fork(self) -> None:
-        """Ensure locks remain deadlock-free in forked child processes."""
+        """Ensure locks, IDs, and exporters remain deadlock-free in forked child processes."""
         self._lock = threading.Lock()
+        self.instance_id = str(uuid.uuid4())
         self.circuit_breaker.reset_lock_after_fork()
         self.discovery.reset_lock_after_fork()
         self.stats.reset_lock_after_fork()
         self._policy_watcher = None
+        self._cached_default_exporter = None
+        self._cached_exporter_key = None
+        if self._engine is not None:
+            try:
+                self._engine.drain_event_batch_json(self.instance_id, 1000)
+            except Exception:
+                pass
 
     @property
     def engine(self) -> Any:
@@ -442,10 +450,15 @@ class FirewallRuntime:
     def flush_inventory(self) -> bool:
         return bool(self._ensure_reporter().flush_inventory())
 
-    def stop_reporter(self, *, flush: bool = False) -> None:
+    def stop_reporter(self, *, flush: bool = False, timeout_s: float = 0.5) -> None:
         reporter = self._reporter
         if reporter is not None:
-            reporter.stop(flush=flush)
+            reporter.stop(flush=flush, timeout_s=timeout_s)
+
+    def shutdown(self, *, timeout_ms: float = 500.0) -> None:
+        """Stop background watchers and flush pending events within `timeout_ms`."""
+        self.stop_policy_watcher()
+        self.stop_reporter(flush=True, timeout_s=max(0.02, float(timeout_ms) / 1000.0))
 
     def log_startup(self) -> None:
         from zasp_firewall.ux import format_startup_line

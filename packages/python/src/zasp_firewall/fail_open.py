@@ -22,6 +22,20 @@ _IN_CHECK_SINK: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "zasp_firewall_in_check_sink",
     default=False,
 )
+_ALLOW_VERDICT_JSON = '{"action":"allow"}'
+_ALLOW_VERDICT: dict[str, Any] = {"action": "allow"}
+_CLASSIC_SINK_KINDS = frozenset({"sql", "shell", "path", "ssrf"})
+_CACHED_TS_SEC: int = -1
+_CACHED_TS_ISO: str = "1970-01-01T00:00:00Z"
+
+
+def _fast_utc_iso() -> str:
+    global _CACHED_TS_SEC, _CACHED_TS_ISO
+    sec = int(time.time())
+    if sec != _CACHED_TS_SEC:
+        _CACHED_TS_SEC = sec
+        _CACHED_TS_ISO = datetime.fromtimestamp(sec, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _CACHED_TS_ISO
 
 
 def set_fault_injector(injector: FaultInjector | None) -> None:
@@ -50,18 +64,20 @@ def check_sink(
         return {"action": "allow"}
 
     runtime = get_runtime()
-    if runtime.is_kill_switched() or runtime.is_hook_disabled(sink_package):
-        return {"action": "allow"}
+    if runtime._kill_switch_active or (
+        runtime.circuit_breaker._opened_at and runtime.is_hook_disabled(sink_package)
+    ):
+        return _ALLOW_VERDICT
 
     ctx = get_request_context()
     if ctx is None or not ctx.inputs or (not payload and not argv):
-        return {"action": "allow"}
+        return _ALLOW_VERDICT
 
-    engine = runtime.engine
+    engine = runtime._engine if runtime._engine is not None else runtime.engine
     if engine is None:
-        return {"action": "allow"}
+        return _ALLOW_VERDICT
 
-    deadline_ms = runtime.get_check_deadline_ms()
+    deadline_ms = runtime._check_deadline_ms
     started = time.perf_counter()
     guard_token = _IN_CHECK_SINK.set(True)
     try:
@@ -69,25 +85,33 @@ def check_sink(
             if _FAULT_INJECTOR is not None:
                 _FAULT_INJECTOR()
 
-            timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            event_id = str(uuid.uuid4())
-
-            raw_verdict = engine.check_sink_json(
-                ctx.inputs,
-                sink_kind,
-                sink_package,
-                sink_operation,
-                payload,
-                dialect,
-                runtime.config.service,
-                ctx.to_request_json(),
-                ctx.to_actor_json(),
-                event_id,
-                timestamp,
-                argv,
-                resolved_ips,
+            quick_fn = (
+                getattr(engine, "quick_needs_full_check", None)
+                if argv is None and resolved_ips is None and sink_kind in _CLASSIC_SINK_KINDS
+                else None
             )
-            verdict: dict[str, Any] = json.loads(raw_verdict)
+            if quick_fn is not None and not quick_fn(ctx.inputs, sink_kind, payload, dialect):
+                verdict: dict[str, Any] = _ALLOW_VERDICT
+            else:
+                raw_verdict = engine.check_sink_json(
+                    ctx.inputs,
+                    sink_kind,
+                    sink_package,
+                    sink_operation,
+                    payload,
+                    dialect,
+                    runtime.config.service,
+                    ctx.to_request_json(),
+                    ctx.to_actor_json(),
+                    str(uuid.uuid4()),
+                    _fast_utc_iso(),
+                    argv,
+                    resolved_ips,
+                )
+                if raw_verdict == _ALLOW_VERDICT_JSON:
+                    verdict = _ALLOW_VERDICT
+                else:
+                    verdict = json.loads(raw_verdict)
         except FirewallBlockedError:
             raise
         except Exception as exc:
@@ -112,10 +136,20 @@ def check_sink(
             )
             return {"action": "allow"}
 
-        runtime.record_hook_success(sink_package)
+        if runtime.circuit_breaker._failures:
+            runtime.record_hook_success(sink_package)
 
         action = verdict.get("action", "allow")
-        rule_id = verdict.get("rule_id") or "unknown"
+        if action == "allow":
+            runtime.stats.record_sink_check(
+                sink_kind=sink_kind,
+                checked=True,
+                detected=False,
+                blocked=False,
+                latency_us=elapsed_ms * 1000.0,
+            )
+            return verdict
+
         runtime.stats.record_sink_check(
             sink_kind=sink_kind,
             checked=True,
@@ -124,6 +158,7 @@ def check_sink(
             latency_us=elapsed_ms * 1000.0,
         )
         if action in {"block", "monitor"}:
+            rule_id = verdict.get("rule_id") or "unknown"
             _log_detection(
                 action,
                 rule_id,
@@ -135,9 +170,8 @@ def check_sink(
                 token=runtime.config.zasp_token,
             )
             runtime.notify_reporter()
-
-        if action == "block":
-            raise FirewallBlockedError(rule_id=rule_id, request_id=ctx.request_id)
+            if action == "block":
+                raise FirewallBlockedError(rule_id=rule_id, request_id=ctx.request_id)
 
         return verdict
     finally:

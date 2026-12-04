@@ -48,3 +48,8 @@ def set_tenant(tenant_id: str) -> None:
 def on_block(handler: Callable[[Any], Any] | None) -> None:
     """Register (or clear) a custom handler invoked when a request is blocked."""
     get_runtime().block_handler = handler
+
+
+def shutdown(*, timeout_ms: float = 500.0) -> None:
+    """Stop background watchers and flush pending events bounded at `timeout_ms`."""
+    get_runtime().shutdown(timeout_ms=timeout_ms)

@@ -158,7 +158,8 @@ fn scan_credit_cards(text: &str, out: &mut Vec<GuardrailMatch>) {
 
         let start = i;
         let mut j = i;
-        let mut digits: Vec<u8> = Vec::with_capacity(20);
+        let mut digits = [0u8; 25];
+        let mut digit_len = 0usize;
         let mut sep: Option<u8> = None;
         let mut valid_grouping = true;
         let mut group_len = 0usize;
@@ -166,13 +167,14 @@ fn scan_credit_cards(text: &str, out: &mut Vec<GuardrailMatch>) {
         while j < n {
             let b = bytes[j];
             if b.is_ascii_digit() {
-                digits.push(b - b'0');
-                group_len += 1;
-                j += 1;
-                if digits.len() > 24 {
+                if digit_len >= 24 {
                     valid_grouping = false;
                     break;
                 }
+                digits[digit_len] = b - b'0';
+                digit_len += 1;
+                group_len += 1;
+                j += 1;
             } else if (b == b'-' || b == b' ')
                 && j + 1 < n
                 && bytes[j + 1].is_ascii_digit()
@@ -193,11 +195,12 @@ fn scan_credit_cards(text: &str, out: &mut Vec<GuardrailMatch>) {
             valid_grouping = false;
         }
 
+        let dslice = &digits[..digit_len];
         if valid_grouping
-            && (13..=19).contains(&digits.len())
+            && (13..=19).contains(&digit_len)
             && is_numeric_right_boundary(bytes, j)
-            && valid_card_issuer(&digits)
-            && luhn_valid(&digits)
+            && valid_card_issuer(dslice)
+            && luhn_valid(dslice)
         {
             out.push(GuardrailMatch {
                 rule_id: RULE_PII_CREDIT_CARD,
@@ -207,8 +210,7 @@ fn scan_credit_cards(text: &str, out: &mut Vec<GuardrailMatch>) {
                 end: j,
             });
             i = j;
-        } else if sep == Some(b'-')
-            || ((13..=19).contains(&digits.len()) && valid_card_issuer(&digits))
+        } else if sep == Some(b'-') || ((13..=19).contains(&digit_len) && valid_card_issuer(dslice))
         {
             i = j;
         } else {
@@ -307,6 +309,8 @@ fn scan_us_ssns(text: &str, out: &mut Vec<GuardrailMatch>) {
             }
         }
 
-        i += 1;
+        while i + 9 <= n && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
     }
 }

@@ -1,0 +1,161 @@
+name: compat-matrix
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-compat:
+    name: python-${{ matrix.python-version }} (${{ matrix.track }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        track: ["prev-major", "latest-major"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: compat-py-${{ matrix.python-version }}
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Build zasp-firewall native extension
+        run: |
+          python -m pip install --upgrade pip pytest jsonschema maturin httpx uvicorn
+          (cd packages/python && maturin develop --release)
+
+      - name: Install framework and driver track (${{ matrix.track }})
+        run: |
+          if [ "${{ matrix.track }}" = "prev-major" ]; then
+            python -m pip install \
+              "fastapi>=0.110,<0.116" \
+              "starlette>=0.36,<0.42" \
+              "flask>=2.3,<3.0" \
+              "django>=5.0,<6.0" \
+              "psycopg2-binary>=2.9,<3.0" \
+              "psycopg>=3.1,<4.0" \
+              "asyncpg>=0.29,<0.30" \
+              "pymysql>=1.1,<2.0" \
+              "openai>=1.50,<2.0" \
+              "anthropic>=0.40,<1.0" \
+              "boto3>=1.35,<1.37" \
+              "mcp>=1.5,<1.9"
+          else
+            DJANGO_SPEC="django>=6.0,<7.0"
+            if python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"; then
+              DJANGO_SPEC="django>=6.0,<7.0"
+            else
+              DJANGO_SPEC="django>=5.2,<6.0"
+            fi
+            python -m pip install \
+              "fastapi>=0.116,<1.0" \
+              "starlette>=0.45,<1.0" \
+              "flask>=3.0,<4.0" \
+              "${DJANGO_SPEC}" \
+              "psycopg2-binary>=2.9,<3.0" \
+              "psycopg>=3.2,<4.0" \
+              "asyncpg>=0.30,<1.0" \
+              "pymysql>=1.1,<2.0" \
+              "openai>=2.0,<5.0" \
+              "anthropic>=1.0,<4.0" \
+              "boto3>=1.38,<2.0" \
+              "mcp>=1.9,<4.0"
+          fi
+
+      - name: Run Python firewall and compatibility test suite
+        run: |
+          PYTHONPATH=. pytest packages/python/tests tools/tests/test_compat_matrix.py -q
+          zasp-firewall doctor
+
+  node-compat:
+    name: node-${{ matrix.node-version }} (${{ matrix.track }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["18", "20", "22", "24"]
+        track: ["prev-major", "latest-major"]
+        exclude:
+          # Next.js 15 & Prisma 6 require Node >= 20; Node 18 is verified on prev-major.
+          - node-version: "18"
+            track: "latest-major"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: compat-node-wasm
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install Node dependencies for track (${{ matrix.track }})
+        working-directory: packages/node
+        run: |
+          npm ci
+          if [ "${{ matrix.track }}" = "prev-major" ]; then
+            npm install --no-save \
+              "express@^4" \
+              "fastify@^4" \
+              "next@^14" \
+              "react@^18" \
+              "react-dom@^18" \
+              "pg@^8" \
+              "mysql2@^3" \
+              "better-sqlite3@^11" \
+              "prisma@^5" \
+              "@prisma/client@^5" \
+              "openai@^4" \
+              "@anthropic-ai/sdk@^0.39" \
+              "@aws-sdk/client-bedrock-runtime@^3" \
+              "@modelcontextprotocol/sdk@^1"
+          else
+            npm install --no-save \
+              "express@^5" \
+              "fastify@^5" \
+              "next@^15" \
+              "react@^19" \
+              "react-dom@^19" \
+              "pg@^8" \
+              "mysql2@^3" \
+              "better-sqlite3@^13" \
+              "prisma@^6" \
+              "@prisma/client@^6" \
+              "openai@^7" \
+              "@anthropic-ai/sdk@^1" \
+              "@aws-sdk/client-bedrock-runtime@^3" \
+              "@modelcontextprotocol/sdk@^1"
+          fi
+
+      - name: Build and run Node firewall test suite
+        working-directory: packages/node
+        run: |
+          npm run build
+          node --test test/*.test.mjs
+          node ./dist/cli.js doctor
