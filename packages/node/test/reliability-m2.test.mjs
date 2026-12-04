@@ -160,10 +160,10 @@ test("per-hook circuit breaker disables failing hook while keeping other hooks a
             requestId: "req_node_cb_shell",
             method: "POST",
             route: "/run",
-            inputs: [{ source: "body", path: "cmd", value: "; id" }],
+            inputs: [{ source: "body", path: "cmd", value: "&& id" }],
           },
           () => {
-            childProcess.execSync("echo hi; id");
+            childProcess.execSync("echo hi && id");
           },
         );
       },
@@ -204,10 +204,10 @@ test("kill switch via live config swap and env var bypasses and restores blockin
             requestId: "req_ks_base",
             method: "POST",
             route: "/run",
-            inputs: [{ source: "body", path: "cmd", value: "; id" }],
+            inputs: [{ source: "body", path: "cmd", value: "&& id" }],
           },
           () => {
-            childProcess.execSync("echo hi; id");
+            childProcess.execSync("echo hi && id");
           },
         );
       },
@@ -233,11 +233,11 @@ test("kill switch via live config swap and env var bypasses and restores blockin
         requestId: "req_ks_off",
         method: "POST",
         route: "/run",
-        inputs: [{ source: "body", path: "cmd", value: "; true" }],
+        inputs: [{ source: "body", path: "cmd", value: "&& echo done" }],
       },
       () => {
-        const out = childProcess.execSync("echo ok; true", { encoding: "utf8" });
-        assert.equal(out.trim(), "ok");
+        const out = childProcess.execSync("echo ok && echo done", { encoding: "utf8" });
+        assert.ok(out.includes("ok") && out.includes("done"));
       },
     );
 
@@ -266,10 +266,10 @@ test("kill switch via live config swap and env var bypasses and restores blockin
             requestId: "req_ks_on",
             method: "POST",
             route: "/run",
-            inputs: [{ source: "body", path: "cmd", value: "; id" }],
+            inputs: [{ source: "body", path: "cmd", value: "&& id" }],
           },
           () => {
-            childProcess.execSync("echo hi; id");
+            childProcess.execSync("echo hi && id");
           },
         );
       },

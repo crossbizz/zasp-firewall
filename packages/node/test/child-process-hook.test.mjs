@@ -166,9 +166,9 @@ test("child_process fails open when core throws unexpected error", () => {
         requestId: "req_cp_fault",
         method: "GET",
         route: "/echo",
-        inputs: [{ source: "query", path: "host", value: "ok; echo injected" }],
+        inputs: [{ source: "query", path: "host", value: "ok && echo injected" }],
       },
-      () => execSync("echo ok; echo injected", { encoding: "utf8" }),
+      () => execSync("echo ok && echo injected", { encoding: "utf8" }),
     );
     assert.ok(out.includes("injected"));
   } finally {
