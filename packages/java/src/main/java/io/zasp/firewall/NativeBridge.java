@@ -86,8 +86,16 @@ final class NativeBridge {
     }
 
     static NativeBridge load(Path explicitLibraryPath) {
+        if (explicitLibraryPath != null) {
+            if (!Files.isRegularFile(explicitLibraryPath)) {
+                throw new UnsatisfiedLinkError("Native library not found: " + explicitLibraryPath);
+            }
+            SymbolLookup lookup = SymbolLookup.libraryLookup(
+                    explicitLibraryPath.toAbsolutePath(), Arena.global());
+            return new NativeBridge(lookup);
+        }
         SymbolLookup lookup;
-        Path resolved = resolveLibraryPath(explicitLibraryPath);
+        Path resolved = resolveConfiguredLibraryPath();
         if (resolved != null) {
             lookup = SymbolLookup.libraryLookup(resolved, Arena.global());
         } else {
@@ -97,10 +105,7 @@ final class NativeBridge {
         return new NativeBridge(lookup);
     }
 
-    private static Path resolveLibraryPath(Path explicit) {
-        if (explicit != null && Files.isRegularFile(explicit)) {
-            return explicit.toAbsolutePath();
-        }
+    private static Path resolveConfiguredLibraryPath() {
         String prop = System.getProperty("zasp.ffi.library.path");
         if (prop != null && !prop.isBlank()) {
             Path p = Path.of(prop.trim());
