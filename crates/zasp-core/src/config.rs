@@ -187,6 +187,10 @@ fn default_max_payload_scan_bytes() -> usize {
     DEFAULT_MAX_PAYLOAD_SCAN_BYTES
 }
 
+fn default_ml_injection_threshold_bps() -> u16 {
+    crate::ml_policy::DEFAULT_ML_INJECTION_THRESHOLD_BPS
+}
+
 /// Validation or deserialization failure for a `Config`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
@@ -195,6 +199,7 @@ pub enum ConfigError {
     InvalidBufferCapacity,
     InvalidHeartbeatInterval,
     InvalidPayloadScanBudget,
+    InvalidMlThreshold,
 }
 
 impl fmt::Display for ConfigError {
@@ -205,6 +210,9 @@ impl fmt::Display for ConfigError {
             Self::InvalidBufferCapacity => write!(f, "event_buffer_capacity must be >= 1"),
             Self::InvalidHeartbeatInterval => write!(f, "heartbeat_seconds must be >= 5"),
             Self::InvalidPayloadScanBudget => write!(f, "max_payload_scan_bytes must be >= 1"),
+            Self::InvalidMlThreshold => {
+                write!(f, "ml_injection_threshold_bps must be in 1..=10000")
+            }
         }
     }
 }
@@ -240,6 +248,8 @@ pub struct Config {
     pub max_payload_scan_bytes: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_result_injection_mode: Option<RuleMode>,
+    #[serde(default = "default_ml_injection_threshold_bps")]
+    pub ml_injection_threshold_bps: u16,
 }
 
 impl Default for Config {
@@ -257,6 +267,10 @@ impl Default for Config {
         for rule_id in crate::mcp::ALL_MCP_RULES {
             rules.insert(rule_id.to_string(), RulePolicy::new(RuleMode::Block));
         }
+        rules.insert(
+            crate::ml_policy::ML_PROMPT_INJECTION_RULE_ID.to_string(),
+            RulePolicy::new(RuleMode::Monitor),
+        );
         Self {
             schema: default_schema(),
             version: 0,
@@ -271,6 +285,7 @@ impl Default for Config {
             check_deadline_ms: DEFAULT_CHECK_DEADLINE_MS,
             max_payload_scan_bytes: DEFAULT_MAX_PAYLOAD_SCAN_BYTES,
             tool_result_injection_mode: None,
+            ml_injection_threshold_bps: default_ml_injection_threshold_bps(),
         }
     }
 }
@@ -297,6 +312,9 @@ impl Config {
         }
         if self.max_payload_scan_bytes == 0 {
             return Err(ConfigError::InvalidPayloadScanBudget);
+        }
+        if self.ml_injection_threshold_bps == 0 || self.ml_injection_threshold_bps > 10_000 {
+            return Err(ConfigError::InvalidMlThreshold);
         }
         Ok(())
     }

@@ -44,11 +44,17 @@ import {
   type HookStatus,
   getRuntime,
 } from "./runtime.js";
+import {
+  type CoreVerdict,
+  WasmCoreEngine,
+  type WireMlScoreRequest,
+} from "./wasm.js";
 
 export {
   FirewallBlockedError,
   HOOK_COMPATIBILITY_TABLE,
   HookCircuitBreaker,
+  WasmCoreEngine,
   attachFastifyHooks,
   checkHookCompatibility,
   detectPackageVersion,
@@ -74,6 +80,7 @@ export {
 export type {
   BlockHandler,
   CircuitBreakerOptions,
+  CoreVerdict,
   FaultInjector,
   HookCompatCheckOptions,
   HookCompatResult,
@@ -81,6 +88,7 @@ export type {
   HookState,
   HookStatus,
   RequestContextInit,
+  WireMlScoreRequest,
 };
 
 export const VERSION = "0.1.0";

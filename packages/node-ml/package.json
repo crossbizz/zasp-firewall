@@ -1,0 +1,36 @@
+{
+  "name": "@zasp/firewall-ml",
+  "version": "0.1.0",
+  "description": "Optional offline ONNX prompt-injection classifier for @zasp/firewall (runs in worker_threads)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "model"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "onnxruntime-node": "^1.20.0"
+  },
+  "peerDependencies": {
+    "@zasp/firewall": ">=0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@zasp/firewall": "file:../node",
+    "typescript": "^5.7.0"
+  }
+}

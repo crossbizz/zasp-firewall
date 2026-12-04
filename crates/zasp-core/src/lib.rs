@@ -17,6 +17,7 @@ pub mod input;
 pub mod ip_classify;
 pub mod matcher;
 pub mod mcp;
+pub mod ml_policy;
 pub mod shell_lexer;
 pub mod sink;
 pub mod sql_lexer;
@@ -33,6 +34,9 @@ pub use mcp::{
     McpConfig, McpEvaluationOutcome, McpListToolsOutcome, McpToolListDecision, McpToolListItem,
     McpToolListRequest, McpToolRequest, RegistryEntry, RegistryStatus, RolePolicy, ToolRiskClass,
     UnapprovedServerPolicy,
+};
+pub use ml_policy::{
+    MlScoreRequest, DEFAULT_ML_INJECTION_THRESHOLD_BPS, ML_PROMPT_INJECTION_RULE_ID,
 };
 pub use verdict::{Action, InputMatchRef, Verdict};
 

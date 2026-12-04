@@ -11,6 +11,9 @@ license = { text = "Apache-2.0" }
 dependencies = []
 
 [project.optional-dependencies]
+ml = [
+    "onnxruntime>=1.17,<2",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.9",

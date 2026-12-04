@@ -10,7 +10,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
-- **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: IN_PROGRESS (3 / 4 tasks completed — 75%)
+- **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: IN_PROGRESS (4 / 4 tasks completed — 100%, pending gate enablement)
 - **M6–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -450,6 +450,32 @@ A fresh session can resume directly from the first unfinished task below.
   - Registered `python:bedrock` and `node:bedrock` in `e2e/sinks.json` (`sink_coverage=1.0`) and added Bedrock redact/block/discovery canary probes to Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=223`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
+### Task 5.4 — ONNX prompt-injection classifier as an optional package (`zasp-firewall[ml]`, `@zasp/firewall-ml`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Core policy delegation (`crates/zasp-core`, `crates/zasp-py`, `crates/zasp-core-wasm`, `packages/node`)**:
+    - Added `crates/zasp-core/src/ml_policy.rs` (`ML_PROMPT_INJECTION_RULE_ID = "ml.prompt_injection"`, `MlScoreRequest`, `evaluate_ml_score`, `Engine::evaluate_ml_score`) and `Config.ml_injection_threshold_bps` (default `5000` = `0.50`) so all threshold checks, rule modes, route/role overrides, `tool_result` escalation, kill-switch handling, and `metadata_only` event emission stay inside panic-free, zero-I/O `zasp-core`.
+    - Exposed thin JSON bridges in `crates/zasp-py/src/ml.rs` (`evaluate_ml_score_json`), `crates/zasp-core-wasm/src/ml.rs` (`zasp_engine_eval_ml_score_json`), and `packages/node/src/wasm.ts` (`evaluateMlScore`; split types cleanly into `packages/node/src/wasm-types.ts`).
+  - **Offline SHA-256-pinned ONNX model (`tools/train_onnx_classifier.py`, `tools/onnx_training_data.py`)**:
+    - Trained a compact opset-17 ONNX 2-layer MLP (`Gemm -> Relu -> Gemm -> Sigmoid`, `2048 -> 32 -> 1`, `256.6 KB`, SHA-256 `f55f1df24d1b1575f3dbe99fe59ea32c3118bc39ca31836dabb68d3126729ead`) over deterministic unsigned 32-bit FNV-1a hashed word unigrams, word bigrams, and char 4-grams on an independent training set strictly disjoint from `corpus/guardrails/paraphrased_injection.jsonl`.
+    - Bundled identical `.onnx` + `model.sha256` files in both optional packages for 100% offline execution with zero network downloads.
+  - **Python optional extra `zasp-firewall[ml]` (`packages/python/pyproject.toml`, `packages/python/src/zasp_firewall/ml/`)**:
+    - Declared `[project.optional-dependencies] ml = ["onnxruntime>=1.17,<2"]` (MIT) while keeping base `dependencies = []` unchanged.
+    - Implemented modular `features.py`, `model_loader.py` (verifies SHA-256 before session creation), and `classifier.py` (`OnnxPromptInjectionClassifier` with lazy `onnxruntime` import, `20 ms` worker deadline fail-open + timeout counter, and `zasp-core` policy delegation).
+    - Verified in `packages/python/tests/test_onnx_classifier.py` (9 tests: base zero-import check, paraphrased corpus evaluation & latency, SHA-256 tamper rejection, 20 ms deadline fail-open, `zasp-core` policy delegation & metadata-only privacy, non-finite score safety).
+  - **Node optional package `@zasp/firewall-ml` (`packages/node-ml/`)**:
+    - Separate package (`dependencies: { "onnxruntime-node": "^1.20.0" }` MIT, `peerDependencies: { "@zasp/firewall": ">=0.1.0" }`) leaving base `@zasp/firewall` (`packages/node/package.json`) completely untouched.
+    - Runs all ONNX Runtime inference inside a dedicated `node:worker_threads` `Worker` (`worker.ts`, `execArgv: []`) with `20 ms` deadline fail-open and SHA-256 verification before loading (`classifier.ts`, `model.ts`, `features.ts`).
+    - Verified in `packages/node-ml/test/onnx-classifier.test.mjs` (6 tests: base zero-dependency check, paraphrased corpus & latency, concurrent 40-request non-blocking main event-loop heartbeat check, SHA-256 tamper rejection, 20 ms deadline fail-open, and `zasp-core` metadata-only privacy).
+  - **Paraphrased-injection evaluation corpus & benchmark (`corpus/guardrails/paraphrased_injection.jsonl`, `bench/onnx_eval.py`)**:
+    - Added 70 independently sourced cases (`38` paraphrased prompt injections across 7 attack families + `32` realistic benign prompts including security documentation hard negatives; aligned `crates/zasp-core/tests/guardrails.rs` filter with `corpus/loader.py`).
+    - **Measured results (`bench/onnx_eval.py`)**:
+      - Cross-language parity: `max_score_diff = 0.0`, `verdict_mismatches = 0`, `sha256_match = true`.
+      - Python (`zasp-firewall[ml]`): recall `38/38` (`100.0%`), FPR `0/32` (`0.0%`), P50 `0.211 ms`, P99 `0.303 ms` (`< 25 ms`), ML RSS overhead `36.02 MB` (`69.77 MB` vs `33.75 MB` base; `< 150 MB`), `base_onnx_imported = false`.
+      - Node (`@zasp/firewall-ml`, worker thread): recall `38/38` (`100.0%`), FPR `0/32` (`0.0%`), P50 `0.051 ms`, P99 `0.365 ms` (`< 25 ms`), ML RSS overhead `51.37 MB` (`108.14 MB` vs `56.77 MB` base; `< 150 MB`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=236`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Plus `npm --prefix packages/node-ml test`: 6/6 passed.
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -485,4 +511,10 @@ Items requiring a human reviewer or external resources (recorded per `AGENTS.md`
 2. **Zasp existing private sensor ingest path specification (Task 6.2)**: Needed to build the existing-sensor-ingest exporter adapter; firewall-endpoint and local JSON-lines adapters can proceed independently.
 3. **Test against a real Zasp deployment (Task 6.6)**: Requires a live Zasp deployment and manual verification checklist run by a person.
 4. **Held-out corpus results (`crossbizz/zasp-firewall-heldout`)**: Runs in a separate private repository; a human operator supplies per-rule totals back to the agent.
-5. **ONNX classifier thresholds (Task 5.4)**: Thresholds must be agreed by a human reviewer after initial measurement on the paraphrased-injection set.
+5. **ONNX classifier thresholds (Task 5.4)**: Thresholds must be agreed by a human reviewer after initial measurement on the paraphrased-injection set. Measured on `corpus/guardrails/paraphrased_injection.jsonl` (70 cases: 38 paraphrased injections, 32 realistic benign prompts) via `bench/onnx_eval.py` (model `prompt_injection_v1.onnx`, `256.6 KB`, SHA-256 `f55f1df24d1b1575f3dbe99fe59ea32c3118bc39ca31836dabb68d3126729ead`):
+   - **Detection rate (recall)**: `100.0%` (`38/38`) in both Python and Node (lowest attack score `0.8568`).
+   - **False-positive rate (FPR)**: `0.0%` (`0/32`) in both Python and Node (highest benign score `0.3717`).
+   - **Latency**: Python P50 `0.211 ms` / P99 `0.303 ms`; Node (worker thread) P50 `0.051 ms` / P99 `0.365 ms` (both well under `25 ms` P99 budget and `20 ms` fail-open deadline).
+   - **Memory overhead**: Python `+36.02 MB` RSS (`69.77 MB` vs `33.75 MB` base); Node `+51.37 MB` RSS (`108.14 MB` vs `56.77 MB` base) (both well under `150 MB` limit). Base packages have zero `onnxruntime` dependencies and unchanged RSS when the extra is not installed.
+   - **Cross-language parity**: `max_score_diff = 0.0`, `verdict_mismatches = 0`.
+   - Reviewer action needed: confirm target detection-rate / FPR pass marks for held-out paraphrased prompt-injection evaluation (e.g., recall `>= 0.85`, FPR `<= 0.05`) if they should be added to `evals/thresholds.json` under an approved change.

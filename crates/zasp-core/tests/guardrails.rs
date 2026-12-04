@@ -14,6 +14,7 @@ use zasp_core::{Action, Engine, SinkKind};
 #[derive(Debug, Deserialize)]
 struct GuardrailCorpusCase {
     id: String,
+    rule: String,
     dialect: Option<String>,
     payload: String,
     expected: String,
@@ -40,7 +41,13 @@ fn load_guardrail_corpus() -> Result<Vec<GuardrailCorpusCase>, String> {
             }
             let case: GuardrailCorpusCase =
                 serde_json::from_str(trimmed).map_err(|e| format!("parse json: {e}"))?;
-            cases.push(case);
+            if case.rule == "guardrails"
+                || case.rule.starts_with("pii.")
+                || case.rule.starts_with("secret.")
+                || case.rule.starts_with("injection.")
+            {
+                cases.push(case);
+            }
         }
     }
     Ok(cases)

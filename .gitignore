@@ -3,6 +3,7 @@
 **/target/
 /dist/
 packages/node/dist/
+packages/node-ml/dist/
 crates/zasp-core-wasm/pkg/
 
 # Evaluation reports (generated locally)

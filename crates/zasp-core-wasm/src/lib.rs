@@ -3,8 +3,10 @@
 //! Type conversion and handle management ONLY; zero detection logic lives here.
 
 mod mcp;
+mod ml;
 mod stream;
 pub use mcp::{zasp_engine_authorize_mcp_json, zasp_engine_eval_mcp_list_json};
+pub use ml::zasp_engine_eval_ml_score_json;
 pub use stream::{zasp_stream_finish, zasp_stream_free, zasp_stream_new, zasp_stream_push};
 
 use serde::Deserialize;

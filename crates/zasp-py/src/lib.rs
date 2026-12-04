@@ -1,6 +1,7 @@
 //! Thin PyO3 bindings for `zasp-core` (type conversion only; zero detection logic).
 
 mod mcp;
+mod ml;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -275,6 +276,10 @@ impl PyEngine {
 
     fn evaluate_mcp_tool_list_json(&self, request_json: &str) -> PyResult<String> {
         run_guarded(|| mcp::evaluate_mcp_tool_list_json(&self.inner, request_json))
+    }
+
+    fn evaluate_ml_score_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| ml::evaluate_ml_score_json(&self.inner, request_json))
     }
 
     fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {
