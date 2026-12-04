@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use zasp_core::event::{ActorInfo, RequestInfo};
 use zasp_core::{
     Action, CheckRequest, Config, Engine, InputSet, InputSource, ScanDirection, ScanTextRequest,
-    SinkKind, Verdict,
+    SinkKind, StreamChunkResult, StreamScanner, Verdict,
 };
 
 fn action_to_str(action: Action) -> &'static str {
@@ -20,6 +20,36 @@ fn action_to_str(action: Action) -> &'static str {
 
 fn verdict_to_json(verdict: &Verdict) -> String {
     serde_json::to_string(verdict).unwrap_or_else(|_| r#"{"action":"allow"}"#.to_string())
+}
+
+fn stream_result_to_json(res: &StreamChunkResult) -> String {
+    serde_json::to_string(res)
+        .unwrap_or_else(|_| r#"{"output":"","action":"allow","redacted":false}"#.to_string())
+}
+
+/// Stateful Rust streaming guardrail scanner exposed to Python.
+#[pyclass(name = "StreamScanner")]
+struct PyStreamScanner {
+    inner: StreamScanner,
+}
+
+#[pymethods]
+impl PyStreamScanner {
+    fn push_chunk(&mut self, chunk: &str) -> PyResult<String> {
+        run_guarded(|| Ok(stream_result_to_json(&self.inner.push_chunk(chunk))))
+    }
+
+    fn finish(&mut self) -> PyResult<String> {
+        run_guarded(|| Ok(stream_result_to_json(&self.inner.finish())))
+    }
+
+    fn is_blocked(&self) -> PyResult<bool> {
+        run_guarded(|| Ok(self.inner.is_blocked()))
+    }
+
+    fn detected_rules(&self) -> PyResult<Vec<String>> {
+        run_guarded(|| Ok(self.inner.detected_rules().to_vec()))
+    }
 }
 
 fn run_guarded<T, F>(f: F) -> PyResult<T>
@@ -226,6 +256,17 @@ impl PyEngine {
         })
     }
 
+    #[pyo3(signature = (direction="output"))]
+    fn new_stream_scanner(&self, direction: &str) -> PyResult<PyStreamScanner> {
+        run_guarded(|| {
+            Ok(PyStreamScanner {
+                inner: self
+                    .inner
+                    .new_stream_scanner(ScanDirection::parse(direction)),
+            })
+        })
+    }
+
     fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {
         run_guarded(|| {
             let batch = self.inner.drain_event_batch(instance_id, max_events);
@@ -271,6 +312,7 @@ fn check_stub(
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEngine>()?;
+    m.add_class::<PyStreamScanner>()?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(check_stub, m)?)?;
     Ok(())

@@ -2,6 +2,9 @@
 //!
 //! Type conversion and handle management ONLY; zero detection logic lives here.
 
+mod stream;
+pub use stream::{zasp_stream_finish, zasp_stream_free, zasp_stream_new, zasp_stream_push};
+
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::slice;
@@ -17,7 +20,7 @@ static NEXT_HANDLE: AtomicU32 = AtomicU32::new(1);
 static ENGINES: OnceLock<Mutex<BTreeMap<u32, Engine>>> = OnceLock::new();
 static LAST_RESULT: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
 
-fn engines() -> &'static Mutex<BTreeMap<u32, Engine>> {
+pub(crate) fn engines() -> &'static Mutex<BTreeMap<u32, Engine>> {
     ENGINES.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
@@ -25,7 +28,7 @@ fn last_result() -> &'static Mutex<Vec<u8>> {
     LAST_RESULT.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-fn set_result(bytes: Vec<u8>) -> i32 {
+pub(crate) fn set_result(bytes: Vec<u8>) -> i32 {
     let len = bytes.len() as i32;
     let mut guard = match last_result().lock() {
         Ok(g) => g,
@@ -35,7 +38,7 @@ fn set_result(bytes: Vec<u8>) -> i32 {
     len
 }
 
-fn read_utf8<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
+pub(crate) fn read_utf8<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     if len == 0 {
         return Some("");
     }

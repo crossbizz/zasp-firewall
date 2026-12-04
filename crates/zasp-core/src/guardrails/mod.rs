@@ -9,6 +9,9 @@ pub mod pii;
 mod pii_contact;
 pub mod secrets;
 mod secrets_api;
+pub mod stream;
+
+pub use stream::{StreamChunkResult, StreamScanner};
 
 use crate::config::{Config, RuleMode};
 use crate::event::{ActorInfo, EventCategory, RequestInfo, Severity};
@@ -142,7 +145,7 @@ pub fn is_injection_rule(rule_id: &str) -> bool {
     )
 }
 
-fn severity_rank(sev: Severity) -> u8 {
+pub(crate) fn severity_rank(sev: Severity) -> u8 {
     match sev {
         Severity::Critical => 0,
         Severity::High => 1,
@@ -152,7 +155,7 @@ fn severity_rank(sev: Severity) -> u8 {
     }
 }
 
-fn rule_priority(rule_id: &str) -> u8 {
+pub(crate) fn rule_priority(rule_id: &str) -> u8 {
     match rule_id {
         RULE_SECRET_PRIVATE_KEY => 0,
         RULE_SECRET_AWS_ACCESS_KEY => 1,
@@ -264,7 +267,7 @@ pub fn collect_raw_matches(direction: ScanDirection, text: &str) -> Vec<Guardrai
 }
 
 /// Select non-overlapping spans deterministically: earliest start, longest span, highest priority.
-fn select_non_overlapping(mut spans: Vec<GuardrailMatch>) -> Vec<GuardrailMatch> {
+pub(crate) fn select_non_overlapping(mut spans: Vec<GuardrailMatch>) -> Vec<GuardrailMatch> {
     spans.sort_by(|a, b| {
         a.start
             .cmp(&b.start)
@@ -307,7 +310,10 @@ pub fn apply_redactions(text: &str, spans: &[GuardrailMatch]) -> String {
     out
 }
 
-fn primary_match(matches: &[EvaluatedMatch], target_mode: RuleMode) -> Option<&GuardrailMatch> {
+pub(crate) fn primary_match(
+    matches: &[EvaluatedMatch],
+    target_mode: RuleMode,
+) -> Option<&GuardrailMatch> {
     matches
         .iter()
         .filter(|m| m.mode == target_mode)

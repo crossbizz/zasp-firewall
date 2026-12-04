@@ -8,7 +8,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3. AI guardrails**: IN_PROGRESS (1 / 5 tasks completed — 20%)
+- **M3. AI guardrails**: IN_PROGRESS (2 / 5 tasks completed — 40%)
 - **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -280,6 +280,15 @@ A fresh session can resume directly from the first unfinished task below.
   - Sourced corpus of 105 cases in `corpus/guardrails/` (`pii.jsonl`, `secrets.jsonl`, `injection.jsonl`) covering all 11 rules + realistic benign vectors; updated `corpus/loader.py`, `corpus/runner.py`, and `corpus/tests/test_corpus.py`.
   - Unit & property tests in `crates/zasp-core/tests/guardrails.rs` (5 tests) and `crates/zasp-core/tests/guardrail_properties.rs` (4 tests: 5,000 Luhn-invalid cards untouched, 2,000 Luhn-valid cards redacted, 1,000 idempotent redactions, 3,000 benign prose sentences).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=160` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS, `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct guardrail corpus runs: `attacks=67/67` (`precision=1.0000`, `recall=1.0000`, `fp=0/38`), parity `checked=105 mismatches=0`.
+
+### Task 3.2 — Core: streaming scanner that holds back enough trailing bytes to match across chunks
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Stateful streaming guardrail scanner in `crates/zasp-core/src/guardrails/stream.rs` (`StreamScanner`, `StreamChunkResult`, `Engine::new_stream_scanner`) with UTF-8-safe 256-byte trailing holdback, 64-byte lookbehind context prefix, bounded token-boundary walkback, dynamic PEM `-----BEGIN ... PRIVATE KEY-----` block holdback, and arbitrary raw byte framing (`push_bytes`) without splitting multi-byte UTF-8 codepoints.
+  - Cross-language streaming bindings: PyO3 `StreamScanner` (`crates/zasp-py/src/lib.rs`), WASM handle ABI (`crates/zasp-core-wasm/src/stream.rs`: `zasp_stream_new`, `zasp_stream_push`, `zasp_stream_finish`, `zasp_stream_free`), and Node wrapper `WasmStreamScanner` (`packages/node/src/wasm.ts`).
+  - Exhaustive boundary tests in `crates/zasp-core/tests/stream_scanner.rs`, `packages/python/tests/test_stream_scanner.py`, and `packages/node/test/stream-scanner.test.mjs` verifying every single char split boundary (`1..len`), 1/2/3/5/7-char chunks, 1-byte raw UTF-8 splits, incremental emission on >1.5 KB streams, and 250 randomized multi-chunk splits are byte-identical to non-streamed `scan_guardrails()`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=167`, `core_safety_violations=0`, `package_detector_violations=0`), `g1_detection` PASS, `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

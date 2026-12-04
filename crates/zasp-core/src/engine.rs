@@ -244,6 +244,11 @@ impl Engine {
         outcome.verdict
     }
 
+    /// Create a stateful streaming guardrail scanner backed by the current engine policy.
+    pub fn new_stream_scanner(&self, direction: ScanDirection) -> crate::guardrails::StreamScanner {
+        crate::guardrails::StreamScanner::new(self.config(), direction)
+    }
+
     /// Convenience helper for argument-vector shell execution checks without a shell.
     pub fn check_shell_argv(&self, inputs: &[&str], argv: &[String], payload: &str) -> Verdict {
         if inputs.is_empty() || (payload.is_empty() && argv.is_empty()) {

@@ -24,7 +24,7 @@ pub mod verdict;
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
 pub use engine::{CheckRequest, Engine, SinkKind};
 pub use event::{AiInfo, Event, EventBatch, EventBuffer, EventCategory, Severity, SinkInfo};
-pub use guardrails::{ScanDirection, ScanTextRequest};
+pub use guardrails::{ScanDirection, ScanTextRequest, StreamChunkResult, StreamScanner};
 pub use input::{InputEntry, InputSet, InputSource};
 pub use verdict::{Action, InputMatchRef, Verdict};
 
