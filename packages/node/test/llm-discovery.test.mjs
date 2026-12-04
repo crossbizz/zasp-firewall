@@ -30,7 +30,7 @@ function findPython() {
 }
 
 async function startMockZasp(token) {
-  const child = spawn(findPython(), ["-m", "tools.mock_zasp", "--port", "0", "--token", token], {
+  const child = spawn(findPython(), ["-u", "-m", "tools.mock_zasp", "--port", "0", "--token", token], {
     cwd: REPO_ROOT,
     env: { ...process.env, PYTHONPATH: REPO_ROOT },
     stdio: ["ignore", "pipe", "pipe"],
@@ -80,7 +80,7 @@ async function startMockZasp(token) {
       let buf = "";
       const timer = setTimeout(
         () => reject(new Error(`mock_zasp startup timeout (stdout=${buf}, stderr=${errBuf})`)),
-        10_000,
+        20_000,
       );
       child.stdout.on("data", (chunk) => {
         buf += chunk.toString("utf8");
