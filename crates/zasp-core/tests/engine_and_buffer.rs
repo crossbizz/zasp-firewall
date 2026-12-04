@@ -91,6 +91,7 @@ fn engine_config_swap_updates_policy_and_rejects_invalid_config() {
     updated.overrides.push(PolicyOverride {
         match_criteria: OverrideMatch {
             route: Some("/internal/reports".to_string()),
+            method: None,
             rule_id: Some("sql_injection".to_string()),
             service: None,
             role: None,

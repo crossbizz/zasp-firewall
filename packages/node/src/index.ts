@@ -48,12 +48,15 @@ import {
   type CoreVerdict,
   WasmCoreEngine,
   type WireMlScoreRequest,
+  validatePolicyToml,
 } from "./wasm.js";
+import { PolicyWatcher } from "./policy-watcher.js";
 
 export {
   FirewallBlockedError,
   HOOK_COMPATIBILITY_TABLE,
   HookCircuitBreaker,
+  PolicyWatcher,
   WasmCoreEngine,
   attachFastifyHooks,
   checkHookCompatibility,
@@ -73,6 +76,7 @@ export {
   parseSemver,
   runWithContext,
   setFaultInjector,
+  validatePolicyToml,
   zaspExpressErrorMiddleware,
   zaspExpressMiddleware,
   zaspFastifyPlugin,
@@ -101,6 +105,7 @@ export function protect(): void {
   }
   runtime.reloadEnvConfig();
   installNodeModuleHooks();
+  runtime.startPolicyWatcher();
   runtime.startReporter();
   runtime.protected = true;
   runtime.logStartup();

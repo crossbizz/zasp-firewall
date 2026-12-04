@@ -12,6 +12,9 @@ export interface AgentConfig {
   disabled: boolean;
   reportingMode: "metadata_only" | "full";
   checkDeadlineMs: number;
+  policyFile: string | undefined;
+  explicitEnvMode: FirewallMode | undefined;
+  logFile: string | undefined;
 }
 
 const VALID_MODES = new Set<string>(["block", "monitor", "off"]);
@@ -28,10 +31,11 @@ function parseDeadlineMs(raw: string | undefined): number {
 }
 
 export function loadAgentConfigFromEnv(): AgentConfig {
-  const rawMode = (process.env.ZASP_FIREWALL_MODE ?? "block").trim().toLowerCase();
-  const mode: FirewallMode = VALID_MODES.has(rawMode)
+  const rawMode = (process.env.ZASP_FIREWALL_MODE ?? "").trim().toLowerCase();
+  const explicitEnvMode: FirewallMode | undefined = VALID_MODES.has(rawMode)
     ? (rawMode as FirewallMode)
-    : "block";
+    : undefined;
+  const mode: FirewallMode = explicitEnvMode ?? "block";
   const rawDisabled = (process.env.ZASP_FIREWALL_DISABLED ?? "").trim().toLowerCase();
   const disabled = rawDisabled === "1" || rawDisabled === "true" || rawDisabled === "yes";
   const service =
@@ -39,6 +43,8 @@ export function loadAgentConfigFromEnv(): AgentConfig {
   const zaspUrl = (process.env.ZASP_URL ?? "").trim() || undefined;
   const zaspToken = (process.env.ZASP_TOKEN ?? "").trim() || undefined;
   const checkDeadlineMs = parseDeadlineMs(process.env.ZASP_CHECK_DEADLINE_MS);
+  const policyFile = (process.env.ZASP_FIREWALL_POLICY_FILE ?? "").trim() || undefined;
+  const logFile = (process.env.ZASP_FIREWALL_LOG_FILE ?? "").trim() || undefined;
 
   return {
     mode,
@@ -48,6 +54,9 @@ export function loadAgentConfigFromEnv(): AgentConfig {
     disabled,
     reportingMode: "metadata_only",
     checkDeadlineMs,
+    policyFile,
+    explicitEnvMode,
+    logFile,
   };
 }
 

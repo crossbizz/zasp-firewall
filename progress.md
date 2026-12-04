@@ -11,7 +11,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
-- **M6–M9**: TODO
+- **M6. Reporting and developer experience**: IN_PROGRESS (1 / 5 implementable tasks completed; Task 6.6 BLOCKED on human checklist)
+- **M7–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -481,6 +482,23 @@ A fresh session can resume directly from the first unfinished task below.
 - **Timestamp**: 2026-12-04
 - **What was enabled**: Flipped `g2_performance.onnx.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes; `g2_performance.enabled` remains `false` until M7 Task 7.1).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=236`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Plus `npm --prefix packages/node-ml test` (6/6 passed) and `bench/onnx_eval.py` (Python P99 `0.303 ms` / `+36.02 MB`, Node P99 `0.365 ms` / `+51.37 MB`, recall `100%`, FPR `0%`, `max_score_diff=0.0`).
+
+## Milestone M6: Reporting and developer experience
+
+### Task 6.1 — Policy: built-in defaults, policy file, reload on change, invalid file rejected with the previous policy kept
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Core TOML policy parser & strict compiler (`crates/zasp-core`)**:
+    - Added zero-dependency, panic-free, zero-I/O TOML parser (`crates/zasp-core/src/toml_parser/{mod,strings,tree}.rs`) and strict `zasp-firewall.toml` policy compiler (`crates/zasp-core/src/policy_toml/{mod,mcp,helpers}.rs`) compiling to `wasm32-unknown-unknown` with zero `unwrap`/`expect`/`panic!`/`unsafe`.
+    - Parses & validates `[firewall]` mode/version/kill_switch, `[rules]` per-rule overrides, `[guardrails]` (including `tool_result_injection_mode` and `ml_injection_threshold`), `[[exceptions]]`/`[[overrides]]` (including HTTP `method` matching in `OverrideMatch::matches_with_method` and `Config::effective_mode_with_method`), `[mcp]` (`unapproved_servers`, `[[mcp.registry]]`, `[mcp.roles.*]`, `denied_tool_risks`, `max_risk`), `[reporting]` (`mode`, `heartbeat_seconds`, `file_path`/`log_file`), and `[limits]`.
+    - Exposed `Engine::apply_policy_toml`, `Engine::apply_policy_toml_with_fallback`, `Engine::config_json`, and `validate_policy_toml` across `crates/zasp-py`, `crates/zasp-core-wasm`, and `packages/node/src/wasm.ts`. Invalid TOML or schema values return structured `PolicyError` while keeping the previous `Arc<Config>` untouched.
+  - **Live policy-file watching in Python and Node**:
+    - Added fork-safe `PolicyWatcher` in Python (`packages/python/src/zasp_firewall/policy_watcher.py`) and `unref()`'d / hook-bypassed `PolicyWatcher` in Node (`packages/node/src/policy-watcher.ts`), resolving `ZASP_FIREWALL_POLICY_FILE` or `./zasp-firewall.toml`, respecting explicit `ZASP_FIREWALL_MODE` fallback precedence, tracking policy source/hash/errors/reloads on `FirewallRuntime`, and starting automatically in `protect()`.
+    - Tests in `crates/zasp-core/tests/policy_toml.rs` (3 tests), `packages/python/tests/test_policy_reload.py` (2 tests), and `packages/node/test/policy-reload.test.mjs` (2 tests).
+  - **Gate 6 standalone & live-reload runner (`e2e/standalone/`)**:
+    - Built `e2e/standalone/run.py`, `python_standalone_probe.py`, and `node_outbound_guard.mjs` testing standalone no-token enforcement (`0` outbound connections) and live `block -> monitor -> invalid TOML (kept) -> block` reload in both running Python FastAPI and Node Express apps. Direct run: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=243`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

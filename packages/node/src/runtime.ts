@@ -1,11 +1,14 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { HookCircuitBreaker } from "./circuit-breaker.js";
 import {
   type AgentConfig,
+  type FirewallMode,
   buildCoreConfigJson,
   loadAgentConfigFromEnv,
   logSafe,
 } from "./config.js";
+import { runBypassingHooks } from "./context.js";
 import {
   type DiscoveredMcpServer,
   type DiscoveredModel,
@@ -13,6 +16,11 @@ import {
   type InventoryPayload,
   type McpTransport,
 } from "./discovery.js";
+import {
+  PolicyWatcher,
+  resolvePolicyFilePath,
+  sha256Text,
+} from "./policy-watcher.js";
 import { EventReporter } from "./reporter.js";
 import { type CoreEventBatch, WasmCoreEngine } from "./wasm.js";
 
@@ -47,10 +55,20 @@ export class FirewallRuntime {
   public checksTimedOut = 0;
   public readonly circuitBreaker = new HookCircuitBreaker();
   public readonly discovery = new DiscoveryTracker();
+  public effectiveMode: FirewallMode =
+    this.config.disabled || this.config.mode === "off" ? "off" : this.config.mode;
+  public policySource = "defaults";
+  public policyHash = "";
+  public policyLastError: string | undefined;
+  public policyErrorCount = 0;
+  public policyReloadCount = 0;
+  public reportingFilePath: string | undefined = this.config.logFile;
+  public heartbeatSeconds = 60;
   private killSwitchActive = this.config.disabled || this.config.mode === "off";
   private checkDeadlineMs = this.config.checkDeadlineMs;
   private engineInstance: WasmCoreEngine | undefined;
   private reporterInstance: EventReporter | undefined;
+  private policyWatcher: PolicyWatcher | undefined;
 
   public get engine(): WasmCoreEngine | undefined {
     if (!this.engineInstance) {
@@ -73,19 +91,39 @@ export class FirewallRuntime {
     this.config = loadAgentConfigFromEnv();
     this.killSwitchActive = this.config.disabled || this.config.mode === "off";
     this.checkDeadlineMs = this.config.checkDeadlineMs;
+    this.effectiveMode = this.killSwitchActive ? "off" : this.config.mode;
+    this.policySource = "defaults";
+    this.policyLastError = undefined;
+    this.reportingFilePath = this.config.logFile;
+    this.heartbeatSeconds = 60;
+    const baseJson = buildCoreConfigJson(this.config);
+    this.policyHash = sha256Text(baseJson);
     const eng = this.engine;
     if (eng) {
-      eng.swapConfigJson(buildCoreConfigJson(this.config));
+      eng.swapConfigJson(baseJson);
+    }
+
+    const policyPath = resolvePolicyFilePath(this.config);
+    if (policyPath) {
+      runBypassingHooks(() => {
+        if (!fs.existsSync(policyPath)) {
+          return;
+        }
+        try {
+          const rawToml = fs.readFileSync(policyPath, "utf8");
+          this.tryApplyPolicyToml(rawToml, `file:${policyPath}`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.recordPolicyError(
+            `unable to read policy file '${policyPath}': ${msg}`,
+            `file:${policyPath}`,
+          );
+        }
+      });
     }
   }
 
-  public swapConfigJson(rawJson: string): number {
-    const eng = this.engine;
-    if (!eng) {
-      throw new Error("zasp-firewall wasm core unavailable");
-    }
-    const version = eng.swapConfigJson(rawJson);
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+  private syncStateFromConfigObject(parsed: Record<string, unknown>): void {
     const enabled = parsed.enabled !== false;
     const killSwitch = parsed.kill_switch === true;
     const defaultMode = String(parsed.default_mode ?? "block").toLowerCase();
@@ -104,19 +142,123 @@ export class FirewallRuntime {
       }
     }
     const allRulesOff = defaultMode === "off" && !anyRuleActive;
-    this.killSwitchActive = !enabled || killSwitch || allRulesOff;
+    this.killSwitchActive =
+      this.config.disabled || !enabled || killSwitch || allRulesOff;
+    if (this.killSwitchActive) {
+      this.effectiveMode = "off";
+    } else if (defaultMode === "monitor" || defaultMode === "block" || defaultMode === "off") {
+      this.effectiveMode = defaultMode;
+    } else {
+      this.effectiveMode = "block";
+    }
     if (typeof parsed.check_deadline_ms === "number" && Number.isFinite(parsed.check_deadline_ms)) {
       this.checkDeadlineMs = Math.max(0, parsed.check_deadline_ms);
     }
+    const reporting = parsed.reporting;
+    if (reporting && typeof reporting === "object" && !Array.isArray(reporting)) {
+      const rep = reporting as Record<string, unknown>;
+      if (typeof rep.heartbeat_seconds === "number" && rep.heartbeat_seconds >= 5) {
+        this.heartbeatSeconds = Math.round(rep.heartbeat_seconds);
+      }
+      this.reportingFilePath =
+        typeof rep.file_path === "string" && rep.file_path.trim().length > 0
+          ? rep.file_path.trim()
+          : this.config.logFile;
+    }
+  }
+
+  public swapConfigJson(rawJson: string): number {
+    const eng = this.engine;
+    if (!eng) {
+      throw new Error("zasp-firewall wasm core unavailable");
+    }
+    const version = eng.swapConfigJson(rawJson);
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    this.syncStateFromConfigObject(parsed);
+    this.policyHash = sha256Text(rawJson);
+    this.policyLastError = undefined;
     return version;
   }
 
+  public applyPolicyToml(rawToml: string, source = "toml"): number {
+    const eng = this.engine;
+    if (!eng) {
+      throw new Error("zasp-firewall wasm core unavailable");
+    }
+    const version = eng.applyPolicyToml(rawToml, this.config.explicitEnvMode);
+    const parsed = JSON.parse(eng.configJson()) as Record<string, unknown>;
+    this.syncStateFromConfigObject(parsed);
+    this.policySource = source;
+    this.policyHash = sha256Text(rawToml);
+    this.policyLastError = undefined;
+    this.policyReloadCount += 1;
+    return version;
+  }
+
+  public recordPolicyError(message: string, source = "policy"): void {
+    this.policyLastError = message;
+    this.policyErrorCount += 1;
+    logSafe(
+      "warn",
+      `zasp-firewall rejected invalid policy (${source}): ${message}; keeping previous policy`,
+      this.config.zaspToken,
+    );
+  }
+
+  public tryApplyPolicyToml(rawToml: string, source = "toml"): boolean {
+    try {
+      const version = this.applyPolicyToml(rawToml, source);
+      logSafe(
+        "info",
+        `zasp-firewall loaded policy from ${source} · mode=${this.effectiveMode} · version=${version}`,
+        this.config.zaspToken,
+      );
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.recordPolicyError(msg, source);
+      return false;
+    }
+  }
+
+  public startPolicyWatcher(): void {
+    const policyPath = resolvePolicyFilePath(this.config);
+    if (!policyPath) {
+      return;
+    }
+    if (this.policyWatcher && this.policyWatcher.filePath === policyPath) {
+      this.policyWatcher.start();
+      return;
+    }
+    this.stopPolicyWatcher();
+    const watcher = new PolicyWatcher(this, policyPath);
+    runBypassingHooks(() => {
+      try {
+        if (fs.existsSync(policyPath)) {
+          watcher.seedHash(sha256Text(fs.readFileSync(policyPath, "utf8")));
+        }
+      } catch {
+        // Watcher will retry on next poll.
+      }
+    });
+    this.policyWatcher = watcher;
+    watcher.start();
+  }
+
+  public stopPolicyWatcher(): void {
+    if (this.policyWatcher) {
+      this.policyWatcher.stop();
+      this.policyWatcher = undefined;
+    }
+  }
+
   public isKillSwitched(): boolean {
-    return this.killSwitchActive || this.config.disabled || this.config.mode === "off";
+    return this.killSwitchActive || this.config.disabled;
   }
 
   public setKillSwitch(active: boolean): void {
     this.killSwitchActive = Boolean(active);
+    this.effectiveMode = this.killSwitchActive ? "off" : this.config.mode;
     const eng = this.engine;
     if (eng) {
       try {
@@ -312,7 +454,7 @@ export class FirewallRuntime {
       this.config.zaspUrl && this.config.zaspToken
         ? "configured"
         : "not configured (findings in this log)";
-    const modeStr = this.isKillSwitched() ? "off" : this.config.mode;
+    const modeStr = this.isKillSwitched() ? "off" : this.effectiveMode;
     logSafe(
       "info",
       `zasp-firewall 0.1.0 active · mode=${modeStr} · hooks: ${hooks}${unsupportedSuffix}${bypassedSuffix} · zasp: ${zasp}`,

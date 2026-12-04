@@ -41,6 +41,15 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_new(cfgPtr: number, cfgLen: number): number;
   zasp_engine_free(handle: number): number;
   zasp_engine_swap_config(handle: number, cfgPtr: number, cfgLen: number): number;
+  zasp_engine_apply_policy_toml(
+    handle: number,
+    tomlPtr: number,
+    tomlLen: number,
+    fallbackPtr: number,
+    fallbackLen: number,
+  ): number;
+  zasp_engine_config_json(handle: number): number;
+  zasp_validate_policy_toml(tomlPtr: number, tomlLen: number): number;
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
@@ -134,6 +143,20 @@ export function coreVersion(): string {
   return readLastResult(exp);
 }
 
+export function validatePolicyToml(
+  tomlStr: string,
+): { ok: true; configJson: string } | { ok: false; error: string } {
+  const exp = getExports();
+  const rc = withUtf8Buffer(exp, tomlStr, (ptr, len) =>
+    exp.zasp_validate_policy_toml(ptr, len),
+  );
+  const out = readLastResult(exp);
+  if (rc === 0) {
+    return { ok: true, configJson: out };
+  }
+  return { ok: false, error: out || "invalid policy TOML" };
+}
+
 export class WasmCoreEngine {
   private readonly exp: ZaspWasmExports;
   private handle: number;
@@ -183,6 +206,44 @@ export class WasmCoreEngine {
       throw new Error(out || "invalid config JSON");
     }
     return Number.parseInt(out, 10);
+  }
+
+  public applyPolicyToml(tomlStr: string, fallbackMode?: string): number {
+    this.ensureOpen();
+    const rc = withUtf8Buffer(this.exp, tomlStr, (tomlPtr, tomlLen) => {
+      if (fallbackMode && fallbackMode.trim().length > 0) {
+        return withUtf8Buffer(this.exp, fallbackMode.trim(), (fbPtr, fbLen) =>
+          this.exp.zasp_engine_apply_policy_toml(
+            this.handle,
+            tomlPtr,
+            tomlLen,
+            fbPtr,
+            fbLen,
+          ),
+        );
+      }
+      return this.exp.zasp_engine_apply_policy_toml(
+        this.handle,
+        tomlPtr,
+        tomlLen,
+        0,
+        0,
+      );
+    });
+    const out = readLastResult(this.exp);
+    if (rc !== 0) {
+      throw new Error(out || "invalid policy TOML");
+    }
+    return Number.parseInt(out, 10);
+  }
+
+  public configJson(): string {
+    this.ensureOpen();
+    const rc = this.exp.zasp_engine_config_json(this.handle);
+    if (rc !== 0) {
+      return "{}";
+    }
+    return readLastResult(this.exp);
   }
 
   public check(request: WireCheckRequest): CoreVerdict {

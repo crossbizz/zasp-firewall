@@ -38,11 +38,15 @@ class AgentConfig:
     disabled: bool = False
     reporting_mode: str = "metadata_only"
     check_deadline_ms: float = DEFAULT_CHECK_DEADLINE_MS
+    policy_file: str | None = None
+    explicit_env_mode: str | None = None
+    log_file: str | None = None
 
     @classmethod
     def from_env(cls) -> AgentConfig:
-        raw_mode = os.environ.get("ZASP_FIREWALL_MODE", "block").strip().lower()
-        mode = raw_mode if raw_mode in VALID_MODES else "block"
+        env_mode_raw = os.environ.get("ZASP_FIREWALL_MODE", "").strip().lower()
+        explicit_env_mode = env_mode_raw if env_mode_raw in VALID_MODES else None
+        mode = explicit_env_mode or "block"
         disabled = os.environ.get("ZASP_FIREWALL_DISABLED", "").strip().lower() in {
             "1",
             "true",
@@ -52,6 +56,8 @@ class AgentConfig:
         zasp_url = os.environ.get("ZASP_URL", "").strip() or None
         zasp_token = os.environ.get("ZASP_TOKEN", "").strip() or None
         check_deadline_ms = _parse_deadline_ms(os.environ.get("ZASP_CHECK_DEADLINE_MS", ""))
+        policy_file = os.environ.get("ZASP_FIREWALL_POLICY_FILE", "").strip() or None
+        log_file = os.environ.get("ZASP_FIREWALL_LOG_FILE", "").strip() or None
         return cls(
             mode=mode,
             service=service,
@@ -60,6 +66,9 @@ class AgentConfig:
             disabled=disabled,
             reporting_mode="metadata_only",
             check_deadline_ms=check_deadline_ms,
+            policy_file=policy_file,
+            explicit_env_mode=explicit_env_mode,
+            log_file=log_file,
         )
 
     def to_core_config_json(self, version: int = 1) -> str:

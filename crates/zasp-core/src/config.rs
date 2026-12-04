@@ -81,6 +81,8 @@ pub struct OverrideMatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
@@ -91,6 +93,16 @@ pub struct OverrideMatch {
 }
 
 impl OverrideMatch {
+    /// Return `true` when at least one matcher field is populated.
+    pub fn has_any(&self) -> bool {
+        self.route.is_some()
+            || self.method.is_some()
+            || self.rule_id.is_some()
+            || self.service.is_some()
+            || self.role.is_some()
+            || self.sink_package.is_some()
+    }
+
     /// Return true when all specified criteria match the current check context.
     pub fn matches(
         &self,
@@ -100,12 +112,20 @@ impl OverrideMatch {
         role: Option<&str>,
         sink_package: Option<&str>,
     ) -> bool {
-        let has_any = self.route.is_some()
-            || self.rule_id.is_some()
-            || self.service.is_some()
-            || self.role.is_some()
-            || self.sink_package.is_some();
-        if !has_any {
+        self.matches_with_method(rule_id, route, None, service, role, sink_package)
+    }
+
+    /// Return true when all specified criteria (including optional HTTP method) match.
+    pub fn matches_with_method(
+        &self,
+        rule_id: &str,
+        route: Option<&str>,
+        method: Option<&str>,
+        service: Option<&str>,
+        role: Option<&str>,
+        sink_package: Option<&str>,
+    ) -> bool {
+        if !self.has_any() {
             return false;
         }
         if let Some(expected) = &self.rule_id {
@@ -115,6 +135,12 @@ impl OverrideMatch {
         }
         if let Some(expected) = &self.route {
             if route != Some(expected.as_str()) {
+                return false;
+            }
+        }
+        if let Some(expected) = &self.method {
+            let actual = method.map(|m| m.trim().to_ascii_uppercase());
+            if actual.as_deref() != Some(expected.trim().to_ascii_uppercase().as_str()) {
                 return false;
             }
         }
@@ -152,6 +178,8 @@ pub struct ReportingConfig {
     pub mode: ReportingMode,
     #[serde(default = "default_heartbeat_seconds")]
     pub heartbeat_seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
 }
 
 impl Default for ReportingConfig {
@@ -159,6 +187,7 @@ impl Default for ReportingConfig {
         Self {
             mode: ReportingMode::MetadataOnly,
             heartbeat_seconds: default_heartbeat_seconds(),
+            file_path: None,
         }
     }
 }
@@ -338,15 +367,32 @@ impl Config {
         role: Option<&str>,
         sink_package: Option<&str>,
     ) -> RuleMode {
+        self.effective_mode_with_method(rule_id, route, None, service, role, sink_package)
+    }
+
+    /// Resolve the effective mode for `rule_id`, including optional HTTP method matching.
+    pub fn effective_mode_with_method(
+        &self,
+        rule_id: &str,
+        route: Option<&str>,
+        method: Option<&str>,
+        service: Option<&str>,
+        role: Option<&str>,
+        sink_package: Option<&str>,
+    ) -> RuleMode {
         if self.is_kill_switched() {
             return RuleMode::Off;
         }
         let mut override_mode: Option<RuleMode> = None;
         for ov in &self.overrides {
-            if ov
-                .match_criteria
-                .matches(rule_id, route, service, role, sink_package)
-            {
+            if ov.match_criteria.matches_with_method(
+                rule_id,
+                route,
+                method,
+                service,
+                role,
+                sink_package,
+            ) {
                 override_mode = Some(ov.mode);
             }
         }

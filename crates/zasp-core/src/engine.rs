@@ -352,8 +352,16 @@ impl Engine {
         };
 
         let route = req.request.as_ref().and_then(|r| r.route.as_deref());
+        let method = req.request.as_ref().and_then(|r| r.method.as_deref());
         let role = req.actor.as_ref().and_then(|a| a.role.as_deref());
-        let mode = cfg.effective_mode(rule_id, route, req.service, role, Some(req.sink_package));
+        let mode = cfg.effective_mode_with_method(
+            rule_id,
+            route,
+            method,
+            req.service,
+            role,
+            Some(req.sink_package),
+        );
 
         let (verdict, action) = match mode {
             RuleMode::Off => return Verdict::allow(),

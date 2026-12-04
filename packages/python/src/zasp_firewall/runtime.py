@@ -34,8 +34,17 @@ class FirewallRuntime:
         self.discovery: DiscoveryTracker = DiscoveryTracker()
         self._kill_switch_active: bool = self.config.disabled or self.config.mode == "off"
         self._check_deadline_ms: float = self.config.check_deadline_ms
+        self.effective_mode: str = "off" if self._kill_switch_active else self.config.mode
+        self.policy_source: str = "defaults"
+        self.policy_hash: str = ""
+        self.policy_last_error: str | None = None
+        self.policy_error_count: int = 0
+        self.policy_reload_count: int = 0
+        self.reporting_file_path: str | None = self.config.log_file
+        self.heartbeat_seconds: int = 60
         self._engine: Any = None
         self._reporter: Any = None
+        self._policy_watcher: Any = None
 
         if hasattr(os, "register_at_fork"):
             os.register_at_fork(after_in_child=self._reset_after_fork)
@@ -45,6 +54,7 @@ class FirewallRuntime:
         self._lock = threading.Lock()
         self.circuit_breaker.reset_lock_after_fork()
         self.discovery.reset_lock_after_fork()
+        self._policy_watcher = None
 
     @property
     def engine(self) -> Any:
@@ -69,43 +79,161 @@ class FirewallRuntime:
                 self._engine = None
 
     def reload_env_config(self) -> None:
-        """Re-read environment variables and atomically swap core config."""
+        """Re-read environment variables and local policy file, swapping core config atomically."""
+        from zasp_firewall.policy_watcher import resolve_policy_file_path, sha256_text
+
         self.config = AgentConfig.from_env()
         self._kill_switch_active = self.config.disabled or self.config.mode == "off"
         self._check_deadline_ms = self.config.check_deadline_ms
+        self.effective_mode = "off" if self._kill_switch_active else self.config.mode
+        self.policy_source = "defaults"
+        self.policy_last_error = None
+        self.reporting_file_path = self.config.log_file
+        self.heartbeat_seconds = 60
+        base_json = self.config.to_core_config_json()
+        self.policy_hash = sha256_text(base_json)
         eng = self.engine
         if eng is not None:
-            eng.swap_config_json(self.config.to_core_config_json())
+            eng.swap_config_json(base_json)
+
+        policy_path = resolve_policy_file_path(self.config)
+        if policy_path is not None and policy_path.is_file():
+            try:
+                raw_toml = policy_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                self.record_policy_error(
+                    f"unable to read policy file '{policy_path}': {exc}",
+                    source=f"file:{policy_path}",
+                )
+            else:
+                self.try_apply_policy_toml(raw_toml, source=f"file:{policy_path}")
+
+    def _sync_state_from_config_dict(self, parsed: dict[str, Any]) -> None:
+        enabled = bool(parsed.get("enabled", True))
+        kill_switch = bool(parsed.get("kill_switch", False))
+        default_mode = str(parsed.get("default_mode", "block")).lower()
+        rules = parsed.get("rules")
+        any_rule_active = isinstance(rules, dict) and any(
+            isinstance(r, dict) and str(r.get("mode", "")).lower() != "off" for r in rules.values()
+        )
+        all_rules_off = default_mode == "off" and not any_rule_active
+        self._kill_switch_active = (
+            self.config.disabled or (not enabled) or kill_switch or all_rules_off
+        )
+        if self._kill_switch_active:
+            self.effective_mode = "off"
+        elif default_mode in {"block", "monitor", "off"}:
+            self.effective_mode = default_mode
+        else:
+            self.effective_mode = "block"
+        if isinstance(parsed.get("check_deadline_ms"), (int, float)):
+            self._check_deadline_ms = max(0.0, float(parsed["check_deadline_ms"]))
+        reporting = parsed.get("reporting")
+        if isinstance(reporting, dict):
+            hb = reporting.get("heartbeat_seconds")
+            if isinstance(hb, int) and hb >= 5:
+                self.heartbeat_seconds = hb
+            fp = reporting.get("file_path")
+            self.reporting_file_path = (
+                str(fp) if isinstance(fp, str) and fp.strip() else self.config.log_file
+            )
 
     def swap_config_json(self, raw_json: str) -> int:
         """Validate and atomically swap a `config.v1` JSON bundle; rejects invalid configs."""
+        from zasp_firewall.policy_watcher import sha256_text
+
         eng = self.engine
         if eng is None:
             raise RuntimeError("zasp-firewall native core unavailable")
         version = int(eng.swap_config_json(raw_json))
         parsed = json.loads(raw_json)
         if isinstance(parsed, dict):
-            enabled = bool(parsed.get("enabled", True))
-            kill_switch = bool(parsed.get("kill_switch", False))
-            default_mode = str(parsed.get("default_mode", "block")).lower()
-            rules = parsed.get("rules")
-            any_rule_active = isinstance(rules, dict) and any(
-                isinstance(r, dict) and str(r.get("mode", "")).lower() != "off"
-                for r in rules.values()
-            )
-            all_rules_off = default_mode == "off" and not any_rule_active
-            self._kill_switch_active = (not enabled) or kill_switch or all_rules_off
-            if isinstance(parsed.get("check_deadline_ms"), (int, float)):
-                self._check_deadline_ms = max(0.0, float(parsed["check_deadline_ms"]))
+            self._sync_state_from_config_dict(parsed)
+        self.policy_hash = sha256_text(raw_json)
+        self.policy_last_error = None
         return version
+
+    def apply_policy_toml(self, raw_toml: str, *, source: str = "toml") -> int:
+        """Parse, validate, and atomically swap a `zasp-firewall.toml` policy in `zasp-core`."""
+        from zasp_firewall.policy_watcher import sha256_text
+
+        eng = self.engine
+        if eng is None:
+            raise RuntimeError("zasp-firewall native core unavailable")
+        version = int(eng.apply_policy_toml(raw_toml, self.config.explicit_env_mode))
+        parsed = json.loads(eng.config_json())
+        if isinstance(parsed, dict):
+            self._sync_state_from_config_dict(parsed)
+        self.policy_source = source
+        self.policy_hash = sha256_text(raw_toml)
+        self.policy_last_error = None
+        self.policy_reload_count += 1
+        return version
+
+    def record_policy_error(self, message: str, *, source: str = "policy") -> None:
+        self.policy_last_error = message
+        self.policy_error_count += 1
+        log_safe(
+            logging.WARNING,
+            f"zasp-firewall rejected invalid policy ({source}): {message}; keeping previous policy",
+            token=self.config.zasp_token,
+        )
+
+    def try_apply_policy_toml(self, raw_toml: str, *, source: str = "toml") -> bool:
+        """Fail-safe TOML policy reload; keeps previous active policy intact on any error."""
+        try:
+            version = self.apply_policy_toml(raw_toml, source=source)
+        except Exception as exc:
+            self.record_policy_error(str(exc), source=source)
+            return False
+        log_safe(
+            logging.INFO,
+            f"zasp-firewall loaded policy from {source} · mode={self.effective_mode} "
+            f"· version={version}",
+            token=self.config.zasp_token,
+        )
+        return True
+
+    def start_policy_watcher(self) -> None:
+        from zasp_firewall.policy_watcher import (
+            PolicyWatcher,
+            resolve_policy_file_path,
+            sha256_text,
+        )
+
+        policy_path = resolve_policy_file_path(self.config)
+        if policy_path is None:
+            return
+        with self._lock:
+            if self._policy_watcher is not None and self._policy_watcher.path == policy_path:
+                watcher = self._policy_watcher
+            else:
+                if self._policy_watcher is not None:
+                    self._policy_watcher.stop()
+                watcher = PolicyWatcher(self, policy_path)
+                if policy_path.is_file():
+                    try:
+                        watcher.seed_hash(sha256_text(policy_path.read_text(encoding="utf-8")))
+                    except OSError:
+                        pass
+                self._policy_watcher = watcher
+        watcher.start()
+
+    def stop_policy_watcher(self) -> None:
+        with self._lock:
+            watcher = self._policy_watcher
+            self._policy_watcher = None
+        if watcher is not None:
+            watcher.stop()
 
     def is_kill_switched(self) -> bool:
         """Fast-path global kill-switch check (zero Rust/IO crossing)."""
-        return self._kill_switch_active or self.config.disabled or self.config.mode == "off"
+        return self._kill_switch_active or self.config.disabled
 
     def set_kill_switch(self, active: bool) -> None:
         """Immediately toggle the global kill switch on or off."""
         self._kill_switch_active = bool(active)
+        self.effective_mode = "off" if self._kill_switch_active else self.config.mode
         eng = self.engine
         if eng is not None:
             payload = json.loads(self.config.to_core_config_json())
@@ -292,7 +420,7 @@ class FirewallRuntime:
             if (self.config.zasp_url and self.config.zasp_token)
             else "not configured (findings in this log)"
         )
-        mode_str = "off" if self.is_kill_switched() else self.config.mode
+        mode_str = "off" if self.is_kill_switched() else self.effective_mode
         log_safe(
             logging.INFO,
             f"zasp-firewall 0.1.0 active · mode={mode_str} · "
