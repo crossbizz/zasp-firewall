@@ -43,6 +43,7 @@ class RequestContext:
     agent_id: str | None = None
     tenant_id: str | None = None
     inputs: list[InputTuple] = field(default_factory=list)
+    resolved_hosts: dict[str, str] = field(default_factory=dict)
     _total_bytes: int = 0
 
     def add_input(self, source: str, path: str, value: Any) -> bool:

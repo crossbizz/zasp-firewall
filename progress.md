@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (3 / 8 tasks completed — 37.5%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (4 / 8 tasks completed — 50.0%)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -178,6 +178,19 @@ A fresh session can resume directly from the first unfinished task below.
   - Wired `CheckRequest.resolved_ips` and `Engine::check_ssrf` through `crates/zasp-py`, `crates/zasp-core-wasm`, `packages/node/src/wasm.ts`, `crates/zasp-core/examples/corpus_eval.rs`, `packages/node/src/corpus-runner.ts`, `corpus/runner.py`, and `corpus/tests/test_corpus.py` (all 4 classic rules active).
   - Tests in `crates/zasp-core/tests/ssrf.rs` (`35/35` attacks blocked, `0/15` false positives, plus obfuscation/IPv6/NAT64/6to4/Teredo/dangerous-scheme/multi-IP/monitor-mode checks) and `crates/zasp-core/tests/ssrf_properties.rs` (4,000+ randomized public IPv4/IPv6 URLs + non-user-controlled internal URLs).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=93` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`), `g1_detection` PASS, `g4_privacy` PASS, `g5_parity` PASS (`mismatches=0`). Direct corpus runs across all 4 classic rules: `sql_injection` `35/35` (`fp=0/15`), `shell_injection` `35/35` (`fp=0/15`), `path_traversal` `35/35` (`fp=0/15`), `ssrf` `35/35` (`fp=0/15`), parity `checked=200 mismatches=0`.
+
+### Task 2.4 — Python sinks: `psycopg`, `asyncpg`, `pymysql`, `subprocess` and `os`, file open, socket and DNS; Flask and Django middleware
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Updated `packages/python/src/zasp_firewall/context.py` (`resolved_hosts` tracking for DNS-to-socket correlation) and `packages/python/src/zasp_firewall/fail_open.py` (forwarding `argv` and `resolved_ips` to Rust `_core.Engine`, plus `_IN_CHECK_SINK` re-entrancy guard).
+  - SQL driver hooks: `psycopg_hook.py` (v3 `Cursor` & `AsyncCursor`, `postgres`), `asyncpg_hook.py` (async `Connection` `execute`/`executemany`/`fetch*`/`prepare`, `postgres`), `pymysql_hook.py` (`Cursor`, `mysql`).
+  - Shell hooks: `subprocess_hook.py` (`Popen.__init__` covering `run`/`call`/`check_call`/`check_output` with `shell=True` vs `shell=False` argv separation) and `os_exec_hook.py` (`os.system`, `os.popen`, `os.exec*`, `os.spawn*`).
+  - File hooks: `file_hook.py` (`builtins.open`, `io.open`, `os.open`, `pathlib.Path.open`/`read_text`/`read_bytes`/`write_text`/`write_bytes` gated on active request context with non-empty inputs and re-entrancy guard).
+  - Network/SSRF hooks: `network_hook.py` (`socket.getaddrinfo`, `socket.socket.connect`/`connect_ex` with connect-time IP check and DNS rebinding correlation, plus `http.client.HTTPConnection.request` and `urllib.request.HTTPRedirectHandler.redirect_request`).
+  - Web framework middleware & auto-hooks: `middleware/wsgi.py` + `hooks/flask_hook.py` (Flask WSGI middleware + exception passthrough) and `middleware/django.py` + `hooks/django_hook.py` (Django sync/async request wrapping + `403` `{"error": "request_blocked", "request_id": "..."}` without leaking `rule_id`).
+  - Registered all 10 new Python sinks in `e2e/sinks.json` (`python:psycopg`, `python:asyncpg`, `python:pymysql`, `python:subprocess`, `python:os_exec`, `python:file_open`, `python:socket`, `python:dns`, `python:flask`, `python:django`) with 25 new integration tests (`test_sql_drivers_m2.py`, `test_shell_hooks.py`, `test_file_hook.py`, `test_network_hooks.py`, `test_flask_django_middleware.py`) covering blocking, benign, and fault-injection behavior for every sink.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=118` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 
