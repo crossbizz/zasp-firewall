@@ -13,6 +13,11 @@ dependencies = []
 [project.scripts]
 zasp-firewall = "zasp_firewall.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/crossbizz/zasp-firewall"
+Repository = "https://github.com/crossbizz/zasp-firewall"
+Documentation = "https://github.com/crossbizz/zasp-firewall/blob/main/docs/quickstart.md"
+
 [project.optional-dependencies]
 ml = [
     "onnxruntime>=1.17,<2",

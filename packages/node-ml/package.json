@@ -17,6 +17,15 @@
     "dist",
     "model"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/crossbizz/zasp-firewall.git",
+    "directory": "packages/node-ml"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

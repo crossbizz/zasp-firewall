@@ -30,6 +30,15 @@
   "files": [
     "dist"
   ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/crossbizz/zasp-firewall.git",
+    "directory": "packages/node"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-wasm.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
