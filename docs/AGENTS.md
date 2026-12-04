@@ -64,7 +64,7 @@ These hold for every change. Each one protects a promise the product makes.
 
 ## Files you must not change
 
-`evals/thresholds.json`, `evals/baseline.json`, `evals/gates/`, `.github/`, `AGENTS.md`.
+`evals/thresholds.json`, `evals/baseline.json`, `evals/gates/`, `.github/`, `.cursor/`, `.claude/`, `AGENTS.md`, `CLAUDE.md`.
 
 They define what passing means. If a threshold looks wrong or unreachable, stop and report the numbers you measured.
 

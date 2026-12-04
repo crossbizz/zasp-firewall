@@ -42,7 +42,8 @@ What to produce:
   source (public payload list, tool output, or published report). Do not invent cases to
   fit code that does not exist yet.
 - Copy docs/AGENTS.md to the repository root unchanged. It is written by the project
-  owner; do not rewrite it. Then add CLAUDE.md (one line: @AGENTS.md),
+  owner; do not rewrite it. Copy docs/cursor/eval-loop.mdc to .cursor/rules/eval-loop.mdc
+  unchanged as well. Then add CLAUDE.md (one line: @AGENTS.md),
   .github/workflows/ci.yml, .github/CODEOWNERS and progress.md, using the content in
   eval-loop-setup.md as the starting point.
 
