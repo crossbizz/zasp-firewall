@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (8 / 8 tasks completed — 100%, pending M2 gate enablement)
+- **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -248,6 +248,21 @@ A fresh session can resume directly from the first unfinished task below.
   - **`fuzz_config_parser`**: duration `600.000s`, executions `40,177,323`, panics `0`, hangs `0`, max iteration `28.09 ms`.
   - **Total**: `143,815,917` executions across 4 targets in `600s` wall-clock parallel (`2,400` CPU-seconds), `0` panics, `0` hangs.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=150` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Milestone M2 Gate Enablement
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was enabled in `evals/thresholds.json`** (`false -> true` only, zero numeric changes):
+  - `g1_detection.rules.shell_injection.enabled`: `true`
+  - `g1_detection.rules.path_traversal.enabled`: `true`
+  - `g1_detection.rules.ssrf.enabled`: `true`
+  - `g3_fail_open.enabled`: `true`
+- **Final M2 `just verify` summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`:
+  - `g0_hygiene`: PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=150`)
+  - `g1_detection`: PASS (`sql_injection=1.0/0 FP`, `shell_injection=1.0/0 FP`, `path_traversal=1.0/0 FP`, `ssrf=1.0/0 FP`, `sink_coverage=1.0`)
+  - `g3_fail_open`: PASS (`app_visible_errors=0` across 21 Python + Node chaos scenarios)
+  - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
+  - `g5_parity`: PASS (`mismatches=0` across all 200 classic corpus cases)
 
 ## M0 Honesty Proofs
 
