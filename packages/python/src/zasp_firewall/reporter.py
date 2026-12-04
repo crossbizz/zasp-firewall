@@ -173,17 +173,7 @@ class EventReporter:
         self._stop.set()
         self._wake.set()
 
-        if flush and self.is_configured():
-            flush_budget = max(0.02, deadline - time.monotonic() - 0.02)
-            flush_thread = threading.Thread(
-                target=self._safe_flush_for_shutdown,
-                args=(flush_budget,),
-                name="zasp-firewall-shutdown-flush",
-                daemon=True,
-            )
-            flush_thread.start()
-            flush_thread.join(timeout=flush_budget)
-
+        # First let any in-flight background flush finish shipping already-drained batches.
         thread = self._thread
         remaining = max(0.0, deadline - time.monotonic())
         if (
@@ -193,6 +183,19 @@ class EventReporter:
             and remaining > 0.0
         ):
             thread.join(timeout=remaining)
+
+        if flush and self.is_configured():
+            flush_budget = max(0.0, deadline - time.monotonic() - 0.01)
+            if flush_budget >= 0.02:
+                flush_thread = threading.Thread(
+                    target=self._safe_flush_for_shutdown,
+                    args=(flush_budget,),
+                    name="zasp-firewall-shutdown-flush",
+                    daemon=True,
+                )
+                flush_thread.start()
+                flush_thread.join(timeout=flush_budget)
+
         with self._lock:
             self._thread = None
 

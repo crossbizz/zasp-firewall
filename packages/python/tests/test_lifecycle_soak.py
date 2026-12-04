@@ -285,7 +285,7 @@ def _run_worker(worker_idx, parent_id, need_protect):
     conn.close()
     if not blocked:
         return 13
-    zasp_firewall.shutdown(timeout_ms=500)
+    zasp_firewall.shutdown(timeout_ms=2000)
     return 0
 
 
