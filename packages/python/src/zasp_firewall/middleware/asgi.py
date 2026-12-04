@@ -41,15 +41,16 @@ class ZaspASGIFirewallMiddleware:
         ctx = _build_context_from_scope(scope)
         replay_receive = receive
 
-        try:
-            body_chunks, content_type = await _buffer_request_body(scope, receive)
-            if body_chunks is not None:
-                raw_body = b"".join(body_chunks)
-                _populate_body_inputs(ctx, content_type, raw_body)
-                replay_receive = _make_replay_receive(raw_body, receive)
-        except Exception:
-            # Fail open: if body inspection ever fails, pass original receive through untouched.
-            replay_receive = receive
+        if ctx.method not in {"GET", "HEAD", "OPTIONS"}:
+            try:
+                body_chunks, content_type = await _buffer_request_body(scope, receive)
+                if body_chunks is not None:
+                    raw_body = b"".join(body_chunks)
+                    _populate_body_inputs(ctx, content_type, raw_body)
+                    replay_receive = _make_replay_receive(raw_body, receive)
+            except Exception:
+                # Fail open: if body inspection ever fails, pass original receive through untouched.
+                replay_receive = receive
 
         response_started = False
 
@@ -78,7 +79,9 @@ def _build_context_from_scope(scope: dict[str, Any]) -> RequestContext:
     client_ip = str(client[0]) if isinstance(client, (list, tuple)) and client else None
 
     ctx = RequestContext(method=method, route=path, client_ip=client_ip)
-    ctx.add_query_string(bytes(scope.get("query_string", b"")))
+    qs = scope.get("query_string", b"")
+    if qs:
+        ctx.add_query_string(qs if isinstance(qs, bytes) else bytes(qs))
 
     raw_headers = scope.get("headers") or []
     if isinstance(raw_headers, list):
@@ -90,9 +93,10 @@ def _build_context_from_scope(scope: dict[str, Any]) -> RequestContext:
             ctx.add_input("path", str(k), v)
     else:
         for idx, segment in enumerate(path.strip("/").split("/")):
-            decoded = urllib.parse.unquote(segment)
-            if decoded:
-                ctx.add_input("path", f"segment[{idx}]", decoded)
+            if segment:
+                decoded = urllib.parse.unquote(segment) if "%" in segment else segment
+                if decoded:
+                    ctx.add_input("path", f"segment[{idx}]", decoded)
     return ctx
 
 

@@ -35,20 +35,31 @@ pub fn find_input_matches(inputs: &InputSet, payload: &str) -> Vec<InputMatch> {
     let mut scanned_bytes = 0usize;
 
     'outer: for (entry_index, entry) in inputs.entries().iter().enumerate() {
-        let variants = candidate_variants(&entry.value);
+        let raw = entry.value.as_str();
+        let needs_variants = raw
+            .bytes()
+            .any(|b| matches!(b, b'%' | b'+' | b'\\' | b'\''));
+        if !needs_variants {
+            if matches.len() >= MAX_TOTAL_MATCHES || scanned_bytes >= MAX_SCAN_BYTE_BUDGET {
+                break;
+            }
+            if is_matchable_candidate(raw) && raw.len() <= payload_lower.len() {
+                scanned_bytes = scanned_bytes.saturating_add(payload_lower.len());
+                collect_occurrences_str(&payload_lower, payload, raw, entry_index, &mut matches);
+            }
+            continue;
+        }
+
+        let variants = candidate_variants(raw);
         for variant in variants {
             if matches.len() >= MAX_TOTAL_MATCHES || scanned_bytes >= MAX_SCAN_BYTE_BUDGET {
                 break 'outer;
             }
-            if !is_matchable_candidate(&variant) {
-                continue;
-            }
-            let needle = ascii_lower_bytes(variant.as_bytes());
-            if needle.len() > payload_lower.len() {
+            if !is_matchable_candidate(&variant) || variant.len() > payload_lower.len() {
                 continue;
             }
             scanned_bytes = scanned_bytes.saturating_add(payload_lower.len());
-            collect_occurrences(&payload_lower, payload, &needle, entry_index, &mut matches);
+            collect_occurrences_str(&payload_lower, payload, &variant, entry_index, &mut matches);
         }
     }
 
@@ -67,11 +78,33 @@ fn is_matchable_candidate(candidate: &str) -> bool {
 }
 
 fn ascii_lower_bytes(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    for &b in bytes {
-        out.push(b.to_ascii_lowercase());
+    bytes.iter().map(u8::to_ascii_lowercase).collect()
+}
+
+fn collect_occurrences_str(
+    haystack_lower: &[u8],
+    original_payload: &str,
+    variant: &str,
+    entry_index: usize,
+    out: &mut Vec<InputMatch>,
+) {
+    let vbytes = variant.as_bytes();
+    if vbytes.len() <= 256 {
+        let mut stack_buf = [0u8; 256];
+        for (dst, &src) in stack_buf.iter_mut().zip(vbytes.iter()) {
+            *dst = src.to_ascii_lowercase();
+        }
+        collect_occurrences(
+            haystack_lower,
+            original_payload,
+            &stack_buf[..vbytes.len()],
+            entry_index,
+            out,
+        );
+    } else {
+        let needle = ascii_lower_bytes(vbytes);
+        collect_occurrences(haystack_lower, original_payload, &needle, entry_index, out);
     }
-    out
 }
 
 fn collect_occurrences(
@@ -86,17 +119,24 @@ fn collect_occurrences(
         return;
     }
     let first = needle_lower[0];
+    let last = needle_lower[nlen - 1];
     let mut pos = 0usize;
     let mut found_count = 0usize;
     let limit = haystack_lower.len() - nlen;
 
     while pos <= limit && found_count < MAX_MATCHES_PER_VARIANT {
-        if haystack_lower[pos] == first && &haystack_lower[pos..pos + nlen] == needle_lower {
-            let end = pos + nlen;
-            if original_payload.is_char_boundary(pos) && original_payload.is_char_boundary(end) {
+        let Some(rel) = haystack_lower[pos..=limit].iter().position(|&b| b == first) else {
+            break;
+        };
+        let cand = pos + rel;
+        if haystack_lower[cand + nlen - 1] == last
+            && &haystack_lower[cand..cand + nlen] == needle_lower
+        {
+            let end = cand + nlen;
+            if original_payload.is_char_boundary(cand) && original_payload.is_char_boundary(end) {
                 let candidate = InputMatch {
                     entry_index,
-                    start: pos,
+                    start: cand,
                     end,
                 };
                 if !out.contains(&candidate) {
@@ -104,10 +144,8 @@ fn collect_occurrences(
                     found_count += 1;
                 }
             }
-            pos += 1;
-        } else {
-            pos += 1;
         }
+        pos = cand + 1;
     }
 }
 

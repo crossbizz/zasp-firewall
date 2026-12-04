@@ -90,10 +90,10 @@ pub(crate) fn scan_emails(text: &str, out: &mut Vec<GuardrailMatch>) {
     let mut i = 0usize;
 
     while i < n {
-        if bytes[i] != b'@' {
-            i += 1;
-            continue;
-        }
+        let Some(rel) = bytes[i..].iter().position(|&b| b == b'@') else {
+            break;
+        };
+        i += rel;
 
         let mut local_start = i;
         while local_start > 0 && is_email_local_byte(bytes[local_start - 1]) {

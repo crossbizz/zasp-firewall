@@ -51,6 +51,8 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_config_json(handle: number): number;
   zasp_validate_policy_toml(tomlPtr: number, tomlLen: number): number;
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_check_json_fast(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_quick_allow_bin(handle: number, bufPtr: number, bufLen: number): number;
   zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
@@ -71,8 +73,12 @@ interface ZaspWasmExports extends WebAssembly.Exports {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const ALLOW_VERDICT: CoreVerdict = Object.freeze({ action: "allow" });
+const SCRATCH_CAP = 64 * 1024;
 
 let cachedExports: ZaspWasmExports | undefined;
+let scratchPtr = 0;
+let scratchInUse = false;
 
 function resolveWasmPath(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -126,6 +132,21 @@ function withUtf8Buffer<T>(
   value: string,
   fn: (ptr: number, len: number) => T,
 ): T {
+  // Fast path: encode directly into a preallocated WASM linear-memory scratch buffer
+  // (docs/design.md §7) to avoid per-call WASM malloc/free and intermediate Uint8Arrays.
+  if (!scratchInUse && value.length * 3 <= SCRATCH_CAP) {
+    if (scratchPtr === 0) {
+      scratchPtr = exp.zasp_alloc(SCRATCH_CAP);
+    }
+    scratchInUse = true;
+    try {
+      const view = new Uint8Array(exp.memory.buffer, scratchPtr, SCRATCH_CAP);
+      const { written } = encoder.encodeInto(value, view);
+      return fn(scratchPtr, written);
+    } finally {
+      scratchInUse = false;
+    }
+  }
   const bytes = encoder.encode(value);
   const ptr = exp.zasp_alloc(bytes.length);
   try {
@@ -249,11 +270,78 @@ export class WasmCoreEngine {
   public check(request: WireCheckRequest): CoreVerdict {
     this.ensureOpen();
     const serialized = JSON.stringify(request);
-    withUtf8Buffer(this.exp, serialized, (ptr, len) =>
-      this.exp.zasp_engine_check_json(this.handle, ptr, len),
+    const rc = withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_check_json_fast(this.handle, ptr, len),
     );
+    if (rc === 0 || rc < 0) {
+      return ALLOW_VERDICT;
+    }
     const raw = readLastResult(this.exp);
     return JSON.parse(raw) as CoreVerdict;
+  }
+
+  /**
+   * Zero-JSON binary fast check for classic sinks without argv/resolvedIps.
+   * Returns `false` when `zasp-core` guarantees `Allow`, or `true` when full
+   * JSON evaluation (policy overrides + event recording) is required.
+   */
+  public quickNeedsFullCheck(
+    sinkKind: string,
+    dialect: string | undefined,
+    inputs: readonly { value: string }[],
+    payload: string,
+  ): boolean {
+    this.ensureOpen();
+    const kindCode =
+      sinkKind === "sql"
+        ? 1
+        : sinkKind === "shell"
+          ? 2
+          : sinkKind === "path"
+            ? 3
+            : sinkKind === "ssrf"
+              ? 4
+              : 0;
+    if (kindCode === 0 || inputs.length === 0 || payload.length === 0) {
+      return kindCode === 0;
+    }
+    const dStr = dialect ?? "";
+    let estBytes = 9 + dStr.length * 3 + payload.length * 3;
+    for (let i = 0; i < inputs.length; i += 1) {
+      estBytes += 4 + inputs[i]!.value.length * 3;
+    }
+    if (scratchInUse || estBytes > SCRATCH_CAP || inputs.length > 0xffff) {
+      return true;
+    }
+    if (scratchPtr === 0) {
+      scratchPtr = this.exp.zasp_alloc(SCRATCH_CAP);
+    }
+    scratchInUse = true;
+    try {
+      const mem = new Uint8Array(this.exp.memory.buffer, scratchPtr, SCRATCH_CAP);
+      const dv = new DataView(this.exp.memory.buffer, scratchPtr, SCRATCH_CAP);
+      mem[0] = kindCode;
+      let off = 9;
+      const dWritten = dStr.length > 0 ? encoder.encodeInto(dStr, mem.subarray(off)).written : 0;
+      off += dWritten;
+      const pWritten = encoder.encodeInto(payload, mem.subarray(off)).written;
+      off += pWritten;
+      dv.setUint16(1, dWritten, true);
+      dv.setUint32(3, pWritten, true);
+      dv.setUint16(7, inputs.length, true);
+      for (let i = 0; i < inputs.length; i += 1) {
+        const lenOff = off;
+        off += 4;
+        const val = inputs[i]!.value;
+        const w = val.length > 0 ? encoder.encodeInto(val, mem.subarray(off)).written : 0;
+        dv.setUint32(lenOff, w, true);
+        off += w;
+      }
+      const rc = this.exp.zasp_engine_quick_allow_bin(this.handle, scratchPtr, off);
+      return rc !== 0;
+    } finally {
+      scratchInUse = false;
+    }
   }
 
   public scanText(request: WireScanTextRequest): CoreVerdict {

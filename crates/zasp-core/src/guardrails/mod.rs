@@ -176,37 +176,33 @@ pub(crate) fn rule_priority(rule_id: &str) -> u8 {
 
 /// Find byte spans of existing `[REDACTED:<rule_id>]` tokens so redaction is idempotent.
 pub fn find_existing_redacted_spans(text: &str) -> Vec<(usize, usize)> {
-    const PREFIX: &[u8] = b"[REDACTED:";
+    const PREFIX: &str = "[REDACTED:";
     let bytes = text.as_bytes();
     let mut spans = Vec::new();
-    let mut i = 0usize;
-    while i + PREFIX.len() < bytes.len() {
-        if bytes.get(i..i + PREFIX.len()) == Some(PREFIX) {
-            let mut j = i + PREFIX.len();
-            let mut valid = true;
-            while j < bytes.len() && j - (i + PREFIX.len()) <= 64 {
-                let b = bytes[j];
-                if b == b']' {
-                    if j > i + PREFIX.len() {
-                        spans.push((i, j + 1));
-                        i = j + 1;
-                    } else {
-                        i += PREFIX.len();
-                    }
-                    valid = false;
-                    break;
+    let mut cursor = 0usize;
+    while let Some(rel) = text.get(cursor..).and_then(|s| s.find(PREFIX)) {
+        let start = cursor + rel;
+        let mut j = start + PREFIX.len();
+        let mut closed = false;
+        while j < bytes.len() && j - (start + PREFIX.len()) <= 64 {
+            let b = bytes[j];
+            if b == b']' {
+                if j > start + PREFIX.len() {
+                    spans.push((start, j + 1));
+                    cursor = j + 1;
+                } else {
+                    cursor = start + PREFIX.len();
                 }
-                if !(b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-') {
-                    valid = false;
-                    break;
-                }
-                j += 1;
+                closed = true;
+                break;
             }
-            if valid {
-                i += PREFIX.len();
+            if !(b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-') {
+                break;
             }
-        } else {
-            i += 1;
+            j += 1;
+        }
+        if !closed {
+            cursor = start + PREFIX.len();
         }
     }
     spans
@@ -245,23 +241,33 @@ pub fn effective_guardrail_mode(
 
 /// Collect raw matches from all applicable guardrail detectors (before policy resolution).
 pub fn collect_raw_matches(direction: ScanDirection, text: &str) -> Vec<GuardrailMatch> {
+    collect_raw_matches_and_untrusted(direction, text).0
+}
+
+fn collect_raw_matches_and_untrusted(
+    direction: ScanDirection,
+    text: &str,
+) -> (Vec<GuardrailMatch>, Vec<(usize, usize)>) {
     if text.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let redacted_spans = find_existing_redacted_spans(text);
+    let lower = text.to_ascii_lowercase();
     let mut matches = Vec::new();
+    let mut untrusted_spans = Vec::new();
 
-    secrets::scan_secrets(text, &mut matches);
+    secrets::scan_secrets_with_lower(text, &lower, &mut matches);
     pii::scan_pii(text, &mut matches);
 
     if direction != ScanDirection::Output {
-        injection::scan_injection(text, &mut matches);
+        injection::scan_injection_with_lower(&lower, &mut matches);
         if direction == ScanDirection::ToolResult {
-            indirect::scan_indirect_tool_injection(text, &mut matches);
+            indirect::scan_indirect_tool_injection_with_lower(&lower, &mut matches);
         } else {
-            for (us, ue) in indirect::find_untrusted_context_spans(text) {
-                if let Some(seg) = text.get(us..ue) {
-                    indirect::scan_indirect_with_offset(seg, us, &mut matches);
+            untrusted_spans = indirect::find_untrusted_context_spans_with_lower(text, &lower);
+            for &(us, ue) in &untrusted_spans {
+                if let Some(seg_lower) = lower.get(us..ue) {
+                    indirect::scan_indirect_lower_with_offset(seg_lower, us, &mut matches);
                 }
             }
         }
@@ -274,7 +280,7 @@ pub fn collect_raw_matches(direction: ScanDirection, text: &str) -> Vec<Guardrai
             && text.is_char_boundary(m.end)
             && !overlaps_any(m.start, m.end, &redacted_spans)
     });
-    matches
+    (matches, untrusted_spans)
 }
 
 /// Select non-overlapping spans deterministically: earliest start, longest span, highest priority.
@@ -356,12 +362,7 @@ pub fn scan_guardrails(
         };
     }
 
-    let raw = collect_raw_matches(direction, text);
-    let untrusted_spans = if direction == ScanDirection::Input {
-        indirect::find_untrusted_context_spans(text)
-    } else {
-        Vec::new()
-    };
+    let (raw, untrusted_spans) = collect_raw_matches_and_untrusted(direction, text);
     let mut evaluated: Vec<EvaluatedMatch> = Vec::with_capacity(raw.len());
     for m in raw {
         let effective_dir = if direction == ScanDirection::Input

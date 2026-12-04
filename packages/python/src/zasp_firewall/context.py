@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import itertools
 import json
+import os
 import urllib.parse
-import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +15,14 @@ from typing import Any
 MAX_INPUT_VALUES = 512
 MAX_INPUT_BYTES = 64 * 1024
 MAX_JSON_DEPTH = 8
+
+_PROC_PREFIX = os.urandom(3).hex()
+_REQ_COUNTER = itertools.count(1)
+
+
+def _next_request_id() -> str:
+    return f"req_{_PROC_PREFIX}{next(_REQ_COUNTER):06x}"
+
 
 InputTuple = tuple[str, str, str]
 
@@ -29,13 +38,16 @@ _SKIP_HEADERS = {
     "user-agent",
     "cookie",
 }
+_SKIP_HEADERS_BYTES = {
+    h.encode("ascii") for h in _SKIP_HEADERS if h not in {"user-agent", "cookie"}
+}
 
 
-@dataclass
+@dataclass(slots=True)
 class RequestContext:
     """Active HTTP/task request context stored in a ContextVar."""
 
-    request_id: str = field(default_factory=lambda: f"req_{uuid.uuid4().hex[:12]}")
+    request_id: str = field(default_factory=_next_request_id)
     method: str = ""
     route: str = ""
     client_ip: str | None = None
@@ -47,6 +59,7 @@ class RequestContext:
     inputs: list[InputTuple] = field(default_factory=list)
     resolved_hosts: dict[str, str] = field(default_factory=dict)
     _total_bytes: int = 0
+    _cached_request_json: str | None = field(default=None, init=False, repr=False)
 
     def add_input(self, source: str, path: str, value: Any) -> bool:
         """Append one user-controlled string value within memory and count bounds."""
@@ -96,7 +109,12 @@ class RequestContext:
     def add_headers(self, raw_headers: list[tuple[bytes, bytes]]) -> None:
         """Capture custom headers and cookie values while skipping auth/transport headers."""
         for raw_k, raw_v in raw_headers:
-            key = raw_k.decode("latin1").lower()
+            if raw_k in _SKIP_HEADERS_BYTES:
+                continue
+            low_b = raw_k.lower()
+            if low_b in _SKIP_HEADERS_BYTES:
+                continue
+            key = low_b.decode("latin1")
             val = raw_v.decode("latin1")
             if key == "user-agent":
                 self.user_agent = val
@@ -131,6 +149,8 @@ class RequestContext:
             self.add_input(source, prefix or "root", value)
 
     def to_request_json(self) -> str:
+        if self._cached_request_json is not None:
+            return self._cached_request_json
         payload: dict[str, Any] = {}
         if self.request_id:
             payload["id"] = self.request_id
@@ -142,7 +162,9 @@ class RequestContext:
             payload["client_ip"] = self.client_ip
         if self.user_agent:
             payload["user_agent"] = self.user_agent
-        return json.dumps(payload)
+        encoded = json.dumps(payload)
+        self._cached_request_json = encoded
+        return encoded
 
     def to_actor_json(self) -> str | None:
         if not (self.user_id or self.user_role or self.tenant_id or self.agent_id):

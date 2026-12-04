@@ -5,9 +5,14 @@ use crate::guardrails::{GuardrailMatch, RULE_SECRET_AWS_ACCESS_KEY, RULE_SECRET_
 
 /// Scan `text` for all 3 canonical secret rules.
 pub fn scan_secrets(text: &str, out: &mut Vec<GuardrailMatch>) {
+    let lower = text.to_ascii_lowercase();
+    scan_secrets_with_lower(text, &lower, out);
+}
+
+pub(crate) fn scan_secrets_with_lower(text: &str, lower: &str, out: &mut Vec<GuardrailMatch>) {
     scan_private_keys(text, out);
-    scan_aws_keys(text, out);
-    crate::guardrails::secrets_api::scan_generic_api_keys(text, out);
+    scan_aws_keys(text, lower, out);
+    crate::guardrails::secrets_api::scan_generic_api_keys(text, lower, out);
 }
 
 pub(crate) fn is_ident_byte(b: u8) -> bool {
@@ -176,42 +181,43 @@ fn scan_private_keys(text: &str, out: &mut Vec<GuardrailMatch>) {
     }
 }
 
-fn scan_aws_keys(text: &str, out: &mut Vec<GuardrailMatch>) {
+fn scan_aws_keys(text: &str, lower: &str, out: &mut Vec<GuardrailMatch>) {
     let bytes = text.as_bytes();
     let n = bytes.len();
     let mut i = 0usize;
 
     while i + 20 <= n {
-        if bytes[i] == b'A' {
-            let prefix = bytes.get(i..i + 4);
-            let is_aws_prefix = matches!(
-                prefix,
-                Some(b"AKIA") | Some(b"ASIA") | Some(b"ABIA") | Some(b"ACCA")
-            );
-            let left_ok = i == 0 || !is_ident_byte(bytes[i - 1]);
-            let right_ok = i + 20 == n || !is_ident_byte(bytes[i + 20]);
-            if is_aws_prefix && left_ok && right_ok {
-                let tail = bytes.get(i + 4..i + 20).unwrap_or(b"");
-                if tail
-                    .iter()
-                    .all(|&b| b.is_ascii_uppercase() || b.is_ascii_digit())
-                {
-                    out.push(GuardrailMatch {
-                        rule_id: RULE_SECRET_AWS_ACCESS_KEY,
-                        category: EventCategory::SensitiveData,
-                        severity: Severity::Critical,
-                        start: i,
-                        end: i + 20,
-                    });
-                    i += 20;
-                    continue;
-                }
+        let Some(rel) = bytes[i..=n - 20].iter().position(|&b| b == b'A') else {
+            break;
+        };
+        i += rel;
+        let prefix = bytes.get(i..i + 4);
+        let is_aws_prefix = matches!(
+            prefix,
+            Some(b"AKIA") | Some(b"ASIA") | Some(b"ABIA") | Some(b"ACCA")
+        );
+        let left_ok = i == 0 || !is_ident_byte(bytes[i - 1]);
+        let right_ok = i + 20 == n || !is_ident_byte(bytes[i + 20]);
+        if is_aws_prefix && left_ok && right_ok {
+            let tail = bytes.get(i + 4..i + 20).unwrap_or(b"");
+            if tail
+                .iter()
+                .all(|&b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            {
+                out.push(GuardrailMatch {
+                    rule_id: RULE_SECRET_AWS_ACCESS_KEY,
+                    category: EventCategory::SensitiveData,
+                    severity: Severity::Critical,
+                    start: i,
+                    end: i + 20,
+                });
+                i += 20;
+                continue;
             }
         }
         i += 1;
     }
 
-    let lower = text.to_ascii_lowercase();
     let mut cursor = 0usize;
     const NEEDLE: &str = "aws_secret_access_key";
     while let Some(rel) = lower.get(cursor..).and_then(|s| s.find(NEEDLE)) {

@@ -75,7 +75,7 @@ pub(super) fn lex_quoted(
                     kind,
                     start,
                     end,
-                    quote_open_len: open_len,
+                    quote_open_len: open_len.min(u16::MAX as usize) as u16,
                     quote_close_len: 1,
                 },
                 end,
@@ -89,7 +89,7 @@ pub(super) fn lex_quoted(
             kind: SqlTokenKind::UnclosedQuote,
             start,
             end: len,
-            quote_open_len: open_len,
+            quote_open_len: open_len.min(u16::MAX as usize) as u16,
             quote_close_len: 0,
         },
         len,
@@ -162,6 +162,7 @@ pub(super) fn lex_dollar(
     let delim_end = tag_end + 1;
     let delim = &bytes[start..delim_end];
     let dlen = delim.len();
+    let dlen_u16 = dlen.min(u16::MAX as usize) as u16;
     let mut pos = delim_end;
     while pos + dlen <= len {
         if &bytes[pos..pos + dlen] == delim {
@@ -171,8 +172,8 @@ pub(super) fn lex_dollar(
                     kind: SqlTokenKind::StringLiteral,
                     start,
                     end,
-                    quote_open_len: dlen,
-                    quote_close_len: dlen,
+                    quote_open_len: dlen_u16,
+                    quote_close_len: dlen_u16,
                 },
                 end,
             ));
@@ -185,7 +186,7 @@ pub(super) fn lex_dollar(
             kind: SqlTokenKind::UnclosedQuote,
             start,
             end: len,
-            quote_open_len: dlen,
+            quote_open_len: dlen_u16,
             quote_close_len: 0,
         },
         len,
@@ -272,21 +273,47 @@ pub(super) fn lex_number(bytes: &[u8], start: usize) -> (SqlToken, usize) {
 }
 
 pub(super) fn is_word_start(sql: &str, pos: usize) -> bool {
+    let bytes = sql.as_bytes();
+    let Some(&b) = bytes.get(pos) else {
+        return false;
+    };
+    if b < 0x80 {
+        return b.is_ascii_alphabetic() || b == b'_' || b == b'@';
+    }
     let Some(ch) = sql.get(pos..).and_then(|s| s.chars().next()) else {
         return false;
     };
-    ch.is_alphabetic() || ch == '_' || ch == '@'
+    ch.is_alphabetic()
 }
 
 pub(super) fn lex_word(sql: &str, start: usize) -> (SqlToken, usize) {
+    let bytes = sql.as_bytes();
+    let len = bytes.len();
     let mut pos = start;
-    if let Some(rest) = sql.get(start..) {
-        for ch in rest.chars() {
-            if ch.is_alphanumeric() || matches!(ch, '_' | '@' | '$') {
-                pos += ch.len_utf8();
+    while pos < len {
+        let b = bytes[pos];
+        if b < 0x80 {
+            if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'@' | b'$') {
+                pos += 1;
             } else {
                 break;
             }
+        } else if let Some(rest) = sql.get(pos..) {
+            let mut progressed = false;
+            for ch in rest.chars() {
+                if ch.is_alphanumeric() || matches!(ch, '_' | '@' | '$') {
+                    pos += ch.len_utf8();
+                    progressed = true;
+                } else {
+                    break;
+                }
+            }
+            if !progressed {
+                break;
+            }
+            break;
+        } else {
+            break;
         }
     }
     if pos == start {
@@ -314,11 +341,14 @@ pub(super) fn lex_punctuation(sql: &str, start: usize) -> (SqlToken, usize) {
                     return (plain(SqlTokenKind::Operator, start, start + 2), start + 2);
                 }
             }
-            let step = sql
-                .get(start..)
-                .and_then(|s| s.chars().next())
-                .map(char::len_utf8)
-                .unwrap_or(1);
+            let step = if b < 0x80 {
+                1
+            } else {
+                sql.get(start..)
+                    .and_then(|s| s.chars().next())
+                    .map(char::len_utf8)
+                    .unwrap_or(1)
+            };
             (
                 plain(SqlTokenKind::Operator, start, start + step),
                 start + step,

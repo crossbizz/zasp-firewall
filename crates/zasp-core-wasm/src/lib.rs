@@ -2,10 +2,12 @@
 //!
 //! Type conversion and handle management ONLY; zero detection logic lives here.
 
+mod fast_bin;
 mod mcp;
 mod ml;
 mod policy;
 mod stream;
+pub use fast_bin::zasp_engine_quick_allow_bin;
 pub use mcp::{zasp_engine_authorize_mcp_json, zasp_engine_eval_mcp_list_json};
 pub use ml::zasp_engine_eval_ml_score_json;
 pub use policy::{
@@ -213,20 +215,15 @@ pub extern "C" fn zasp_engine_swap_config(handle: u32, cfg_ptr: *const u8, cfg_l
     }
 }
 
-/// Evaluate a JSON-encoded `WireCheckRequest` and store the JSON `Verdict` in the result buffer.
-#[no_mangle]
-pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_len: usize) -> i32 {
+fn eval_check_json(handle: u32, req_ptr: *const u8, req_len: usize) -> Result<Verdict, i32> {
     let Some(raw) = read_utf8(req_ptr, req_len) else {
-        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
-        return -1;
+        return Err(-1);
     };
     let Ok(wire) = serde_json::from_str::<WireCheckRequest>(raw) else {
-        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
-        return -1;
+        return Err(-1);
     };
     let Some(kind) = SinkKind::parse(&wire.sink_kind) else {
-        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
-        return 0;
+        return Ok(Verdict::allow());
     };
 
     let mut input_set = InputSet::new();
@@ -246,8 +243,7 @@ pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_le
         Err(p) => p.into_inner(),
     };
     let Some(engine) = guard.get(&handle) else {
-        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
-        return -1;
+        return Err(-1);
     };
 
     let mut merged_ips: Vec<String> = wire.resolved_ips.unwrap_or_default();
@@ -276,10 +272,46 @@ pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_le
         event_id: wire.event_id.as_deref(),
         timestamp: wire.timestamp.as_deref(),
     };
-    let verdict: Verdict = engine.check_request(&req);
-    let json = serde_json::to_vec(&verdict).unwrap_or_else(|_| br#"{"action":"allow"}"#.to_vec());
-    let _ = set_result(json);
-    0
+    Ok(engine.check_request(&req))
+}
+
+/// Evaluate a JSON-encoded `WireCheckRequest` and store the JSON `Verdict` in the result buffer.
+#[no_mangle]
+pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_len: usize) -> i32 {
+    match eval_check_json(handle, req_ptr, req_len) {
+        Ok(verdict) => {
+            let json =
+                serde_json::to_vec(&verdict).unwrap_or_else(|_| br#"{"action":"allow"}"#.to_vec());
+            let _ = set_result(json);
+            0
+        }
+        Err(code) => {
+            let _ = set_result(br#"{"action":"allow"}"#.to_vec());
+            code
+        }
+    }
+}
+
+/// Fast-path sink check returning `0` on `Allow` (skipping result JSON serialization), `1` when
+/// a non-allow verdict JSON was stored in the result buffer, or `-1` on decode/handle error.
+#[no_mangle]
+pub extern "C" fn zasp_engine_check_json_fast(
+    handle: u32,
+    req_ptr: *const u8,
+    req_len: usize,
+) -> i32 {
+    match eval_check_json(handle, req_ptr, req_len) {
+        Ok(verdict) => {
+            if verdict.action == zasp_core::Action::Allow {
+                return 0;
+            }
+            let json =
+                serde_json::to_vec(&verdict).unwrap_or_else(|_| br#"{"action":"allow"}"#.to_vec());
+            let _ = set_result(json);
+            1
+        }
+        Err(code) => code,
+    }
 }
 
 #[derive(Debug, Deserialize)]

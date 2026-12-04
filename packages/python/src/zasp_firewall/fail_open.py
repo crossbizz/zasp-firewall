@@ -22,6 +22,19 @@ _IN_CHECK_SINK: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "zasp_firewall_in_check_sink",
     default=False,
 )
+_ALLOW_VERDICT_JSON = '{"action":"allow"}'
+_ALLOW_VERDICT: dict[str, Any] = {"action": "allow"}
+_CACHED_TS_SEC: int = -1
+_CACHED_TS_ISO: str = "1970-01-01T00:00:00Z"
+
+
+def _fast_utc_iso() -> str:
+    global _CACHED_TS_SEC, _CACHED_TS_ISO
+    sec = int(time.time())
+    if sec != _CACHED_TS_SEC:
+        _CACHED_TS_SEC = sec
+        _CACHED_TS_ISO = datetime.fromtimestamp(sec, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _CACHED_TS_ISO
 
 
 def set_fault_injector(injector: FaultInjector | None) -> None:
@@ -69,25 +82,34 @@ def check_sink(
             if _FAULT_INJECTOR is not None:
                 _FAULT_INJECTOR()
 
-            timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            event_id = str(uuid.uuid4())
-
-            raw_verdict = engine.check_sink_json(
-                ctx.inputs,
-                sink_kind,
-                sink_package,
-                sink_operation,
-                payload,
-                dialect,
-                runtime.config.service,
-                ctx.to_request_json(),
-                ctx.to_actor_json(),
-                event_id,
-                timestamp,
-                argv,
-                resolved_ips,
-            )
-            verdict: dict[str, Any] = json.loads(raw_verdict)
+            if (
+                argv is None
+                and resolved_ips is None
+                and sink_kind in {"sql", "shell", "path", "ssrf"}
+                and hasattr(engine, "quick_needs_full_check")
+                and not engine.quick_needs_full_check(ctx.inputs, sink_kind, payload, dialect)
+            ):
+                verdict: dict[str, Any] = _ALLOW_VERDICT
+            else:
+                raw_verdict = engine.check_sink_json(
+                    ctx.inputs,
+                    sink_kind,
+                    sink_package,
+                    sink_operation,
+                    payload,
+                    dialect,
+                    runtime.config.service,
+                    ctx.to_request_json(),
+                    ctx.to_actor_json(),
+                    str(uuid.uuid4()),
+                    _fast_utc_iso(),
+                    argv,
+                    resolved_ips,
+                )
+                if raw_verdict == _ALLOW_VERDICT_JSON:
+                    verdict = _ALLOW_VERDICT
+                else:
+                    verdict = json.loads(raw_verdict)
         except FirewallBlockedError:
             raise
         except Exception as exc:

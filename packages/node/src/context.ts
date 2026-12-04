@@ -5,6 +5,13 @@ import type { WireActorInfo, WireInput, WireRequestInfo } from "./wasm.js";
 const MAX_INPUT_VALUES = 512;
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_DEPTH = 8;
+const PROC_REQ_PREFIX = crypto.randomBytes(3).toString("hex");
+let reqCounter = 0;
+
+function nextRequestId(): string {
+  reqCounter = (reqCounter + 1) >>> 0;
+  return `req_${PROC_REQ_PREFIX}${reqCounter.toString(16).padStart(6, "0")}`;
+}
 
 const SKIP_HEADERS = new Set<string>([
   "authorization",
@@ -63,8 +70,7 @@ export class RequestContext {
   private readonly reqRef: IncomingRequestLike | undefined;
 
   constructor(init: RequestContextInit = {}) {
-    this.requestId =
-      init.requestId ?? `req_${crypto.randomBytes(6).toString("hex")}`;
+    this.requestId = init.requestId ?? nextRequestId();
     this.method = (init.method ?? init.req?.method ?? "GET").toUpperCase();
     this.route = init.route ?? extractRoute(init.req) ?? "";
     this.clientIp =
@@ -96,7 +102,7 @@ export class RequestContext {
       if (text.length === 0 || out.length >= MAX_INPUT_VALUES) {
         return;
       }
-      const size = Buffer.byteLength(text, "utf8");
+      const size = text.length * 3 <= MAX_INPUT_BYTES - totalBytes ? text.length : Buffer.byteLength(text, "utf8");
       if (totalBytes + size > MAX_INPUT_BYTES) {
         return;
       }
@@ -162,7 +168,11 @@ export class RequestContext {
       flatten("cookie", "", req.cookies, 0);
     }
     if (req.headers) {
-      for (const [rawKey, rawVal] of Object.entries(req.headers)) {
+      for (const rawKey in req.headers) {
+        const rawVal = req.headers[rawKey];
+        if (rawVal === undefined) {
+          continue;
+        }
         const key = rawKey.toLowerCase();
         if (key === "cookie" && typeof rawVal === "string") {
           for (const part of rawVal.split(";")) {
@@ -177,8 +187,10 @@ export class RequestContext {
           continue;
         }
         if (Array.isArray(rawVal)) {
-          rawVal.forEach((v, idx) => add("header", `${key}[${idx}]`, v));
-        } else if (rawVal !== undefined) {
+          for (let idx = 0; idx < rawVal.length; idx += 1) {
+            add("header", `${key}[${idx}]`, rawVal[idx]);
+          }
+        } else {
           add("header", key, rawVal);
         }
       }
@@ -287,6 +299,17 @@ export function runBypassingHooks<T>(fn: () => T): T {
   g[BYPASS_DEPTH_KEY] = prev + 1;
   try {
     return getBypassStorage().run(true, fn);
+  } finally {
+    g[BYPASS_DEPTH_KEY] = prev;
+  }
+}
+
+export function runSyncBypassingHooks<T>(fn: () => T): T {
+  const g = globalThis as Record<symbol, unknown>;
+  const prev = (g[BYPASS_DEPTH_KEY] as number | undefined) ?? 0;
+  g[BYPASS_DEPTH_KEY] = prev + 1;
+  try {
+    return fn();
   } finally {
     g[BYPASS_DEPTH_KEY] = prev;
   }

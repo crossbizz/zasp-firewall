@@ -29,13 +29,33 @@ pub fn detect_sql_injection(
         return None;
     }
 
-    let tokens = tokenize(payload, SqlDialect::parse(dialect));
-    if tokens.is_empty() || is_pure_placeholder_query(&tokens, payload) {
+    // Fast path: a pure identifier (`[A-Za-z_][A-Za-z0-9_]*`) or unsigned integer (`[0-9]+`)
+    // is guaranteed to fall within a single lexical token and can never introduce a quote,
+    // comment, semicolon, or multi-token SQL structure.
+    if matches
+        .iter()
+        .all(|m| is_guaranteed_single_scalar(payload, m.start, m.end))
+    {
         return None;
     }
 
+    let tokens = tokenize(payload, SqlDialect::parse(dialect));
+    if tokens.is_empty() {
+        return None;
+    }
+
+    let mut placeholder_checked = false;
     for matched in matches {
+        if is_guaranteed_single_scalar(payload, matched.start, matched.end) {
+            continue;
+        }
         if is_injection_match(&tokens, payload, matched) {
+            if !placeholder_checked {
+                placeholder_checked = true;
+                if is_pure_placeholder_query(&tokens, payload) {
+                    return None;
+                }
+            }
             if let Some(entry) = inputs.entries().get(matched.entry_index) {
                 return Some(InputMatchRef {
                     source: entry.source,
@@ -46,6 +66,23 @@ pub fn detect_sql_injection(
     }
 
     None
+}
+
+fn is_guaranteed_single_scalar(payload: &str, start: usize, end: usize) -> bool {
+    let (s, e) = trim_ascii_whitespace_span(payload, start, end);
+    let Some(bytes) = payload.as_bytes().get(s..e) else {
+        return true;
+    };
+    let Some((&first, rest)) = bytes.split_first() else {
+        return true;
+    };
+    if first.is_ascii_alphabetic() || first == b'_' {
+        rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
+    } else if first.is_ascii_digit() {
+        rest.iter().all(u8::is_ascii_digit)
+    } else {
+        false
+    }
 }
 
 fn is_injection_match(tokens: &[SqlToken], payload: &str, matched: InputMatch) -> bool {
@@ -82,15 +119,14 @@ fn overlapping_token_range(
     span_start: usize,
     span_end: usize,
 ) -> Option<(usize, usize)> {
+    let start_idx = tokens.partition_point(|tok| tok.end <= span_start);
     let mut first: Option<usize> = None;
     let mut last: Option<usize> = None;
-    for (idx, tok) in tokens.iter().enumerate() {
-        if tok.end <= span_start {
-            continue;
-        }
+    for (offset, tok) in tokens[start_idx..].iter().enumerate() {
         if tok.start >= span_end {
             break;
         }
+        let idx = start_idx + offset;
         if first.is_none() {
             first = Some(idx);
         }

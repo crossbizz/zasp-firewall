@@ -12,7 +12,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7–M9**: TODO
+- **M7. Hardening and release**: IN_PROGRESS (1 / 6 tasks completed)
+- **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -565,6 +566,30 @@ A fresh session can resume directly from the first unfinished task below.
 - **Timestamp**: 2026-12-04
 - **What was enabled**: Flipped `g6_standalone.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=270`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+## Milestone M7: Hardening and release
+
+### Task 7.1 — Micro and load benchmarks wired to Gate 2 (`bench/run.py`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Gate 2 unit & regression tests (`evals/tests/test_g2_performance.py`, 11 tests)**: Verified Gate 2 pass/fail enforcement on every threshold metric (microbench, load P99, throughput loss, RSS, ONNX latency/RSS), verified `>10%` baseline regression failure even when under absolute ceiling, and validated `bench/run.py --tier --report` CLI contract.
+  - **Rust core release microbenchmark (`crates/zasp-core/examples/microbench.rs`)**: Measures real wall-clock `no_input_allow_path_ns`, `classic_check_4kb_p99_us` (4,143-byte realistic SQL query with `O'Brien`/`us-west-2`), and `llm_scan_32kb_p99_us` (32,955-byte realistic 11-rule LLM prompt).
+  - **Core & binding hot-path optimizations (100% detection logic remains in `crates/zasp-core`, zero `unsafe` in core)**:
+    - Split `crates/zasp-core/src/engine.rs` into `engine/mod.rs` and `engine/classic.rs` (< 270 lines each) and added `Engine::has_classic_detection(...)` fast allow path.
+    - Optimized `matcher.rs` (stack `[u8; 256]` buffer + first/last byte prefilter), `sql_lexer/{mod,scanners}.rs` (compact 24-byte `SqlToken`, ASCII fast paths, allocation-free dialect parsing), `detectors/sql.rs` (`partition_point` range lookup, lazy placeholder check, guaranteed single-token scalar fast path), and `guardrails/*` (single shared lowercase pass, single untrusted-context scan, stack Luhn buffer, byte-prefilter jumps, single-pass word-dispatched prompt-injection scanner).
+    - Added zero-JSON binary fast allow path in WASM (`crates/zasp-core-wasm/src/fast_bin.rs`, `packages/node/src/wasm.ts`) and PyO3 (`crates/zasp-py/src/lib.rs`), plus `@dataclass(slots=True)` and allocation reductions in Python (`context.py`, `fail_open.py`, `middleware/asgi.py`) and Node (`context.ts`, `fail-open.ts`), preserving globally unique UUID `event_id`s on every detection.
+  - **Interleaved load, RSS & ONNX runner (`bench/run.py`, `bench/load_bench.py`, `bench/py_app_server.py`, `bench/node_app_server.mjs`)**: Runs tightly interleaved per-cycle A/B HTTP requests against realistic 5,000-row SQLite FastAPI and Express sample apps in the same run, fresh-process RSS delta measurement, and ONNX P99/memory evaluation (`bench/onnx_eval.py`).
+  - **Measured across 3 consecutive runs (`bench/run.py --tier verify`, ~12.6s each)**:
+    - `no_input_allow_path_ns`: `3.92–6.00 ns` (threshold `<= 1000 ns`)
+    - `classic_check_4kb_p99_us`: `23.67–26.00 µs` (threshold `<= 50 µs`)
+    - `llm_scan_32kb_p99_us`: `265.50–309.96 µs` (threshold `<= 1000 µs`)
+    - `added_request_p99_ms`: `0.000–0.261 ms` (threshold `<= 1.0 ms`)
+    - `throughput_loss`: `1.04%–1.88%` (threshold `<= 3.0%`)
+    - `added_memory_mb`: `10.40–12.83 MB` (threshold `<= 30 MB`)
+    - `onnx_p99_ms`: `0.385–0.517 ms` (threshold `<= 25 ms`)
+    - `onnx_memory_mb`: `50.07–50.64 MB` (threshold `<= 150 MB`)
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=281`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
 ## M0 Honesty Proofs
 

@@ -3,12 +3,24 @@ import { logSafe } from "./config.js";
 import {
   getRequestContext,
   isBypassingHooks,
-  runBypassingHooks,
+  runSyncBypassingHooks,
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { getRuntime } from "./runtime.js";
 import { captureAppCallsite, formatDetectionLine } from "./ux.js";
 import type { CoreVerdict } from "./wasm.js";
+
+let cachedIsoSec = -1;
+let cachedIsoStr = "1970-01-01T00:00:00.000Z";
+
+function fastIsoTimestamp(): string {
+  const sec = Math.floor(Date.now() / 1000);
+  if (sec !== cachedIsoSec) {
+    cachedIsoSec = sec;
+    cachedIsoStr = new Date(sec * 1000).toISOString();
+  }
+  return cachedIsoStr;
+}
 
 export type FaultInjector = () => void;
 
@@ -55,10 +67,10 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
   }
 
   const deadlineMs = runtime.getCheckDeadlineMs();
-  const startedNs = process.hrtime.bigint();
+  const startedMs = performance.now();
   let verdict: CoreVerdict;
   try {
-    verdict = runBypassingHooks(() => {
+    verdict = runSyncBypassingHooks(() => {
       const injector = getFaultInjector();
       if (injector) {
         injector();
@@ -66,6 +78,14 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
 
       const inputs = ctx.collectInputs();
       if (inputs.length === 0) {
+        return { action: "allow" } as CoreVerdict;
+      }
+
+      if (
+        !params.argv &&
+        !params.resolvedIps &&
+        !eng.quickNeedsFullCheck(params.sinkKind, params.dialect, inputs, params.payload)
+      ) {
         return { action: "allow" } as CoreVerdict;
       }
 
@@ -82,7 +102,7 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
         request: ctx.toWireRequest(),
         actor: ctx.toWireActor(),
         event_id: crypto.randomUUID(),
-        timestamp: new Date().toISOString(),
+        timestamp: fastIsoTimestamp(),
       });
     });
   } catch (err) {
@@ -100,7 +120,7 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
     return { action: "allow" };
   }
 
-  const elapsedMs = Number(process.hrtime.bigint() - startedNs) / 1_000_000;
+  const elapsedMs = performance.now() - startedMs;
   if (deadlineMs > 0 && elapsedMs > deadlineMs) {
     runtime.checksTimedOut += 1;
     runtime.recordHookFailure(params.sinkPackage, "deadline_exceeded");

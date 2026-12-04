@@ -157,6 +157,31 @@ impl PyEngine {
         })
     }
 
+    #[pyo3(signature = (inputs, sink_kind, payload, dialect=None))]
+    fn quick_needs_full_check(
+        &self,
+        inputs: Vec<(String, String, String)>,
+        sink_kind: &str,
+        payload: &str,
+        dialect: Option<&str>,
+    ) -> PyResult<bool> {
+        run_guarded(|| {
+            let Some(kind) = SinkKind::parse(sink_kind) else {
+                return Ok(false);
+            };
+            if inputs.is_empty() || payload.is_empty() {
+                return Ok(false);
+            }
+            let mut input_set = InputSet::new();
+            for (_source, _path, value) in inputs {
+                input_set.add(InputSource::Unknown, "", value);
+            }
+            Ok(self
+                .inner
+                .has_classic_detection(&input_set, kind, dialect, payload))
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (
         inputs,

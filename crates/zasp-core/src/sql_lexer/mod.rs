@@ -24,11 +24,28 @@ impl SqlDialect {
         let Some(raw) = dialect else {
             return Self::Generic;
         };
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "postgres" | "postgresql" | "pg" | "psycopg" | "psycopg2" | "asyncpg" => Self::Postgres,
-            "mysql" | "mariadb" | "pymysql" | "mysql2" => Self::MySql,
-            "sqlite" | "sqlite3" | "better-sqlite3" => Self::Sqlite,
-            _ => Self::Generic,
+        let t = raw.trim();
+        if t.eq_ignore_ascii_case("postgres")
+            || t.eq_ignore_ascii_case("postgresql")
+            || t.eq_ignore_ascii_case("pg")
+            || t.eq_ignore_ascii_case("psycopg")
+            || t.eq_ignore_ascii_case("psycopg2")
+            || t.eq_ignore_ascii_case("asyncpg")
+        {
+            Self::Postgres
+        } else if t.eq_ignore_ascii_case("mysql")
+            || t.eq_ignore_ascii_case("mariadb")
+            || t.eq_ignore_ascii_case("pymysql")
+            || t.eq_ignore_ascii_case("mysql2")
+        {
+            Self::MySql
+        } else if t.eq_ignore_ascii_case("sqlite")
+            || t.eq_ignore_ascii_case("sqlite3")
+            || t.eq_ignore_ascii_case("better-sqlite3")
+        {
+            Self::Sqlite
+        } else {
+            Self::Generic
         }
     }
 }
@@ -55,21 +72,21 @@ pub enum SqlTokenKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SqlToken {
     pub kind: SqlTokenKind,
+    pub quote_open_len: u16,
+    pub quote_close_len: u16,
     pub start: usize,
     pub end: usize,
-    pub quote_open_len: usize,
-    pub quote_close_len: usize,
 }
 
 impl SqlToken {
     /// Start byte offset of a quoted token's interior (past opening delimiter).
     pub fn interior_start(&self) -> usize {
-        self.start.saturating_add(self.quote_open_len)
+        self.start.saturating_add(usize::from(self.quote_open_len))
     }
 
     /// End byte offset of a quoted token's interior (before closing delimiter).
     pub fn interior_end(&self) -> usize {
-        self.end.saturating_sub(self.quote_close_len)
+        self.end.saturating_sub(usize::from(self.quote_close_len))
     }
 
     /// Return the exact source slice for this token.
@@ -82,7 +99,7 @@ impl SqlToken {
 pub fn tokenize(sql: &str, dialect: SqlDialect) -> Vec<SqlToken> {
     let bytes = sql.as_bytes();
     let len = bytes.len();
-    let mut tokens = Vec::with_capacity((len / 4).min(256));
+    let mut tokens = Vec::with_capacity((len / 4).min(1024));
     let mut pos = 0usize;
     let mut in_mysql_conditional = false;
 
