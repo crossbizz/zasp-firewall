@@ -10,7 +10,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
-- **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: IN_PROGRESS (2 / 4 tasks completed — 50%)
+- **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: IN_PROGRESS (3 / 4 tasks completed — 75%)
 - **M6–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -435,6 +435,20 @@ A fresh session can resume directly from the first unfinished task below.
   - Wired `@prisma/client` into `packages/node/src/hooks/compatibility.ts` (`>=5.0.0,<8.0.0`), `packages/node/src/hooks/loader.ts`, `packages/node/src/index.ts`, and `e2e/sinks.json` (`node:prisma`).
   - Added integration tests (`packages/node/test/prisma.test.mjs`, `packages/node/test/fixtures/prisma/schema.prisma`, 2 comprehensive tests) against real generated Prisma Client + real SQLite + `@prisma/adapter-better-sqlite3` verifying: `$queryRawUnsafe`/`$executeRawUnsafe`/`Prisma.raw`/`$extends` SQLi blocking, safe `$queryRaw`/`$executeRaw` parameterized templates, zero blocks across an ordinary Prisma ORM suite (`create`, nested `create`, `findUnique`, `findFirst` with `AND`/`OR`/`contains`/`startsWith`/`in`, `findMany` with `orderBy`/`take`/`skip`, `update`, `upsert`, `count`, `aggregate`, `groupBy`, array & interactive `$transaction`, `delete` with apostrophes, quotes, URLs, and SQL keywords) on both direct engine and hooked `better-sqlite3` driver adapter under `ZASP_FIREWALL_MODE=block`, and fail-open under fault injection.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=218`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 5.3 — Bedrock: `boto3` and the AWS SDK for JavaScript, Converse and InvokeModel, streaming
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed Apache-2.0 `boto3==1.44.18`/`botocore==1.44.18` in `.venv` and `@aws-sdk/client-bedrock-runtime@3.1184.0` in `packages/node` `devDependencies` (runtime packages remain zero-dependency on AWS SDKs).
+  - Implemented Python Bedrock hook (`packages/python/src/zasp_firewall/hooks/bedrock_hook.py`, `bedrock_payload.py`, wired into `hooks/__init__.py` and `hooks/compatibility.py` for `botocore` `>=1.34.0,<2.0.0`):
+    - Hooks `botocore.client.BaseClient._make_api_call` strictly for `bedrock-runtime` operations (`Converse`, `ConverseStream`, `InvokeModel`, `InvokeModelWithResponseStream`).
+    - Scans outbound system/messages/`toolResult` blocks and model JSON bodies (Anthropic Claude, Amazon Titan, Amazon Nova, Meta Llama) via `zasp-core` before any network call; streams inbound `ConverseStream` and `InvokeModelWithResponseStream` EventStream chunks through Rust `StreamScanner` catching cross-chunk secrets; records `provider="bedrock"` + `model=<modelId>` in discovery inventory; fails open on any non-`FirewallBlockedError`.
+  - Implemented Node Bedrock hook (`packages/node/src/hooks/bedrock.ts`, `bedrock-payload.ts`, wired into `hooks/compatibility.ts`, `hooks/loader.ts`, `index.ts` for `@aws-sdk/client-bedrock-runtime` `>=3.500.0,<4.0.0`):
+    - Hooks `BedrockRuntimeClient.prototype.send` for `ConverseCommand`, `ConverseStreamCommand`, `InvokeModelCommand`, and `InvokeModelWithResponseStreamCommand` with identical outbound redaction, pre-network block enforcement, `toolResult` indirect-injection blocking, Rust `StreamScanner` async EventStream redaction, inventory discovery, and fail-open behavior.
+  - Built zero-network local Bedrock HTTP/HTTP2 stub servers with real CRC32 AWS EventStream binary framing (`packages/python/tests/stub_bedrock_server.py`, `packages/node/test/helpers/stub-bedrock-server.mjs`) and full integration + fault-injection tests (`packages/python/tests/test_bedrock_hook.py`, `packages/node/test/bedrock-hook.test.mjs`, 5 tests total).
+  - Registered `python:bedrock` and `node:bedrock` in `e2e/sinks.json` (`sink_coverage=1.0`) and added Bedrock redact/block/discovery canary probes to Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=223`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

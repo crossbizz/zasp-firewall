@@ -5,6 +5,7 @@ import {
   installFastifyChannelHook,
 } from "../middleware/fastify.js";
 import { hookAnthropicModule } from "./anthropic.js";
+import { hookBedrockModule } from "./bedrock.js";
 import { hookBetterSqlite3Module } from "./better-sqlite3.js";
 import { installChildProcessHook } from "./child-process.js";
 import { installDnsHook } from "./dns.js";
@@ -30,6 +31,7 @@ type TargetPackage =
   | "@prisma/client"
   | "openai"
   | "@anthropic-ai/sdk"
+  | "@aws-sdk/client-bedrock-runtime"
   | "@modelcontextprotocol/sdk/client"
   | "@modelcontextprotocol/sdk/server";
 
@@ -116,6 +118,14 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
     return "@anthropic-ai/sdk";
   }
   if (
+    norm === "@aws-sdk/client-bedrock-runtime" ||
+    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-cjs/index.js") ||
+    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-es/index.js") ||
+    norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime")
+  ) {
+    return "@aws-sdk/client-bedrock-runtime";
+  }
+  if (
     norm === "@modelcontextprotocol/sdk/client/index.js" ||
     norm === "@modelcontextprotocol/sdk/client" ||
     norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/cjs/client/index.js") ||
@@ -166,6 +176,9 @@ function applyHook(
         return exportsObj;
       case "@anthropic-ai/sdk":
         hookAnthropicModule(exportsObj, opts);
+        return exportsObj;
+      case "@aws-sdk/client-bedrock-runtime":
+        hookBedrockModule(exportsObj, opts);
         return exportsObj;
       case "@modelcontextprotocol/sdk/client":
         hookMcpClientModule(exportsObj, opts);
@@ -276,6 +289,16 @@ function installEsmRegisterHooks(): void {
           return {
             ...result,
             source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@anthropic-ai/sdk", { Anthropic }, ${JSON.stringify(url)});\n`,
+          };
+        }
+        if (norm.endsWith("/node_modules/@aws-sdk/client-bedrock-runtime/dist-es/BedrockRuntimeClient.js")) {
+          const text =
+            typeof result.source === "string"
+              ? result.source
+              : Buffer.from(result.source).toString("utf8");
+          return {
+            ...result,
+            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@aws-sdk/client-bedrock-runtime", { BedrockRuntimeClient }, ${JSON.stringify(url)});\n`,
           };
         }
         if (norm.endsWith("/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js")) {

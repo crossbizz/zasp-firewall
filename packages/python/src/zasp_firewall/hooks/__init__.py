@@ -2,6 +2,7 @@
 
 from zasp_firewall.hooks.anthropic_hook import install_anthropic_hook
 from zasp_firewall.hooks.asyncpg_hook import install_asyncpg_hook
+from zasp_firewall.hooks.bedrock_hook import install_bedrock_hook
 from zasp_firewall.hooks.django_hook import install_django_hook
 from zasp_firewall.hooks.fastapi_hook import install_fastapi_hook
 from zasp_firewall.hooks.file_hook import install_file_open_hook
@@ -34,6 +35,7 @@ def install_default_hooks() -> None:
     install_django_hook()
     install_openai_hook()
     install_anthropic_hook()
+    install_bedrock_hook()
     install_mcp_client_hook()
     install_mcp_server_hook()
 
@@ -41,6 +43,7 @@ def install_default_hooks() -> None:
 __all__ = [
     "install_anthropic_hook",
     "install_asyncpg_hook",
+    "install_bedrock_hook",
     "install_default_hooks",
     "install_django_hook",
     "install_fastapi_hook",

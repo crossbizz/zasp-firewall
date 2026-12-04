@@ -124,6 +124,12 @@ HOOK_COMPATIBILITY_TABLE: dict[str, HookCompatibility] = {
         VersionRange((1, 0, 0), (4, 0, 0), ">=1.0.0,<4.0.0"),
         dist_names=("mcp",),
     ),
+    "botocore": HookCompatibility(
+        "botocore",
+        "llm",
+        VersionRange((1, 34, 0), (2, 0, 0), ">=1.34.0,<2.0.0"),
+        dist_names=("botocore",),
+    ),
 }
 
 

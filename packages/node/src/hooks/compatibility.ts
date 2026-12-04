@@ -196,6 +196,15 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=5.0.0,<8.0.0",
     },
   },
+  "@aws-sdk/client-bedrock-runtime": {
+    package: "@aws-sdk/client-bedrock-runtime",
+    kind: "llm",
+    versionRange: {
+      minInclusive: [3, 500, 0],
+      maxExclusive: [4, 0, 0],
+      spec: ">=3.500.0,<4.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(

@@ -170,6 +170,31 @@ def main() -> int:
     except FirewallBlockedError:
         results.append({"canary": "llm_block", "status": 403, "body": '{"error":"blocked"}'})
 
+    # Exercise Bedrock LLM data path (redact + block + discovery) with planted canaries.
+    bedrock_redacted, _ = scan_text(
+        direction="input",
+        text=f"Bedrock prompt {prompt_canary} with key {api_key_canary} and SSN {ssn_canary}",
+        sink_package="botocore",
+        sink_operation="converse",
+        provider="bedrock",
+        model="anthropic.claude-3-5-sonnet-20241022-v2:0",
+    )
+    if api_key_canary in bedrock_redacted:
+        raise RuntimeError("Bedrock privacy probe failed to redact api_key canary")
+    runtime.record_model_call("bedrock", "anthropic.claude-3-5-sonnet-20241022-v2:0")
+    try:
+        scan_text(
+            direction="input",
+            text=f"Bedrock deploy {prompt_canary} using AKIAIOSFODNN7EXAMPLE",
+            sink_package="botocore",
+            sink_operation="invoke_model",
+            provider="bedrock",
+            model="amazon.titan-text-express-v1",
+        )
+        results.append({"canary": "bedrock_block", "status": 200, "body": "unexpected_allow"})
+    except FirewallBlockedError:
+        results.append({"canary": "bedrock_block", "status": 403, "body": '{"error":"blocked"}'})
+
     # Exercise MCP client, tools/list, call_tool, and discovery with canaries in args/env/params.
     results.append(asyncio.run(_exercise_mcp_canaries(prompt_canary, api_key_canary, ssn_canary)))
 

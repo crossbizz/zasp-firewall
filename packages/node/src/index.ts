@@ -10,6 +10,7 @@ import {
 import { FirewallBlockedError } from "./errors.js";
 import { type FaultInjector, setFaultInjector } from "./fail-open.js";
 import { hookAnthropicModule } from "./hooks/anthropic.js";
+import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
 import {
   HOOK_COMPATIBILITY_TABLE,
@@ -53,6 +54,7 @@ export {
   detectPackageVersion,
   getRuntime,
   hookAnthropicModule,
+  hookBedrockModule,
   hookBetterSqlite3Module,
   hookExpressModule,
   hookFastifyModule,
