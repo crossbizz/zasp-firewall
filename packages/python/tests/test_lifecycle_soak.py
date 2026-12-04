@@ -204,16 +204,26 @@ def test_live_policy_reload_under_concurrent_traffic(
 
     try:
         transitions = [
-            '[firewall]\nmode = "monitor"\n',
-            "not valid toml = = [\n",
-            '[firewall]\nmode = "block"\n',
-            '[firewall]\nmode = "monitor"\n',
-            "broken = [[[[\n",
-            '[firewall]\nmode = "block"\n',
+            ('[firewall]\nmode = "monitor"\n', "reload"),
+            ("not valid toml = = [\n", "error"),
+            ('[firewall]\nmode = "block"\n', "reload"),
+            ('[firewall]\nmode = "monitor"\n', "reload"),
+            ("broken = [[[[\n", "error"),
+            ('[firewall]\nmode = "block"\n', "reload"),
         ]
-        for content in transitions:
+        for content, kind in transitions:
+            prev_reloads = runtime.policy_reload_count
+            prev_errors = runtime.policy_error_count
             policy_file.write_text(content, encoding="utf-8")
-            time.sleep(0.08)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if kind == "reload" and runtime.policy_reload_count > prev_reloads:
+                    break
+                if kind == "error" and runtime.policy_error_count > prev_errors:
+                    break
+                time.sleep(0.01)
+            # Let worker threads execute traffic under the new effective policy.
+            time.sleep(0.05)
     finally:
         stop_workers.set()
         for w in workers:
