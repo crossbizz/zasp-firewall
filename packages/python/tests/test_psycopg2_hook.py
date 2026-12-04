@@ -64,6 +64,7 @@ def _get_or_install_psycopg2_for_test(
         pg = importlib.import_module("psycopg2")
     except ModuleNotFoundError:
         pg = types.ModuleType("psycopg2")
+        pg.__version__ = "2.9.10"  # type: ignore[attr-defined]
         pg.connect = lambda *a, **kw: fake_conn  # type: ignore[attr-defined]
         monkeypatch.setitem(sys.modules, "psycopg2", pg)
 

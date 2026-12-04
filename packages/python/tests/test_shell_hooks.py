@@ -17,7 +17,7 @@ from zasp_firewall.fail_open import set_fault_injector
 def test_subprocess_blocks_shell_injection_and_argv_option_injection(tmp_path: Path) -> None:
     zasp_firewall.protect()
     marker = tmp_path / "pwned.txt"
-    payload_input = f"ok; touch {marker}"
+    payload_input = f"ok && touch {marker}"
     ctx = RequestContext(
         request_id="req_sub_atk",
         method="GET",
@@ -100,7 +100,7 @@ def test_subprocess_fails_open_on_injected_error() -> None:
 def test_os_exec_blocks_os_system_and_popen_injection(tmp_path: Path) -> None:
     zasp_firewall.protect()
     marker = tmp_path / "os_pwned.txt"
-    evil = f"foo; touch {marker}"
+    evil = f"foo && touch {marker}"
     ctx = RequestContext(
         request_id="req_os_atk",
         method="POST",

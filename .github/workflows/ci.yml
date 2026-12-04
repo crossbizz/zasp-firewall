@@ -38,6 +38,7 @@ jobs:
       - name: Install Python dev dependencies
         run: |
           python -m pip install --upgrade pip pytest ruff jsonschema maturin
+          python -c "import os, subprocess, sys; os.path.exists('requirements-ci.txt') and subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-r', 'requirements-ci.txt'])"
           python -m pip install --no-build-isolation --no-deps -e packages/python
 
       - name: Set up Node.js
@@ -46,13 +47,19 @@ jobs:
           node-version: "22"
 
       - name: Install Node dependencies
-        run: npm --prefix packages/node ci
+        run: |
+          npm --prefix packages/node ci
+          node -e "const fs=require('fs'),cp=require('child_process'); if(fs.existsSync('packages/node-ml/package.json')) { cp.execSync('npm --prefix packages/node-ml ci',{stdio:'inherit'}); cp.execSync('npm --prefix packages/node-ml run build',{stdio:'inherit'}); }"
 
       - name: Install just
         uses: extractions/setup-just@v2
 
       - name: Run release evaluation
         run: just release
+
+      - name: Print eval report on failure
+        if: failure()
+        run: python -c "import pathlib; p=pathlib.Path('evals/reports/latest.json'); print(p.read_text(encoding='utf-8') if p.exists() else 'no report')"
 
       - name: Upload eval report
         if: always()
@@ -86,11 +93,11 @@ jobs:
             target: aarch64-unknown-linux-musl
             mode: musl
           - label: macos-arm64
-            os: macos-14
+            os: macos-15
             target: aarch64-apple-darwin
             mode: native
           - label: macos-x64
-            os: macos-14
+            os: macos-15
             target: x86_64-apple-darwin
             mode: cross
           - label: windows-x64
@@ -141,6 +148,7 @@ jobs:
         if: matrix.mode == 'native'
         run: |
           python -m pip install --upgrade pip pytest ruff jsonschema maturin
+          python -c "import os, subprocess, sys; os.path.exists('requirements-ci.txt') and subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-r', 'requirements-ci.txt'])"
           python -m pip install --no-build-isolation --no-deps -e packages/python
 
       - name: Set up Node.js
@@ -151,7 +159,9 @@ jobs:
 
       - name: Install Node dependencies
         if: matrix.mode == 'native'
-        run: npm --prefix packages/node ci
+        run: |
+          npm --prefix packages/node ci
+          node -e "const fs=require('fs'),cp=require('child_process'); if(fs.existsSync('packages/node-ml/package.json')) { cp.execSync('npm --prefix packages/node-ml ci',{stdio:'inherit'}); cp.execSync('npm --prefix packages/node-ml run build',{stdio:'inherit'}); }"
 
       - name: Install just
         if: matrix.mode == 'native'
@@ -160,6 +170,10 @@ jobs:
       - name: Run just check
         if: matrix.mode == 'native'
         run: just check
+
+      - name: Print eval report on failure
+        if: failure() && matrix.mode == 'native'
+        run: python -c "import pathlib; p=pathlib.Path('evals/reports/latest.json'); print(p.read_text(encoding='utf-8') if p.exists() else 'no report')"
 
   wasm:
     name: wasm32-build
