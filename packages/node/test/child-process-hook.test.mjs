@@ -117,7 +117,12 @@ test("child_process allows shell metacharacters in argv data args and benign she
       route: "/echo",
       inputs: [{ source: "query", path: "msg", value: nasty }],
     },
-    () => execFileSync("echo", [nasty], { encoding: "utf8" }),
+    () =>
+      execFileSync(
+        process.execPath,
+        ["-e", "process.stdout.write(process.argv[1])", nasty],
+        { encoding: "utf8" },
+      ),
   );
   assert.equal(out1.trim(), nasty);
 
@@ -128,7 +133,12 @@ test("child_process allows shell metacharacters in argv data args and benign she
       route: "/echo",
       inputs: [{ source: "query", path: "msg", value: nasty }],
     },
-    () => spawnSync("echo", [nasty], { shell: false, encoding: "utf8" }),
+    () =>
+      spawnSync(
+        process.execPath,
+        ["-e", "process.stdout.write(process.argv[1])", nasty],
+        { shell: false, encoding: "utf8" },
+      ),
   );
   assert.equal(out2.stdout.trim(), nasty);
 
@@ -142,7 +152,7 @@ test("child_process allows shell metacharacters in argv data args and benign she
     },
     () => childProcess.execSync("echo 'report_2025'", { encoding: "utf8" }),
   );
-  assert.equal(out3.trim(), "report_2025");
+  assert.equal(out3.trim().replace(/^'|'$/g, ""), "report_2025");
 });
 
 test("child_process fails open when core throws unexpected error", () => {
