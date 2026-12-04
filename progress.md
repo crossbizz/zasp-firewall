@@ -9,7 +9,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
-- **M4. MCP governance**: IN_PROGRESS (1 / 5 tasks completed — 20%)
+- **M4. MCP governance**: IN_PROGRESS (2 / 5 tasks completed — 40%)
 - **M5–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -353,6 +353,20 @@ A fresh session can resume directly from the first unfinished task below.
   - Exposed thin bindings in PyO3 (`crates/zasp-py/src/mcp.rs`: `authorize_mcp_tool_json`, `evaluate_mcp_tool_list_json`), WebAssembly (`crates/zasp-core-wasm/src/mcp.rs`: `zasp_engine_authorize_mcp_json`, `zasp_engine_eval_mcp_list_json`), and Node (`packages/node/src/wasm.ts`).
   - Added 49 sourced MCP governance corpus cases in `corpus/mcp/governance.jsonl`, wired `mcp` into Rust (`corpus_eval.rs`), Python (`corpus/loader.py`, `corpus/runner.py`), and Node (`corpus-runner.ts`), and added unit + 3,000-iteration property tests (`crates/zasp-core/tests/mcp_governance.rs`, `mcp_properties.rs`, `corpus/tests/test_corpus.py`, `packages/node/test/wasm.test.mjs`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=194`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct MCP corpus runs: `attacks=35/35` (`100.0%`, `fp=0/14`, accuracy `1.0`), parity `checked=49 mismatches=0`.
+
+### Task 4.2 — MCP client hooks, Python and Node, stdio and HTTP transports: `call_tool` decision
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed MIT-licensed official MCP SDKs strictly for integration tests (`mcp==2.3.0` in `.venv`; `@modelcontextprotocol/sdk@1.32.2` in `packages/node` `devDependencies` only — zero runtime SDK dependencies) and added both to the Python/Node hook compatibility tables (`packages/python/src/zasp_firewall/hooks/compatibility.py`, `packages/node/src/hooks/compatibility.ts`, including strict-`exports` `node_modules/<pkg>/package.json` fallback in Node).
+  - Implemented fail-open MCP guard bridge helpers delegating all policy/risk/poisoning decisions strictly to `zasp-core`:
+    - Python: `packages/python/src/zasp_firewall/mcp_guard.py` (`extract_stdio_identity`, `extract_http_identity`, `safe_serialize_arguments`, `extract_schema_descriptions`, `authorize_mcp_tool`, `evaluate_mcp_tool_list`).
+    - Node: `packages/node/src/mcp-guard.ts` (`extractStdioIdentity`, `extractHttpIdentity`, `safeSerializeArguments`, `extractSchemaDescriptions`, `authorizeMcpToolCall`, `evaluateMcpToolListCall`).
+  - Implemented MCP client hooks in Python (`packages/python/src/zasp_firewall/hooks/mcp_client_hook.py`) and Node (`packages/node/src/hooks/mcp-client.ts`, wired into `hooks/loader.ts` & `index.ts`):
+    - Tracks server identity from both stdio transports (command base name only, never CLI args or env vars) and HTTP/SSE/StreamableHTTP transports (host/origin only, never credentials or query tokens).
+    - Intercepts `ClientSession.call_tool` (Python) and `Client.prototype.callTool` (Node): denied calls return a normal MCP tool error (`isError=true` / `is_error=True`) without invoking the server peer; permitted calls pass through unchanged; unexpected internal hook errors fail open.
+  - Added integration + fault-injection tests against real local stdio and StreamableHTTP MCP peers in both Python (`packages/python/tests/test_mcp_client_hook.py`, `helpers/mcp_stdio_peer.py`) and Node (`packages/node/test/mcp-client-hook.test.mjs`, `test/helpers/mcp-stdio-peer.mjs`), and registered `python:mcp_client` and `node:mcp_client` in `e2e/sinks.json`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=200`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

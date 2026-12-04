@@ -15,7 +15,7 @@ export interface VersionRange {
 
 export interface HookCompatibility {
   package: string;
-  kind: "sql" | "shell" | "path" | "ssrf" | "middleware" | "llm";
+  kind: "sql" | "shell" | "path" | "ssrf" | "middleware" | "llm" | "mcp";
   versionRange: VersionRange;
   builtin?: boolean;
 }
@@ -169,6 +169,15 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=0.20.0,<3.0.0",
     },
   },
+  "@modelcontextprotocol/sdk": {
+    package: "@modelcontextprotocol/sdk",
+    kind: "mcp",
+    versionRange: {
+      minInclusive: [1, 0, 0],
+      maxExclusive: [3, 0, 0],
+      spec: ">=1.0.0,<3.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(
@@ -214,8 +223,40 @@ function readPackageJsonVersionViaResolve(pkgName: string): string | undefined {
       } catch {
         // Modern ESM packages often restrict "./package.json" in exports; fall back to req.resolve.
       }
-      const entryPath = req.resolve(pkgName);
-      return readPackageJsonVersionFromPath(pkgName, entryPath);
+      try {
+        const entryPath = req.resolve(pkgName);
+        const fromEntry = readPackageJsonVersionFromPath(pkgName, entryPath);
+        if (fromEntry) {
+          return fromEntry;
+        }
+      } catch {
+        // Some ESM-only / subpath-only packages restrict root resolution in `exports`.
+      }
+      // Fallback: walk up from current module and cwd to locate `node_modules/<pkg>/package.json`.
+      const starts = [path.dirname(new URL(import.meta.url).pathname), process.cwd()];
+      for (const startDir of starts) {
+        let dir = startDir;
+        for (let depth = 0; depth < 8; depth += 1) {
+          const candidate = path.join(dir, "node_modules", pkgName, "package.json");
+          try {
+            if (fs.existsSync(candidate)) {
+              const parsed = JSON.parse(fs.readFileSync(candidate, "utf8")) as {
+                version?: unknown;
+              };
+              if (typeof parsed.version === "string") {
+                return parsed.version;
+              }
+            }
+          } catch {
+            // Keep walking up.
+          }
+          const parent = path.dirname(dir);
+          if (parent === dir) {
+            break;
+          }
+          dir = parent;
+        }
+      }
     } catch {
       // Package may not be resolvable from this root.
     }
