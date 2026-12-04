@@ -11,7 +11,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
-- **M6. Reporting and developer experience**: IN_PROGRESS (5 / 5 implementable tasks completed; Task 6.2 private sensor ingest adapter & Task 6.6 BLOCKED on owner spec / human checklist; ready for gate enablement)
+- **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
 - **M7–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -559,6 +559,12 @@ A fresh session can resume directly from the first unfinished task below.
 ### Task 6.6 — Test against a real Zasp deployment
 - **Status**: BLOCKED (requires a live Zasp deployment and manual verification checklist run by the owner; see `## Blocked` #3 below)
 - **Timestamp**: 2026-12-04
+
+### Milestone M6 Gate Enablement
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was enabled**: Flipped `g6_standalone.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=270`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
 ## M0 Honesty Proofs
 
