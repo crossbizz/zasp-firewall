@@ -1,5 +1,7 @@
 # Zasp Platform: What the In-App Firewall Needs
 
+**Scope update.** The firewall enforces on its own, from built-in defaults and a local policy file; Zasp is used to view findings. So of the items below, only ingest (P0-2), heartbeat (P0-3), inventory (P0-4b), projection into findings and session events (P0-5) and the read-only console views are needed for the first release. The config endpoint (P0-4), runtime policy vocabulary (P0-6) and the kill switch move to a later, optional phase. The firewall reports through an exporter interface, so if Zasp's existing sensor ingest path is preferred over new endpoints, share its specification and the firewall will use it; neither path is a hard dependency.
+
 Audience: the Zasp platform team. This lists what already exists in the Zasp API that the firewall will reuse, and what has to be added. Endpoint names and schemas below are proposals; rename freely, but the semantics marked **required** are what the agent depends on.
 
 Source for "exists today": the published OpenAPI definition at `https://zasp.docs.buildwithfern.com/openapi.json` (150 paths), read on 2026-12-03.

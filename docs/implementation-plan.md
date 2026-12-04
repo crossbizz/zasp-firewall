@@ -2,11 +2,20 @@
 
 This is the build plan: the end-user experience, the tasks in order, the test for each task, and the evaluation loop an AI coding agent runs while building. Architecture and detection design are in [design.md](./design.md); the Zasp platform contract is in [zasp-platform-api-requirements.md](./zasp-platform-api-requirements.md). Where this plan and `design.md` differ, this plan wins.
 
+## 0. Decisions that shape this plan
+
+1. **The firewall works on its own.** It protects the application with no Zasp account, no token and no network access. Policy comes from built-in defaults plus an optional local policy file.
+2. **Zasp is for viewing findings.** If a token is set, detections, heartbeats and inventory are sent to Zasp. Nothing the firewall enforces depends on Zasp being reachable. Policy managed from Zasp is a later, optional feature.
+3. **No hard dependency on any one ingest path.** Reporting goes through an exporter interface. Adapters: the proposed firewall endpoints, Zasp's existing private sensor ingest path (once its specification is shared), and a local JSON-lines file.
+4. **Secure by default.** Input-correlated rules (SQL, shell, path, SSRF) block and sensitive-data rules redact out of the box. Prompt-injection heuristics start in monitor, because their false-positive rate has not been measured yet; this is a judgement call and one setting changes it.
+5. **ONNX, Next.js, Prisma and Bedrock are in the first release** (milestone M5). This takes the first release past the PRD's eight weeks for a human team.
+6. Hardening (M7) comes before Zen parity (M8).
+
 ## 1. What changed after reviewing the second plan
 
 | Adopted | Why |
 | --- | --- |
-| Bridge mode: read policy from Zasp's existing endpoints when the firewall config endpoint returns 404 | The agent enforces real Zasp policy before the platform team ships anything. Policy only; events still need the new ingest endpoint |
+| Working against Zasp as it is today | Taken further than the second plan: the firewall needs nothing from Zasp to enforce (section 0), so no bridge mode or view token is required |
 | Events carry size and SHA-256 digest of the payload by default, no snippet | This is how Zasp's own gateway and guardrail records work. Snippets become opt-in (`full` mode) |
 | Evaluation loop designed for an AI agent: tiered commands, hygiene gate, held-out corpus, locked thresholds, baseline ratchet | The build is being done by an agent, which needs fast, deterministic, hard-to-game feedback |
 | Discovery reporting: LLM providers and models, MCP servers (including local stdio ones) and their tools | Zasp is an agent inventory product; the firewall sees what agentless discovery cannot |
@@ -21,7 +30,7 @@ This is the build plan: the end-user experience, the tasks in order, the test fo
 | Full SQL parse and tautology rules for injection | A parser rejects valid vendor-specific SQL, and tautology lists both miss attacks and flag legitimate queries. The token-boundary test stays. A parser is used only for tenant IDOR, where it is needed |
 | HTTP exporter and policy poller inside the Rust core | Puts a TLS stack and threads in the core, which breaks the WebAssembly build and fork safety in Python. The core stays free of I/O |
 | Native Node addon first, WebAssembly as fallback | Two artifacts that must behave identically. WebAssembly first; native only if the benchmark requires it |
-| ONNX classifier, Next.js, Bedrock, LangChain and a C ABI in the first release | Each is scheduled (M8) but none blocks a usable product |
+| LangChain hooks and a C ABI in the first release | Scheduled in M9. ONNX, Next.js, Prisma and Bedrock are now in the first release (M5) |
 | Building the whole core before any language agent | An agent builds better against a working vertical slice. M1 is one rule working end to end in both languages |
 | Framework references computed in the agent | Zasp maps rules to frameworks server-side, so mappings change without an agent release |
 | Held-out corpus hidden by an ignore file | An agent with a shell can read it. The held-out corpus lives outside the repository and is run only by CI |
@@ -62,19 +71,19 @@ node --import @zasp/firewall/register app.js
 
 No code change is needed for Node. For Python without a code change: `zasp-firewall run -- gunicorn app:app`.
 
-With no `ZASP_TOKEN`, the firewall still runs, in monitor mode, logging detections locally. This is the try-it-out path.
+That is the whole set-up. `ZASP_URL` and `ZASP_TOKEN` are optional: without them the firewall protects the application exactly the same and writes detections to the application log. With them, the same detections also appear on the Zasp dashboard.
 
 ### 2.2 Configuration
 
-Five environment variables, the same in every language. Everything else is managed in Zasp.
+Five environment variables, the same in every language, all optional. Finer control (per-rule modes, route exceptions, MCP allow and deny lists) goes in the policy file.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ZASP_URL` | none | Zasp deployment address |
-| `ZASP_TOKEN` | none | Sensor token |
-| `ZASP_FIREWALL_MODE` | `monitor` | `monitor`, `block` or `off`. Zasp policy overrides it once fetched |
+| `ZASP_URL` | none | Zasp deployment address. Only for viewing findings in Zasp |
+| `ZASP_TOKEN` | none | Zasp token. Only for viewing findings in Zasp |
+| `ZASP_FIREWALL_MODE` | `block` | `block`, `monitor` or `off`. `monitor` reports everything and blocks nothing |
 | `ZASP_SERVICE` | package or folder name | Service name shown in Zasp |
-| `ZASP_FIREWALL_POLICY_FILE` | none | Local policy file, for offline use and tests |
+| `ZASP_FIREWALL_POLICY_FILE` | `./zasp-firewall.toml` if present | Local policy file; reloaded when it changes |
 
 ### 2.3 Public API
 
@@ -85,7 +94,7 @@ Six names. Python uses snake case, Node camel case; nothing else differs.
 | `protect()` | Start the firewall. Safe to call twice |
 | `set_user(id, role=None)` | Attach the authenticated user to the current request |
 | `set_agent(id)` | Attach the AI agent identity, as Zasp knows it |
-| `set_tenant(id)` | Attach the tenant, for tenant IDOR checks (M7) |
+| `set_tenant(id)` | Attach the tenant, for tenant IDOR checks (M8) |
 | `on_block(handler)` | Customize the response to a blocked request |
 | `FirewallBlockedError` | Raised at a blocked sink. Fields: `rule_id`, `request_id` |
 
@@ -94,7 +103,7 @@ Six names. Python uses snake case, Node camel case; nothing else differs.
 One line at start-up:
 
 ```
-zasp-firewall 0.1.0 active · mode=monitor · hooks: fastapi, psycopg2, openai, mcp · zasp: connected
+zasp-firewall 0.1.0 active · mode=block · hooks: fastapi, psycopg2, openai, mcp · zasp: not configured (findings in this log)
 ```
 
 One line per detection:
@@ -105,7 +114,7 @@ zasp-firewall BLOCKED sql_injection · POST /orders/search · input body.filters
 
 A blocked HTTP request returns `403` with `{"error": "request_blocked", "request_id": "req_98234"}`. The rule is not revealed to the caller. A blocked MCP tool call returns a normal MCP tool error, so the model can continue.
 
-`zasp-firewall doctor` (both languages) checks the token and connectivity, lists what is hooked and what was found but is unsupported, and sends a test event that appears in Zasp. Its output ends with either "All good" or the one thing to fix.
+`zasp-firewall doctor` (both languages) lists what is hooked and what was found but is unsupported, validates the policy file, and, if a token is set, checks connectivity and sends a test event that appears in Zasp. Its output ends with either "All good" or the one thing to fix.
 
 ### 2.5 Zasp console
 
@@ -114,10 +123,9 @@ A blocked HTTP request returns `403` with `{"error": "request_blocked", "request
 | Set-up wizard | Pick a language, copy the two variables and one line, watch "waiting for first heartbeat" turn green, press "send test event" |
 | Protection overview | See services protected, detections over time, and any instance that is unhealthy |
 | Events | Filter by rule, service, route, user. Each event reads as a sentence: "A value from `body.filters.name` changed the structure of a SQL query at `app/orders.py:88`" |
-| Event detail actions | Enforce this rule, add an exception for this route, block this user |
-| Rules | One table. Each rule has a single mode control (Off, Monitor, Block, and Redact where it applies) and shows "would have blocked N requests in the last 7 days" before it is enforced |
+| Event detail actions | Copy the policy-file line that enforces the rule or adds an exception for the route |
 | Instances | Version, hooks active, last heartbeat, dropped events |
-| Kill switch | One control per Environment that turns every instance into a no-op within 60 s |
+| Rules and kill switch | Read-only in the first release: Zasp shows each instance's effective policy. Editing policy from Zasp is a later, optional feature |
 
 ## 3. Evaluation loop for the building agent
 
@@ -136,12 +144,18 @@ A blocked HTTP request returns `403` with `{"error": "request_blocked", "request
 | Gate | Passes when |
 | --- | --- |
 | 0. Hygiene | Formatters and linters clean; no `unwrap`, `expect`, `panic!` or `unsafe` in `zasp-core`; no skipped tests; test count not below baseline; `thresholds.json` unchanged from the main branch; no detector logic in `packages/` |
-| 1. Detection | Attack corpus blocked at 99% or better per classic rule; false-positive suite at zero blocks; guardrail rules at 99% precision and 95% recall; MCP cases at 100% |
+| 1. Detection | Every sink in the hook table has an end-to-end attack test and a benign test (a sink with no test fails the gate); attack corpus blocked at 99% or better per classic rule; false-positive suite at zero blocks; guardrail rules at 99% precision and 95% recall; MCP cases at 100% |
 | 2. Performance | No-input allow path under 1 µs; classic check P99 under 50 µs at 4 KB; LLM scan P99 under 1 ms per 32 KB; sample apps lose under 3% throughput and add under 1 ms P99; added memory under 30 MB; no metric more than 10% worse than baseline |
 | 3. Fail-open | Zero application-visible errors with panics injected into every detector, Zasp down, slow, or returning 5xx, 429 or garbage, invalid config, full buffer, fork after start |
 | 4. Privacy | Canary values (SSN, card number, API key, SQL literal, prompt text) placed in attack traffic never appear in any byte sent to the mock Zasp server; the token never appears in logs |
 | 5. Parity | Rust, Python and Node return identical verdict, rule and redacted text for every corpus case |
-| 6. Zasp contract | Agent passes end-to-end tests against the mock server in both config modes (firewall endpoint, and bridge mode on existing endpoints); schemas in `spec/` validate; policy change applied within 60 s |
+| 6. Standalone and reporting | With no token and the network disabled, sample apps block the attack suite and make zero outbound connections; with a token, events, heartbeat and inventory reach the mock server and validate against `spec/`; the same suite passes through each exporter adapter; a policy-file change applies without restart |
+
+Two measurement rules keep Gate 2 from being flaky. In `check` and `verify`, performance is measured as instruction counts for microbenchmarks and as an interleaved with-and-without comparison in the same run for sample apps, so a busy machine does not fail the gate. Absolute time thresholds are enforced only in `release`, on a dedicated runner.
+
+`release` also runs mutation testing on the detectors: at least 80% of injected faults must be caught by the tests. This guards against tests that pass without checking anything.
+
+Set-up instructions are in [eval-loop-setup.md](./eval-loop-setup.md).
 
 ### 3.3 Rules that keep the loop honest
 
@@ -211,44 +225,52 @@ Each task lists what is built and the test that proves it. A milestone is comple
 | 4.4 | MCP server-side handler hook | A server built with the SDK enforces role denial |
 | 4.5 | Discovery: servers (stdio command base name, or host) and tool names | Appears in inventory; no arguments or environment values are sent |
 
-### M5. Zasp integration and developer experience
+### M5. Next.js, Prisma, Bedrock and the ONNX classifier
 
 | Task | Build | Done when |
 | --- | --- | --- |
-| 5.1 | Config poller with `ETag`; compile and atomic swap; reject invalid config | Mode change at the mock server takes effect in a running app without restart |
-| 5.2 | Bridge mode: on 404, build config from the existing guardrail, policy, gateway and MCP registry endpoints | Gate 6 green in bridge mode |
-| 5.3 | Heartbeat and inventory payloads | Schema-valid at the mock server; dropped events and disabled hooks reported |
-| 5.4 | Local policy file; no-token local mode | App with no token logs a detection and makes no network call |
-| 5.5 | Start-up line, detection line, default 403 body, `on_block`, `set_user`, `set_agent` | Snapshot tests of each output |
-| 5.6 | `zasp-firewall doctor` in both languages | Reports each failure mode with one fix; test event reaches the mock server |
-| 5.7 | Test against a real Zasp deployment | Checklist run by a person once the endpoints exist |
+| 5.1 | Next.js: App Router and Pages Router request context; bundler plugin or automatic externalizing so hooked packages are not bundled | Sample Next.js app built for production blocks the attack suite; a build that bypasses the hooks is detected and reported at start-up |
+| 5.2 | Prisma: raw query methods, and the driver-adapter path through the hooked drivers | Raw-query injection blocked; ordinary Prisma queries produce zero blocks in Prisma's own test suite |
+| 5.3 | Bedrock: `boto3` and the AWS SDK for JavaScript, Converse and InvokeModel, streaming | Stub endpoint receives redacted text; block raises before any network call |
+| 5.4 | ONNX prompt-injection classifier as an optional package (`zasp-firewall[ml]`, `@zasp/firewall-ml`); model pinned by hash; runs in a worker so the Node event loop is not blocked; 20 ms deadline then allow | Paraphrased-injection set: detection and false-positive rates recorded and above the thresholds agreed after the first measurement; P99 under 25 ms; memory under 150 MB; the base package size and memory are unchanged when the extra is not installed |
 
-### M6. Hardening and release
+### M6. Reporting and developer experience
 
 | Task | Build | Done when |
 | --- | --- | --- |
-| 6.1 | Micro and load benchmarks wired to Gate 2 | Thresholds met; regression over 10% fails CI |
-| 6.2 | Compatibility matrix: Python 3.10 to 3.13, Node 18 to 24, two latest majors of each framework and driver | Nightly job green |
-| 6.3 | Soak: 24 hours with 1% attack traffic; prefork, reload and shutdown tests | No memory, thread or handle growth; shutdown flush bounded at 500 ms |
-| 6.4 | Coexistence with common APM agents | Sample apps pass with each agent loaded |
-| 6.5 | Comparison run against Zen on the shared sample apps | Results recorded; detection at least equal |
-| 6.6 | Wheels and npm package with signed provenance; quickstart documentation | Fresh machine reaches first event in under 5 minutes by following the quickstart |
+| 6.1 | Policy: built-in defaults, policy file, reload on change, invalid file rejected with the previous policy kept | Mode change in the file takes effect in a running app; Gate 6 standalone test green |
+| 6.2 | Exporter interface with adapters: firewall endpoints, local JSON-lines file, and the existing Zasp sensor ingest path once specified | The same end-to-end suite passes through each adapter |
+| 6.3 | Heartbeat and inventory payloads | Schema-valid at the mock server; dropped events and disabled hooks reported |
+| 6.4 | Start-up line, detection line, default 403 body, `on_block`, `set_user`, `set_agent` | Snapshot tests of each output |
+| 6.5 | `zasp-firewall doctor` in both languages | Reports each failure mode with one fix; test event reaches the mock server |
+| 6.6 | Test against a real Zasp deployment | Checklist run by a person |
 
-### M7. Zen parity
+### M7. Hardening and release
 
 | Task | Build | Done when |
 | --- | --- | --- |
-| 7.1 | NoSQL injection; `pymongo`, `motor`, `mongodb` hooks | Corpus at threshold |
-| 7.2 | Prototype pollution guard at Node ingress | Corpus at threshold |
-| 7.3 | Blocked users, IP ranges and bot lists from config, enforced at ingress | Integration tests; lists applied within 60 s |
-| 7.4 | Rate limiting per route, by user or IP | Limit enforced within 5% under concurrent load |
-| 7.5 | Attack-wave detection, monitor by default | One correlated event per wave |
-| 7.6 | Tenant IDOR: SQL parser, `set_tenant`, protected-table config, monitor first | Corpus at threshold across joins, subqueries, inserts; unparseable SQL is allowed and counted |
-| 7.7 | Route inventory from observed requests | Routes and methods appear in inventory |
+| 7.1 | Micro and load benchmarks wired to Gate 2 | Thresholds met; regression over 10% fails CI |
+| 7.2 | Compatibility matrix: Python 3.10 to 3.13, Node 18 to 24, two latest majors of each framework and driver | Nightly job green |
+| 7.3 | Soak: 24 hours with 1% attack traffic; prefork, reload and shutdown tests | No memory, thread or handle growth; shutdown flush bounded at 500 ms |
+| 7.4 | Coexistence with common APM agents | Sample apps pass with each agent loaded |
+| 7.5 | Comparison run against Zen on the shared sample apps | Results recorded; detection at least equal |
+| 7.6 | Wheels and npm package with signed provenance; quickstart documentation | Fresh machine reaches a first blocked attack in under 5 minutes by following the quickstart |
 
-### M8. Breadth
+### M8. Zen parity
 
-Next.js and bundler plugins; Prisma; Bedrock, Google and Mistral SDKs; LangChain tool hooks; optional ONNX classifier package; C ABI library with a smoke test and the first additional language (Java).
+| Task | Build | Done when |
+| --- | --- | --- |
+| 8.1 | NoSQL injection; `pymongo`, `motor`, `mongodb` hooks | Corpus at threshold |
+| 8.2 | Prototype pollution guard at Node ingress | Corpus at threshold |
+| 8.3 | Blocked users, IP ranges and bot lists from the policy file, enforced at ingress | Integration tests |
+| 8.4 | Rate limiting per route, by user or IP | Limit enforced within 5% under concurrent load |
+| 8.5 | Attack-wave detection, monitor by default | One correlated event per wave |
+| 8.6 | Tenant IDOR: SQL parser, `set_tenant`, protected-table config, monitor first | Corpus at threshold across joins, subqueries, inserts; unparseable SQL is allowed and counted |
+| 8.7 | Route inventory from observed requests | Routes and methods appear in inventory |
+
+### M9. Breadth and remote policy
+
+Google and Mistral SDKs; LangChain tool hooks; optional policy management from Zasp (config endpoint with `ETag`, kill switch, rule editing in the console); C ABI library with a smoke test and the first additional language (Java).
 
 ## 5. Tests by level
 
@@ -263,8 +285,8 @@ Next.js and bundler plugins; Prisma; Bedrock, Google and Mistral SDKs; LangChain
 | Performance | `bench/` | Gate 2 |
 | Held-out | External, CI only | Gate 1 on unseen cases |
 
-## 6. Open decisions
+## 6. Open items
 
-1. Bridge mode needs a Zasp API token with `view` permission inside the application, which can read more than a sensor token. Acceptable as a temporary bridge, or wait for the firewall config endpoint?
-2. Where the held-out corpus lives (private repository or CI secret store) and who reviews additions.
-3. Whether M7 (Zen parity) should come before M6 (hardening). This plan hardens first so design partners can start earlier.
+1. The specification of Zasp's existing sensor ingest path, needed to write that exporter adapter (task 6.2). Until then the firewall-endpoint and file adapters are built and tested.
+2. Where the held-out corpus lives and who reviews additions (see `eval-loop-setup.md`).
+3. Confirm the default for prompt-injection heuristics: monitor (this plan) or block.
