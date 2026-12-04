@@ -24,7 +24,7 @@ _IN_CHECK_SINK: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 _ALLOW_VERDICT_JSON = '{"action":"allow"}'
 _ALLOW_VERDICT: dict[str, Any] = {"action": "allow"}
-_CLASSIC_SINK_KINDS = frozenset({"sql", "shell", "path", "ssrf"})
+_CLASSIC_SINK_KINDS = frozenset({"sql", "shell", "path", "ssrf", "ingress"})
 _CACHED_TS_SEC: int = -1
 _CACHED_TS_ISO: str = "1970-01-01T00:00:00Z"
 

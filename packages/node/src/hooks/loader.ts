@@ -13,6 +13,7 @@ import { installFetchHook } from "./fetch.js";
 import { installFsHook } from "./fs.js";
 import { hookMcpClientModule } from "./mcp-client.js";
 import { hookMcpServerModule } from "./mcp-server.js";
+import { hookMongodbModule } from "./mongodb.js";
 import { hookMysql2Module } from "./mysql2.js";
 import { installNetHook } from "./net.js";
 import { hookOpenAIModule } from "./openai.js";
@@ -28,6 +29,7 @@ type TargetPackage =
   | "pg"
   | "mysql2"
   | "better-sqlite3"
+  | "mongodb"
   | "@prisma/client"
   | "openai"
   | "@anthropic-ai/sdk"
@@ -85,6 +87,14 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
     norm.endsWith("/node_modules/better-sqlite3")
   ) {
     return "better-sqlite3";
+  }
+  if (
+    norm === "mongodb" ||
+    norm.endsWith("/node_modules/mongodb/lib/index.js") ||
+    norm.endsWith("/node_modules/mongodb/index.js") ||
+    norm.endsWith("/node_modules/mongodb")
+  ) {
+    return "mongodb";
   }
   if (
     norm === "@prisma/client" ||
@@ -168,6 +178,9 @@ function applyHook(
         return exportsObj;
       case "better-sqlite3":
         hookBetterSqlite3Module(exportsObj, opts);
+        return exportsObj;
+      case "mongodb":
+        hookMongodbModule(exportsObj, opts);
         return exportsObj;
       case "@prisma/client":
         return hookPrismaModule(exportsObj, opts);

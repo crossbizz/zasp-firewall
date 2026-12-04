@@ -33,6 +33,31 @@ def hook_flask_module(module: types.ModuleType) -> None:
 
     flask_cls.wsgi_app = _wrapped_wsgi_app
 
+    orig_dispatch = getattr(flask_cls, "dispatch_request", None)
+    if orig_dispatch is not None:
+        flask_cls._zasp_orig_dispatch_request = orig_dispatch
+
+        @functools.wraps(orig_dispatch)
+        def _wrapped_dispatch_request(self: Any) -> Any:
+            try:
+                req = getattr(module, "request", None)
+                url_rule = getattr(req, "url_rule", None)
+                rule_path = getattr(url_rule, "rule", None)
+                if isinstance(rule_path, str) and rule_path:
+                    method = str(getattr(req, "method", "GET") or "GET").upper()
+                    get_runtime().discovery.record_route(method, rule_path, is_template=True)
+                    from zasp_firewall.context import get_request_context
+
+                    active_ctx = get_request_context()
+                    if active_ctx is not None:
+                        active_ctx._route_recorded = True
+            except Exception:
+                pass
+            target = getattr(flask_cls, "_zasp_orig_dispatch_request", orig_dispatch)
+            return target(self)
+
+        flask_cls.dispatch_request = _wrapped_dispatch_request
+
     # Prevent Flask's error handlers from converting `FirewallBlockedError` into HTTP 500.
     for exc_method in ("handle_user_exception", "handle_exception"):
         orig_handler = getattr(flask_cls, exc_method, None)

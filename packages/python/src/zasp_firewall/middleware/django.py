@@ -86,6 +86,22 @@ def make_django_blocked_response(exc: FirewallBlockedError, ctx: RequestContext 
     return response
 
 
+def record_django_route(request: Any, response: Any, ctx: RequestContext) -> None:
+    """Record the matched Django route template (or normalized path on non-404)."""
+    from zasp_firewall.runtime import get_runtime
+
+    discovery = get_runtime().discovery
+    rm = getattr(request, "resolver_match", None)
+    rm_route = getattr(rm, "route", None) if rm is not None else None
+    if isinstance(rm_route, str) and rm_route:
+        tmpl = rm_route if rm_route.startswith("/") else f"/{rm_route}"
+        discovery.record_route(ctx.method, tmpl, is_template=True)
+        return
+    status_code = getattr(response, "status_code", 0)
+    if isinstance(status_code, int) and 100 <= status_code < 404:
+        discovery.record_route(ctx.method, ctx.route, is_template=False)
+
+
 class ZaspDjangoFirewallMiddleware:
     """Explicit Django middleware (also invoked automatically via `django_hook`)."""
 
@@ -100,13 +116,21 @@ class ZaspDjangoFirewallMiddleware:
         ctx = build_context_from_django_request(request)
         from zasp_firewall.runtime import get_runtime
 
-        get_runtime().stats.record_request()
+        runtime = get_runtime()
+        runtime.stats.record_request()
         token = set_request_context(ctx)
+        response: Any = None
         try:
-            return self.get_response(request)
+            if runtime.has_ingress_rules or runtime.has_rate_limits:
+                from zasp_firewall.ingress import check_ingress_access
+
+                check_ingress_access(ctx, "django")
+            response = self.get_response(request)
+            return response
         except FirewallBlockedError as exc:
             return make_django_blocked_response(exc, ctx)
         finally:
+            record_django_route(request, response, ctx)
             reset_request_context(token)
 
     def process_exception(self, request: Any, exception: Exception) -> Any:

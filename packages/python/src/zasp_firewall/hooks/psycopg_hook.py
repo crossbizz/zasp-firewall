@@ -10,6 +10,7 @@ from zasp_firewall.fail_open import check_sink
 from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
+from zasp_firewall.tenant_idor import check_tenant_idor, extract_dbapi_params
 
 
 def _extract_psycopg_query(query: Any, cursor: Any) -> str:
@@ -45,6 +46,16 @@ def _wrap_sync_cursor_method(cls: type[Any], method_name: str) -> None:
             payload=text,
             dialect="postgres",
         )
+        if get_runtime().has_tenant_idor_rules:
+            pos, named = extract_dbapi_params(args, kwargs)
+            check_tenant_idor(
+                sql=text,
+                dialect="postgres",
+                sink_package="psycopg",
+                sink_operation=f"cursor.{method_name}",
+                params=pos,
+                named_params=named,
+            )
         target = getattr(cls, orig_attr, orig)
         return target(self, query, *args, **kwargs)
 
@@ -70,6 +81,16 @@ def _wrap_async_cursor_method(cls: type[Any], method_name: str) -> None:
             payload=text,
             dialect="postgres",
         )
+        if get_runtime().has_tenant_idor_rules:
+            pos, named = extract_dbapi_params(args, kwargs)
+            check_tenant_idor(
+                sql=text,
+                dialect="postgres",
+                sink_package="psycopg",
+                sink_operation=f"async_cursor.{method_name}",
+                params=pos,
+                named_params=named,
+            )
         target = getattr(cls, orig_attr, orig)
         return await target(self, query, *args, **kwargs)
 

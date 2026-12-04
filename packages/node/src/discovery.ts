@@ -3,6 +3,70 @@ import path from "node:path";
 const MAX_DISCOVERED_MODELS = 512;
 const MAX_DISCOVERED_MCP_SERVERS = 256;
 const MAX_TOOLS_PER_MCP_SERVER = 512;
+const MAX_DISCOVERED_ROUTES = 500;
+const MAX_ROUTE_LENGTH = 160;
+
+const UUID_RE =
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const DIGITS_RE = /^\d+$/;
+const LONG_HEX_RE = /^[0-9a-fA-F]{16,}$/;
+const UNSAFE_SEGMENT_RE = /[=\s@%"'<>\\`]/;
+
+function isTemplateSegment(seg: string): boolean {
+  return (
+    seg === "*" ||
+    (seg.startsWith(":") && seg.length > 1) ||
+    (seg.startsWith("{") && seg.endsWith("}") && seg.length > 2) ||
+    (seg.startsWith("<") && seg.endsWith(">") && seg.length > 2) ||
+    (seg.startsWith("[") && seg.endsWith("]") && seg.length > 2)
+  );
+}
+
+export function normalizeRoutePath(route: unknown, isTemplate = false): string {
+  let raw = typeof route === "string" ? route.trim() : "";
+  if (!raw) {
+    return "";
+  }
+  const qIdx = raw.indexOf("?");
+  if (qIdx >= 0) {
+    raw = raw.slice(0, qIdx);
+  }
+  const hIdx = raw.indexOf("#");
+  if (hIdx >= 0) {
+    raw = raw.slice(0, hIdx);
+  }
+  raw = raw.trim();
+  if (!raw) {
+    return "";
+  }
+  if (!raw.startsWith("/")) {
+    raw = `/${raw}`;
+  }
+  const rawSegments = raw.split("/").filter((s) => s.length > 0);
+  if (rawSegments.length === 0) {
+    return "/";
+  }
+  const normalized: string[] = [];
+  for (const seg of rawSegments) {
+    if (isTemplateSegment(seg)) {
+      normalized.push(seg);
+      continue;
+    }
+    if (isTemplate) {
+      normalized.push(seg.length > 40 || UNSAFE_SEGMENT_RE.test(seg) ? ":param" : seg);
+      continue;
+    }
+    if (DIGITS_RE.test(seg) || UUID_RE.test(seg) || LONG_HEX_RE.test(seg)) {
+      normalized.push(":id");
+    } else if (seg.length > 40 || UNSAFE_SEGMENT_RE.test(seg) || seg.includes(":")) {
+      normalized.push(":param");
+    } else {
+      normalized.push(seg);
+    }
+  }
+  const out = `/${normalized.join("/")}`;
+  return out.length > MAX_ROUTE_LENGTH ? out.slice(0, MAX_ROUTE_LENGTH) : out;
+}
 
 export type McpTransport = "stdio" | "http" | "sse" | "streamable_http";
 
@@ -69,6 +133,13 @@ interface InternalMcpServerRecord {
   last_seen_at: string;
 }
 
+export interface DiscoveredRoute {
+  method: string;
+  route: string;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
 export interface InventoryHookEntry {
   package: string;
   version: string;
@@ -82,22 +153,29 @@ export interface InventoryPayload {
   agent_id?: string;
   models: DiscoveredModel[];
   mcp_servers: DiscoveredMcpServer[];
+  routes?: DiscoveredRoute[];
   hooks?: InventoryHookEntry[];
 }
 
 export class DiscoveryTracker {
   private readonly maxModels: number;
   private readonly maxMcpServers: number;
+  private readonly maxRoutes: number;
   private readonly models = new Map<string, DiscoveredModel>();
   private readonly mcpServers = new Map<string, InternalMcpServerRecord>();
+  private readonly routes = new Map<string, DiscoveredRoute>();
+  private readonly seenRouteKeys = new Set<string>();
+  private routesFull = false;
   private dirty = false;
 
   public constructor(
     maxModels = MAX_DISCOVERED_MODELS,
     maxMcpServers = MAX_DISCOVERED_MCP_SERVERS,
+    maxRoutes = MAX_DISCOVERED_ROUTES,
   ) {
     this.maxModels = Math.max(1, maxModels);
     this.maxMcpServers = Math.max(1, maxMcpServers);
+    this.maxRoutes = Math.max(1, maxRoutes);
   }
 
   public recordModelCall(provider?: string, model?: string): void {
@@ -171,6 +249,61 @@ export class DiscoveryTracker {
     }
   }
 
+  public hasSeenRawRoute(method: string, route: string): boolean {
+    if (this.routesFull || !route || !method) {
+      return true;
+    }
+    return this.seenRouteKeys.has(`${method}\0${route}`);
+  }
+
+  public recordRoute(
+    method?: string,
+    route?: string,
+    isTemplate = false,
+    rawAlias?: string,
+  ): void {
+    if (!route || !method || this.routesFull) {
+      return;
+    }
+    const fastKey = `${method}\0${route}`;
+    if (this.seenRouteKeys.has(fastKey)) {
+      if (rawAlias && this.seenRouteKeys.size < this.maxRoutes * 4) {
+        this.seenRouteKeys.add(`${method}\0${rawAlias}`);
+      }
+      return;
+    }
+    const normMethod = String(method).trim().toUpperCase();
+    const normRoute = normalizeRoutePath(route, isTemplate);
+    if (!normMethod || !normRoute) {
+      return;
+    }
+    const canonKey = `${normMethod}\0${normRoute}`;
+    if (!this.routes.has(canonKey)) {
+      if (this.routes.size >= this.maxRoutes) {
+        this.routesFull = true;
+        return;
+      }
+      const now = new Date().toISOString();
+      this.routes.set(canonKey, {
+        method: normMethod,
+        route: normRoute,
+        first_seen_at: now,
+        last_seen_at: now,
+      });
+      this.dirty = true;
+      if (this.routes.size >= this.maxRoutes) {
+        this.routesFull = true;
+      }
+    }
+    if (this.seenRouteKeys.size < this.maxRoutes * 4) {
+      this.seenRouteKeys.add(fastKey);
+      this.seenRouteKeys.add(canonKey);
+      if (rawAlias) {
+        this.seenRouteKeys.add(`${normMethod}\0${rawAlias}`);
+      }
+    }
+  }
+
   public snapshotModels(): DiscoveredModel[] {
     return Array.from(this.models.values())
       .map((rec) => ({ ...rec }))
@@ -196,8 +329,20 @@ export class DiscoveryTracker {
       );
   }
 
+  public snapshotRoutes(): DiscoveredRoute[] {
+    return Array.from(this.routes.values())
+      .map((rec) => ({ ...rec }))
+      .sort(
+        (a, b) =>
+          a.route.localeCompare(b.route) || a.method.localeCompare(b.method),
+      );
+  }
+
   public hasDirtyChanges(): boolean {
-    return this.dirty && (this.models.size > 0 || this.mcpServers.size > 0);
+    return (
+      this.dirty &&
+      (this.models.size > 0 || this.mcpServers.size > 0 || this.routes.size > 0)
+    );
   }
 
   public markFlushed(): void {
@@ -207,6 +352,9 @@ export class DiscoveryTracker {
   public reset(): void {
     this.models.clear();
     this.mcpServers.clear();
+    this.routes.clear();
+    this.seenRouteKeys.clear();
+    this.routesFull = false;
     this.dirty = false;
   }
 
@@ -222,6 +370,7 @@ export class DiscoveryTracker {
       service: opts.service || "default",
       models: this.snapshotModels(),
       mcp_servers: this.snapshotMcpServers(),
+      routes: this.snapshotRoutes(),
     };
     if (opts.agentId !== undefined) {
       payload.agent_id = opts.agentId;

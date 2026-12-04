@@ -46,6 +46,24 @@
       "fault_injection_test": "packages/python/tests/test_sql_drivers_m2.py::test_pymysql_fails_open_on_injected_error"
     },
     {
+      "id": "python:pymongo",
+      "language": "python",
+      "package": "pymongo",
+      "kind": "nosql",
+      "attack_test": "packages/python/tests/test_nosql_hooks.py::test_pymongo_blocks_nosql_injection_before_network",
+      "benign_test": "packages/python/tests/test_nosql_hooks.py::test_pymongo_allows_benign_queries_and_bson_types",
+      "fault_injection_test": "packages/python/tests/test_nosql_hooks.py::test_pymongo_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:motor",
+      "language": "python",
+      "package": "motor",
+      "kind": "nosql",
+      "attack_test": "packages/python/tests/test_nosql_hooks.py::test_motor_blocks_nosql_injection_before_network",
+      "benign_test": "packages/python/tests/test_nosql_hooks.py::test_motor_allows_benign_async_queries",
+      "fault_injection_test": "packages/python/tests/test_nosql_hooks.py::test_motor_fails_open_on_injected_error"
+    },
+    {
       "id": "python:subprocess",
       "language": "python",
       "package": "subprocess",
@@ -179,6 +197,15 @@
       "attack_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 blocks SQLi attack before executing against in-memory DB",
       "benign_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 allows benign parameterized/escaped queries and fails open on fault",
       "fault_injection_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 allows benign parameterized/escaped queries and fails open on fault"
+    },
+    {
+      "id": "node:mongodb",
+      "language": "node",
+      "package": "mongodb",
+      "kind": "nosql",
+      "attack_test": "packages/node/test/mongodb-hook.test.mjs::mongodb Collection blocks NoSQL operator, $where, and pipeline injection before network",
+      "benign_test": "packages/node/test/mongodb-hook.test.mjs::mongodb Collection allows benign queries, BSON types, static operators, and fails open on fault",
+      "fault_injection_test": "packages/node/test/mongodb-hook.test.mjs::mongodb Collection allows benign queries, BSON types, static operators, and fails open on fault"
     },
     {
       "id": "node:child_process",

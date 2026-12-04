@@ -60,6 +60,7 @@ pub extern "C" fn zasp_engine_quick_allow_bin(
         2 => SinkKind::Shell,
         3 => SinkKind::Path,
         4 => SinkKind::Ssrf,
+        5 => SinkKind::Ingress,
         _ => return -1,
     };
 
@@ -110,6 +111,42 @@ pub extern "C" fn zasp_engine_quick_allow_bin(
     };
 
     if engine.has_classic_detection(&input_set, sink_kind, dialect, payload) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Zero-allocation ingress prototype pollution pre-check over raw payload bytes.
+/// `dialect_code`: `1` = json, `2` = query, `3` = form, `0` = unspecified.
+/// Returns `0` when guaranteed `Allow`, `1` when full detection check is needed, `-1` on error.
+#[no_mangle]
+pub extern "C" fn zasp_engine_quick_ingress_pp(
+    handle: u32,
+    dialect_code: u32,
+    buf_ptr: *const u8,
+    buf_len: usize,
+) -> i32 {
+    if buf_len == 0 {
+        return 0;
+    }
+    let Some(bytes) = read_bytes(buf_ptr, buf_len) else {
+        return -1;
+    };
+    let dialect = match dialect_code {
+        1 => Some("json"),
+        2 => Some("query"),
+        3 => Some("form"),
+        _ => None,
+    };
+    let guard = match engines().lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    let Some(engine) = guard.get(&handle) else {
+        return -1;
+    };
+    if engine.quick_may_pollute_prototype(dialect, bytes) {
         1
     } else {
         0

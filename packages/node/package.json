@@ -62,6 +62,7 @@
     "better-sqlite3": "^12.11.1",
     "express": "^5.3.0",
     "fastify": "^5.12.8",
+    "mongodb": "^7.10.0",
     "mysql2": "^3.26.1",
     "next": "^15.5.29",
     "openai": "^7.69.0",

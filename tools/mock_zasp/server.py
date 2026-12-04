@@ -14,6 +14,7 @@ from tools.mock_zasp.state import MockZaspState
 class _StatefulHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
     def __init__(self, server_address: tuple[str, int], state: MockZaspState) -> None:
         self.state = state

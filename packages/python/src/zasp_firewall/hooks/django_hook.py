@@ -17,6 +17,7 @@ from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.middleware.django import (
     build_context_from_django_request,
     make_django_blocked_response,
+    record_django_route,
 )
 from zasp_firewall.runtime import get_runtime
 
@@ -41,11 +42,19 @@ def hook_django_base_handler(module: types.ModuleType) -> None:
                 return target(self, request)
             ctx = build_context_from_django_request(request)
             token = set_request_context(ctx)
+            response: Any = None
             try:
-                return target(self, request)
+                runtime = get_runtime()
+                if runtime.has_ingress_rules or runtime.has_rate_limits:
+                    from zasp_firewall.ingress import check_ingress_access
+
+                    check_ingress_access(ctx, "django")
+                response = target(self, request)
+                return response
             except FirewallBlockedError as exc:
                 return make_django_blocked_response(exc, ctx)
             finally:
+                record_django_route(request, response, ctx)
                 reset_request_context(token)
 
         handler_cls.get_response = _wrapped_get_response
@@ -61,11 +70,19 @@ def hook_django_base_handler(module: types.ModuleType) -> None:
                 return await target(self, request)
             ctx = build_context_from_django_request(request)
             token = set_request_context(ctx)
+            response: Any = None
             try:
-                return await target(self, request)
+                runtime = get_runtime()
+                if runtime.has_ingress_rules or runtime.has_rate_limits:
+                    from zasp_firewall.ingress import check_ingress_access
+
+                    check_ingress_access(ctx, "django")
+                response = await target(self, request)
+                return response
             except FirewallBlockedError as exc:
                 return make_django_blocked_response(exc, ctx)
             finally:
+                record_django_route(request, response, ctx)
                 reset_request_context(token)
 
         handler_cls.get_response_async = _wrapped_get_response_async

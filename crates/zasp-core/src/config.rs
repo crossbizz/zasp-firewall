@@ -229,6 +229,7 @@ pub enum ConfigError {
     InvalidHeartbeatInterval,
     InvalidPayloadScanBudget,
     InvalidMlThreshold,
+    InvalidIngressPolicy(String),
 }
 
 impl fmt::Display for ConfigError {
@@ -242,6 +243,7 @@ impl fmt::Display for ConfigError {
             Self::InvalidMlThreshold => {
                 write!(f, "ml_injection_threshold_bps must be in 1..=10000")
             }
+            Self::InvalidIngressPolicy(msg) => write!(f, "invalid ingress policy: {msg}"),
         }
     }
 }
@@ -268,6 +270,16 @@ pub struct Config {
     #[serde(default)]
     pub mcp: crate::mcp::McpConfig,
     #[serde(default)]
+    pub ingress: crate::ingress::IngressConfig,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_limits: Vec<crate::ingress::rate_limit::RateLimitRule>,
+    #[serde(default)]
+    pub attack_wave: crate::ingress::attack_wave::AttackWaveConfig,
+    #[serde(default)]
+    pub tenant_idor: crate::detectors::tenant_idor::TenantIdorConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<crate::ingress::LegacyBlockedConfig>,
+    #[serde(default)]
     pub reporting: ReportingConfig,
     #[serde(default = "default_buffer_capacity")]
     pub event_buffer_capacity: usize,
@@ -285,7 +297,14 @@ impl Default for Config {
     fn default() -> Self {
         let mut rules = BTreeMap::new();
         // Secure-by-default rules per docs/implementation-plan.md section 0.
-        for rule_id in ["sql_injection", "shell_injection", "path_traversal", "ssrf"] {
+        for rule_id in [
+            "sql_injection",
+            "shell_injection",
+            "path_traversal",
+            "ssrf",
+            "nosql_injection",
+            "prototype_pollution",
+        ] {
             rules.insert(rule_id.to_string(), RulePolicy::new(RuleMode::Block));
         }
         for rule_id in crate::guardrails::ALL_GUARDRAIL_RULES {
@@ -309,6 +328,11 @@ impl Default for Config {
             rules,
             overrides: Vec::new(),
             mcp: crate::mcp::McpConfig::default(),
+            ingress: crate::ingress::IngressConfig::default(),
+            rate_limits: Vec::new(),
+            attack_wave: crate::ingress::attack_wave::AttackWaveConfig::default(),
+            tenant_idor: crate::detectors::tenant_idor::TenantIdorConfig::default(),
+            blocked: None,
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
             check_deadline_ms: DEFAULT_CHECK_DEADLINE_MS,
@@ -322,8 +346,11 @@ impl Default for Config {
 impl Config {
     /// Parse and validate a `zasp.firewall.config/v1` JSON document.
     pub fn from_json(raw: &str) -> Result<Self, ConfigError> {
-        let cfg: Self =
+        let mut cfg: Self =
             serde_json::from_str(raw).map_err(|err| ConfigError::InvalidJson(err.to_string()))?;
+        if let Some(legacy) = cfg.blocked.take() {
+            cfg.ingress.merge_legacy_blocked(&legacy);
+        }
         cfg.validate()?;
         Ok(cfg)
     }
@@ -345,6 +372,18 @@ impl Config {
         if self.ml_injection_threshold_bps == 0 || self.ml_injection_threshold_bps > 10_000 {
             return Err(ConfigError::InvalidMlThreshold);
         }
+        self.ingress
+            .validate()
+            .map_err(ConfigError::InvalidIngressPolicy)?;
+        for rule in &self.rate_limits {
+            rule.validate().map_err(ConfigError::InvalidIngressPolicy)?;
+        }
+        self.attack_wave
+            .validate()
+            .map_err(ConfigError::InvalidIngressPolicy)?;
+        self.tenant_idor
+            .validate()
+            .map_err(ConfigError::InvalidIngressPolicy)?;
         Ok(())
     }
 

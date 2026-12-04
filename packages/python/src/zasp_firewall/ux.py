@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BLOCK_ERROR = "request_blocked"
+DEFAULT_RATE_LIMIT_ERROR = "rate_limited"
 AGENT_ID_HEADER = "X-Zasp-Agent-Id"
 
 _ACTION_LABELS: dict[str, str] = {
@@ -140,11 +141,16 @@ def resolve_blocked_response(
     route: str,
     method: str,
     handler: Callable[[dict[str, Any]], Any] | None,
+    default_status: int = 403,
+    retry_after: int | None = None,
 ) -> tuple[int, dict[str, Any], dict[str, str]]:
-    """Resolve `(status, body_dict, custom_headers)` honoring `on_block`, failing open to 403."""
-    status = 403
-    body_obj: dict[str, Any] = {"error": DEFAULT_BLOCK_ERROR, "request_id": request_id}
+    """Resolve `(status, body_dict, headers)` honoring `on_block`, failing open to 403/429."""
+    status = int(default_status)
+    default_err = DEFAULT_RATE_LIMIT_ERROR if status == 429 else DEFAULT_BLOCK_ERROR
+    body_obj: dict[str, Any] = {"error": default_err, "request_id": request_id}
     headers: dict[str, str] = {}
+    if retry_after is not None:
+        headers["Retry-After"] = str(max(1, int(retry_after)))
 
     if handler is None:
         return status, body_obj, headers
@@ -158,7 +164,7 @@ def resolve_blocked_response(
                 if isinstance(custom.get("body"), dict):
                     body_obj = dict(custom["body"])
                 if isinstance(custom.get("headers"), dict):
-                    headers = {str(k): str(v) for k, v in custom["headers"].items()}
+                    headers.update({str(k): str(v) for k, v in custom["headers"].items()})
             else:
                 body_obj = dict(custom)
         elif isinstance(custom, tuple) and len(custom) in {2, 3}:
@@ -166,8 +172,11 @@ def resolve_blocked_response(
             if isinstance(custom[1], dict):
                 body_obj = dict(custom[1])
             if len(custom) == 3 and isinstance(custom[2], dict):
-                headers = {str(k): str(v) for k, v in custom[2].items()}
+                headers.update({str(k): str(v) for k, v in custom[2].items()})
     except Exception:
-        return 403, {"error": DEFAULT_BLOCK_ERROR, "request_id": request_id}, {}
+        fallback_headers = (
+            {"Retry-After": str(max(1, int(retry_after)))} if retry_after is not None else {}
+        )
+        return default_status, {"error": default_err, "request_id": request_id}, fallback_headers
 
     return status, body_obj, headers

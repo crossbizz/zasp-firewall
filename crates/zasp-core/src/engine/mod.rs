@@ -17,7 +17,10 @@ use std::sync::{Arc, Mutex, RwLock};
 pub struct Engine {
     config: RwLock<Arc<Config>>,
     events: Mutex<EventBuffer>,
+    rate_limiter: Mutex<crate::ingress::rate_limit::RateLimiterState>,
+    attack_waves: Mutex<crate::ingress::attack_wave::AttackWaveState>,
     event_seq: AtomicU64,
+    unparseable_sql_count: AtomicU64,
 }
 
 impl Default for Engine {
@@ -38,7 +41,10 @@ impl Engine {
         Self {
             config: RwLock::new(Arc::new(config)),
             events: Mutex::new(EventBuffer::with_capacity(cap)),
+            rate_limiter: Mutex::new(crate::ingress::rate_limit::RateLimiterState::default()),
+            attack_waves: Mutex::new(crate::ingress::attack_wave::AttackWaveState::default()),
             event_seq: AtomicU64::new(1),
+            unparseable_sql_count: AtomicU64::new(0),
         }
     }
 
@@ -57,6 +63,9 @@ impl Engine {
         config.validate()?;
         let version = config.version;
         let new_cap = config.event_buffer_capacity;
+        let prev_cfg = self.config();
+        let rate_limits_changed = prev_cfg.rate_limits != config.rate_limits;
+        let attack_wave_changed = prev_cfg.attack_wave != config.attack_wave;
         let arc = Arc::new(config);
         match self.config.write() {
             Ok(mut guard) => *guard = arc,
@@ -66,7 +75,31 @@ impl Engine {
             Ok(mut guard) => guard.set_capacity(new_cap),
             Err(poisoned) => poisoned.into_inner().set_capacity(new_cap),
         }
+        if rate_limits_changed {
+            match self.rate_limiter.lock() {
+                Ok(mut guard) => guard.clear(),
+                Err(poisoned) => poisoned.into_inner().clear(),
+            }
+        }
+        if attack_wave_changed {
+            match self.attack_waves.lock() {
+                Ok(mut guard) => guard.clear(),
+                Err(poisoned) => poisoned.into_inner().clear(),
+            }
+        }
         Ok(version)
+    }
+
+    pub(crate) fn rate_limiter(&self) -> &Mutex<crate::ingress::rate_limit::RateLimiterState> {
+        &self.rate_limiter
+    }
+
+    pub(crate) fn attack_waves(&self) -> &Mutex<crate::ingress::attack_wave::AttackWaveState> {
+        &self.attack_waves
+    }
+
+    pub(crate) fn unparseable_sql_counter(&self) -> &AtomicU64 {
+        &self.unparseable_sql_count
     }
 
     /// Parse, validate, and atomically swap a JSON configuration bundle.
@@ -189,8 +222,8 @@ impl Engine {
 
         let event = Event::from_detection_with_ai(
             event_id,
-            at,
-            rule_id,
+            at.clone(),
+            rule_id.clone(),
             category,
             severity,
             outcome.verdict.action,
@@ -209,6 +242,18 @@ impl Engine {
             ai_info,
         );
         self.record_event(event);
+        if category == EventCategory::PromptInjection {
+            self.correlate_attack_detection(
+                &cfg,
+                &rule_id,
+                req.sink_package,
+                req.service,
+                req.request.as_ref(),
+                None,
+                req.actor.as_ref(),
+                &at,
+            );
+        }
         outcome.verdict
     }
 

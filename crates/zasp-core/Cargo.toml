@@ -9,6 +9,7 @@ description = "Sans-I/O detection, policy, and event core for zasp-firewall"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+sqlparser.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

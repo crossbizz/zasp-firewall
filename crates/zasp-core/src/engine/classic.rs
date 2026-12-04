@@ -176,7 +176,7 @@ impl Engine {
 
         let event = Event::from_detection(
             event_id,
-            at,
+            at.clone(),
             rule_id.to_string(),
             category,
             severity,
@@ -195,6 +195,22 @@ impl Engine {
             req.actor.clone(),
         );
         self.record_event(event);
+        let forwarded_for = req
+            .inputs
+            .entries()
+            .iter()
+            .find(|e| e.source == crate::input::InputSource::Header && e.path == "x-forwarded-for")
+            .map(|e| e.value.as_str());
+        self.correlate_attack_detection(
+            &cfg,
+            rule_id,
+            req.sink_package,
+            req.service,
+            req.request.as_ref(),
+            forwarded_for,
+            req.actor.as_ref(),
+            &at,
+        );
         verdict
     }
 
@@ -228,8 +244,25 @@ impl Engine {
             SinkKind::Ssrf => {
                 crate::detectors::ssrf::detect_ssrf(inputs, dialect, payload, None).is_some()
             }
+            SinkKind::Nosql => {
+                crate::detectors::nosql::detect_nosql_injection(inputs, dialect, payload).is_some()
+            }
+            SinkKind::Ingress => crate::detectors::prototype_pollution::detect_prototype_pollution(
+                inputs, dialect, payload,
+            )
+            .is_some(),
             SinkKind::Llm | SinkKind::Mcp => false,
         }
+    }
+
+    /// Zero-allocation fast pre-check for ingress prototype pollution on raw UTF-8 bytes.
+    /// Returns `false` when guaranteed `Allow` (disabled, kill-switched, or no candidate bytes).
+    pub fn quick_may_pollute_prototype(&self, dialect: Option<&str>, payload: &[u8]) -> bool {
+        let cfg = self.config();
+        if cfg.is_kill_switched() || payload.len() > cfg.max_payload_scan_bytes {
+            return false;
+        }
+        crate::detectors::prototype_pollution::quick_may_pollute_prototype_bytes(dialect, payload)
     }
 
     fn detect_sink(
@@ -283,6 +316,32 @@ impl Engine {
                 (
                     crate::detectors::ssrf::RULE_SSRF,
                     EventCategory::Ssrf,
+                    Severity::High,
+                    Some(matched),
+                )
+            }),
+            SinkKind::Nosql => crate::detectors::nosql::detect_nosql_injection(
+                req.inputs,
+                req.dialect,
+                req.payload,
+            )
+            .map(|matched| {
+                (
+                    crate::detectors::nosql::RULE_NOSQL_INJECTION,
+                    EventCategory::Injection,
+                    Severity::Critical,
+                    Some(matched),
+                )
+            }),
+            SinkKind::Ingress => crate::detectors::prototype_pollution::detect_prototype_pollution(
+                req.inputs,
+                req.dialect,
+                req.payload,
+            )
+            .map(|matched| {
+                (
+                    crate::detectors::prototype_pollution::RULE_PROTOTYPE_POLLUTION,
+                    EventCategory::Injection,
                     Severity::High,
                     Some(matched),
                 )

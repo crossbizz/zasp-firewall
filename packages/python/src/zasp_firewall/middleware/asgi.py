@@ -9,10 +9,12 @@ from typing import Any
 
 from zasp_firewall.context import (
     RequestContext,
+    get_request_context,
     reset_request_context,
     set_request_context,
 )
 from zasp_firewall.errors import FirewallBlockedError
+from zasp_firewall.ingress import check_ingress_access
 from zasp_firewall.runtime import get_runtime
 
 ASGIApp = Callable[
@@ -35,7 +37,7 @@ class ZaspASGIFirewallMiddleware:
         receive: Callable[[], Awaitable[dict[str, Any]]],
         send: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
-        if scope.get("type") != "http":
+        if scope.get("type") != "http" or get_request_context() is not None:
             await self.app(scope, receive, send)
             return
 
@@ -54,22 +56,37 @@ class ZaspASGIFirewallMiddleware:
                 replay_receive = receive
 
         response_started = False
+        response_status = 0
 
         async def tracking_send(message: dict[str, Any]) -> None:
-            nonlocal response_started
+            nonlocal response_started, response_status
             if message.get("type") == "http.response.start":
                 response_started = True
+                response_status = int(message.get("status", 200))
             await send(message)
 
-        get_runtime().stats.record_request()
+        runtime = get_runtime()
+        runtime.stats.record_request()
         token = set_request_context(ctx)
         try:
+            if runtime.has_ingress_rules or runtime.has_rate_limits:
+                check_ingress_access(ctx, "fastapi")
             await self.app(scope, replay_receive, tracking_send)
         except FirewallBlockedError as exc:
             if response_started:
                 return
             await _send_blocked_response(send, exc, ctx)
         finally:
+            matched_route = scope.get("route")
+            tmpl = getattr(matched_route, "path", None) if matched_route is not None else None
+            if isinstance(tmpl, str) and tmpl:
+                root_path = scope.get("root_path")
+                full_tmpl = (
+                    f"{root_path}{tmpl}" if isinstance(root_path, str) and root_path else tmpl
+                )
+                runtime.discovery.record_route(ctx.method, full_tmpl, is_template=True)
+            elif 100 <= response_status < 404:
+                runtime.discovery.record_route(ctx.method, ctx.route, is_template=False)
             reset_request_context(token)
 
 
@@ -183,6 +200,8 @@ async def _send_blocked_response(
         route=ctx.route,
         method=ctx.method,
         handler=get_runtime().block_handler,
+        default_status=getattr(exc, "status_code", 403),
+        retry_after=getattr(exc, "retry_after", None),
     )
     body_bytes = json.dumps(body_obj).encode("utf-8")
     headers: list[tuple[bytes, bytes]] = [

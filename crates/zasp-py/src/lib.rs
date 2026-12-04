@@ -1,7 +1,9 @@
 //! Thin PyO3 bindings for `zasp-core` (type conversion only; zero detection logic).
 
+mod ingress;
 mod mcp;
 mod ml;
+mod tenant_idor;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -360,6 +362,38 @@ impl PyEngine {
 
     fn evaluate_ml_score_json(&self, request_json: &str) -> PyResult<String> {
         run_guarded(|| ml::evaluate_ml_score_json(&self.inner, request_json))
+    }
+
+    fn has_ingress_rules(&self) -> PyResult<bool> {
+        run_guarded(|| Ok(self.inner.has_ingress_rules()))
+    }
+
+    fn check_ingress_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| ingress::check_ingress_json(&self.inner, request_json))
+    }
+
+    fn has_rate_limits(&self) -> PyResult<bool> {
+        run_guarded(|| Ok(self.inner.has_rate_limits()))
+    }
+
+    fn check_rate_limit_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| ingress::check_rate_limit_json(&self.inner, request_json))
+    }
+
+    fn record_attack_wave_hit_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| ingress::record_attack_wave_hit_json(&self.inner, request_json))
+    }
+
+    fn has_tenant_idor_rules(&self) -> PyResult<bool> {
+        run_guarded(|| Ok(self.inner.has_tenant_idor_rules()))
+    }
+
+    fn unparseable_sql_count(&self) -> PyResult<u64> {
+        run_guarded(|| Ok(self.inner.unparseable_sql_count()))
+    }
+
+    fn check_tenant_idor_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| tenant_idor::check_tenant_idor_json(&self.inner, request_json))
     }
 
     fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {

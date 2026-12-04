@@ -58,7 +58,8 @@
             "path_traversal",
             "prompt_injection",
             "sensitive_data",
-            "mcp"
+            "mcp",
+            "ingress"
           ]
         },
         "severity": {

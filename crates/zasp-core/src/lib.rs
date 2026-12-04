@@ -13,6 +13,7 @@ pub mod engine;
 pub mod event;
 pub mod guardrails;
 pub mod hash;
+pub mod ingress;
 pub mod input;
 pub mod ip_classify;
 pub mod matcher;
@@ -26,11 +27,25 @@ pub mod toml_parser;
 pub mod verdict;
 
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
+pub use detectors::tenant_idor::{
+    ProtectedTable, TenantIdorCheckRequest, TenantIdorConfig, RULE_TENANT_IDOR,
+};
 pub use engine::{CheckRequest, Engine, SinkKind};
 pub use event::{
-    AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo,
+    AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo, WaveInfo,
 };
 pub use guardrails::{ScanDirection, ScanTextRequest, StreamChunkResult, StreamScanner};
+pub use ingress::{
+    attack_wave::{
+        AttackWaveConfig, AttackWaveDecision, AttackWaveHitRequest, AttackWaveState,
+        RULE_ATTACK_WAVE,
+    },
+    rate_limit::{
+        RateLimitCheckRequest, RateLimitKey, RateLimitRule, RateLimitVerdict, RateLimiterState,
+        RULE_RATE_LIMIT,
+    },
+    IngressCheckRequest, IngressConfig, RULE_BLOCKED_BOT, RULE_BLOCKED_IP, RULE_BLOCKED_USER,
+};
 pub use input::{InputEntry, InputSet, InputSource};
 pub use mcp::{
     McpConfig, McpEvaluationOutcome, McpListToolsOutcome, McpToolListDecision, McpToolListItem,

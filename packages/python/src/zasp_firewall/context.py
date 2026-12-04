@@ -51,6 +51,7 @@ class RequestContext:
     method: str = ""
     route: str = ""
     client_ip: str | None = None
+    forwarded_for: str | None = None
     user_agent: str | None = None
     user_id: str | None = None
     user_role: str | None = None
@@ -60,6 +61,7 @@ class RequestContext:
     resolved_hosts: dict[str, str] = field(default_factory=dict)
     _total_bytes: int = 0
     _cached_request_json: str | None = field(default=None, init=False, repr=False)
+    _route_recorded: bool = field(default=False, init=False, repr=False)
 
     def add_input(self, source: str, path: str, value: Any) -> bool:
         """Append one user-controlled string value within memory and count bounds."""
@@ -93,8 +95,11 @@ class RequestContext:
             return
         try:
             text = raw_body.decode("utf-8", errors="ignore")
-            for key, val in urllib.parse.parse_qsl(text, keep_blank_values=False):
-                self.add_input("body", key, val)
+            for key, val in urllib.parse.parse_qsl(text, keep_blank_values=True):
+                if val:
+                    self.add_input("body", key, val)
+                elif "$" in key:
+                    self.add_input("body", key, key)
         except Exception:
             return
 
@@ -108,14 +113,15 @@ class RequestContext:
             if not pair:
                 continue
             key, sep, val = pair.partition("=")
-            if not sep or not val:
-                continue
             if has_encoded:
                 if "%" in key or "+" in key:
                     key = urllib.parse.unquote_plus(key)
-                if "%" in val or "+" in val:
+                if val and ("%" in val or "+" in val):
                     val = urllib.parse.unquote_plus(val)
-            self.add_input("query", key, val)
+            if sep and val:
+                self.add_input("query", key, val)
+            elif "$" in key:
+                self.add_input("query", key, key)
 
     def add_headers(self, raw_headers: list[tuple[bytes, bytes]]) -> None:
         """Capture custom headers and cookie values while skipping auth/transport headers."""
@@ -129,6 +135,10 @@ class RequestContext:
             val = raw_v.decode("latin1")
             if key == "user-agent":
                 self.user_agent = val
+                continue
+            if key == "x-forwarded-for":
+                self.forwarded_for = val
+                self.add_input("header", key, val)
                 continue
             if key == "x-zasp-agent-id":
                 cleaned = val.strip()
@@ -150,7 +160,10 @@ class RequestContext:
             return
         if isinstance(value, dict):
             for k, v in value.items():
-                next_path = f"{prefix}.{k}" if prefix else str(k)
+                key_str = str(k)
+                next_path = f"{prefix}.{key_str}" if prefix else key_str
+                if key_str.startswith("$"):
+                    self.add_input(source, next_path, key_str)
                 self._flatten_value(source, next_path, v, depth + 1)
         elif isinstance(value, list):
             for idx, item in enumerate(value):

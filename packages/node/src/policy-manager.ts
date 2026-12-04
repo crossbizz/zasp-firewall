@@ -6,6 +6,7 @@ import { resolvePolicyFilePath } from "./policy-watcher.js";
 export interface DerivedConfigState {
   killSwitchActive: boolean;
   effectiveMode: FirewallMode;
+  hasIngressRules: boolean;
   checkDeadlineMs?: number;
   heartbeatSeconds?: number;
   reportingFilePath?: string;
@@ -41,9 +42,54 @@ export function deriveStateFromConfigObject(
     effectiveMode = defaultMode;
   }
 
+  let hasIngressRules = false;
+  if (!killSwitchActive) {
+    const ing = parsed.ingress;
+    if (ing && typeof ing === "object" && !Array.isArray(ing)) {
+      const obj = ing as Record<string, unknown>;
+      hasIngressRules =
+        (Array.isArray(obj.blocked_users) && obj.blocked_users.length > 0) ||
+        (Array.isArray(obj.blocked_ips) && obj.blocked_ips.length > 0) ||
+        (Array.isArray(obj.blocked_bots) && obj.blocked_bots.length > 0) ||
+        obj.block_known_scanners === true;
+    }
+    const blk = parsed.blocked;
+    if (!hasIngressRules && blk && typeof blk === "object" && !Array.isArray(blk)) {
+      const obj = blk as Record<string, unknown>;
+      hasIngressRules =
+        (Array.isArray(obj.user_ids) && obj.user_ids.length > 0) ||
+        (Array.isArray(obj.ip_cidrs) && obj.ip_cidrs.length > 0) ||
+        (Array.isArray(obj.bots) && obj.bots.length > 0);
+    }
+    if (!hasIngressRules && Array.isArray(parsed.rate_limits) && parsed.rate_limits.length > 0) {
+      hasIngressRules = true;
+    }
+    const aw = parsed.attack_wave;
+    if (!hasIngressRules && aw && typeof aw === "object" && !Array.isArray(aw)) {
+      const awObj = aw as Record<string, unknown>;
+      if (awObj.enabled !== false) {
+        const awMode = String(awObj.mode ?? "monitor").toLowerCase();
+        if (awMode === "block") {
+          hasIngressRules = true;
+        }
+      }
+    }
+    if (!hasIngressRules && rules && typeof rules === "object" && !Array.isArray(rules)) {
+      const awRule = (rules as Record<string, unknown>)["ingress.attack_wave"];
+      if (
+        awRule &&
+        typeof awRule === "object" &&
+        String((awRule as { mode?: unknown }).mode ?? "").toLowerCase() === "block"
+      ) {
+        hasIngressRules = true;
+      }
+    }
+  }
+
   const out: DerivedConfigState = {
     killSwitchActive,
     effectiveMode,
+    hasIngressRules,
   };
   if (typeof parsed.check_deadline_ms === "number" && Number.isFinite(parsed.check_deadline_ms)) {
     out.checkDeadlineMs = Math.max(0, parsed.check_deadline_ms);

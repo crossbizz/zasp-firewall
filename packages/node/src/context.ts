@@ -30,6 +30,7 @@ const SKIP_HEADERS = new Set<string>([
 export interface IncomingRequestLike {
   method?: string;
   url?: string;
+  baseUrl?: string;
   path?: string;
   originalUrl?: string;
   routerPath?: string;
@@ -50,6 +51,7 @@ export interface RequestContextInit {
   method?: string;
   route?: string;
   clientIp?: string;
+  forwardedFor?: string;
   userAgent?: string;
   inputs?: WireInput[];
   req?: IncomingRequestLike;
@@ -61,6 +63,7 @@ export class RequestContext {
   private _route: string | undefined;
   private _clientIp: string | undefined;
   private _clientIpResolved: boolean;
+  public forwardedFor: string | undefined;
   public userAgent: string | undefined;
   public userId: string | undefined;
   public userRole: string | undefined;
@@ -86,6 +89,8 @@ export class RequestContext {
       this._clientIpResolved = init.req === undefined;
     }
     const headers = init.req?.headers;
+    const rawXff = init.forwardedFor ?? headers?.["x-forwarded-for"];
+    this.forwardedFor = Array.isArray(rawXff) ? rawXff.join(", ") : rawXff;
     const ua = init.userAgent ?? headers?.["user-agent"];
     this.userAgent = Array.isArray(ua) ? ua[0] : ua;
     const rawAgent = headers?.["x-zasp-agent-id"];
@@ -114,9 +119,9 @@ export class RequestContext {
     if (!this._clientIpResolved) {
       this._clientIpResolved = true;
       this._clientIp =
-        this.reqRef?.ip ??
         this.reqRef?.socket?.remoteAddress ??
-        this.reqRef?.raw?.socket?.remoteAddress;
+        this.reqRef?.raw?.socket?.remoteAddress ??
+        this.reqRef?.ip;
     }
     return this._clientIp;
   }
@@ -156,7 +161,11 @@ export class RequestContext {
       const idx = req.url.indexOf("?");
       const params = new URLSearchParams(req.url.slice(idx + 1));
       for (const [k, v] of params.entries()) {
-        addInputValue(out, state, "query", k, v);
+        if (v) {
+          addInputValue(out, state, "query", k, v);
+        } else if (k.includes("$")) {
+          addInputValue(out, state, "query", k, k);
+        }
       }
     }
 
@@ -296,7 +305,11 @@ function flattenInputValue(
     const rec = val as Record<string, unknown>;
     for (const k in rec) {
       if (Object.prototype.hasOwnProperty.call(rec, k)) {
-        flattenInputValue(out, state, source, prefix ? `${prefix}.${k}` : k, rec[k], depth + 1);
+        const nextPath = prefix ? `${prefix}.${k}` : k;
+        if (k.startsWith("$")) {
+          addInputValue(out, state, source, nextPath, k);
+        }
+        flattenInputValue(out, state, source, nextPath, rec[k], depth + 1);
       }
     }
     return;
@@ -317,7 +330,12 @@ function extractRoute(req?: IncomingRequestLike): string | undefined {
     return req.routerPath;
   }
   if (req.route?.path) {
-    return req.route.path;
+    const base = typeof req.baseUrl === "string" ? req.baseUrl : "";
+    const sub = typeof req.route.path === "string" ? req.route.path : "";
+    if (base && sub) {
+      return sub === "/" ? base : `${base}${sub.startsWith("/") ? sub : `/${sub}`}`;
+    }
+    return sub || base || undefined;
   }
   if (req.path) {
     return req.path;

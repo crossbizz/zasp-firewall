@@ -1,7 +1,9 @@
 //! Local `zasp-firewall.toml` policy parser and strict validator (zero I/O, panic-free).
 
 mod helpers;
+mod ingress;
 mod mcp;
+mod tenant_idor;
 
 use crate::config::{
     Config, ConfigError, OverrideMatch, PolicyOverride, ReportingMode, RuleMode, RulePolicy,
@@ -11,8 +13,10 @@ use helpers::{
     as_array, as_bool, as_f64, as_int, as_str, as_table, non_empty_str, parse_firewall_mode,
     parse_rule_mode, parse_rule_policy_table,
 };
+use ingress::{apply_attack_wave_section, apply_ingress_section, apply_rate_limits_section};
 use mcp::apply_mcp_section;
 use std::fmt;
+use tenant_idor::apply_tenant_idor_section;
 
 const MAX_CHECK_DEADLINE_MS: i64 = 60_000;
 const MAX_EVENT_BUFFER_CAPACITY: i64 = 100_000;
@@ -72,6 +76,12 @@ pub fn parse_policy_toml_with_fallback_mode(
                 | "exceptions"
                 | "overrides"
                 | "mcp"
+                | "ingress"
+                | "access"
+                | "blocked"
+                | "rate_limits"
+                | "attack_wave"
+                | "tenant_idor"
                 | "reporting"
                 | "limits"
         ) {
@@ -107,6 +117,24 @@ pub fn parse_policy_toml_with_fallback_mode(
     }
     if let Some(val) = root.get("mcp") {
         apply_mcp_section(&mut cfg, as_table(val, "[mcp]")?)?;
+    }
+    if let Some(val) = root.get("ingress") {
+        apply_ingress_section(&mut cfg, as_table(val, "[ingress]")?, "ingress")?;
+    }
+    if let Some(val) = root.get("access") {
+        apply_ingress_section(&mut cfg, as_table(val, "[access]")?, "access")?;
+    }
+    if let Some(val) = root.get("blocked") {
+        apply_ingress_section(&mut cfg, as_table(val, "[blocked]")?, "blocked")?;
+    }
+    if let Some(val) = root.get("rate_limits") {
+        apply_rate_limits_section(&mut cfg, val)?;
+    }
+    if let Some(val) = root.get("attack_wave") {
+        apply_attack_wave_section(&mut cfg, as_table(val, "[attack_wave]")?)?;
+    }
+    if let Some(val) = root.get("tenant_idor") {
+        apply_tenant_idor_section(&mut cfg, as_table(val, "[tenant_idor]")?)?;
     }
     if let Some(val) = root.get("reporting") {
         apply_reporting_section(&mut cfg, as_table(val, "[reporting]")?)?;

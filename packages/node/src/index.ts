@@ -9,6 +9,7 @@ import {
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { type FaultInjector, setFaultInjector } from "./fail-open.js";
+import { checkIngressAccess } from "./ingress/access.js";
 import { hookAnthropicModule } from "./hooks/anthropic.js";
 import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
@@ -70,10 +71,12 @@ import {
   runDoctor,
 } from "./doctor.js";
 import { type HeartbeatPayload } from "./heartbeat.js";
+import { type DiscoveredRoute, DiscoveryTracker } from "./discovery.js";
 import { PolicyWatcher } from "./policy-watcher.js";
 
 export {
   CompositeExporter,
+  DiscoveryTracker,
   ExporterRegistry,
   FirewallBlockedError,
   FirewallHttpExporter,
@@ -112,6 +115,7 @@ export type {
   BlockHandler,
   CircuitBreakerOptions,
   CoreVerdict,
+  DiscoveredRoute,
   DoctorOptions,
   DoctorReport,
   ExportResult,
@@ -150,8 +154,13 @@ export function protect(): void {
 export function setUser(id: string, role?: string): void {
   const ctx = getRequestContext();
   if (ctx) {
-    ctx.userId = String(id);
+    const newId = String(id);
+    const changed = ctx.userId !== newId;
+    ctx.userId = newId;
     ctx.userRole = role !== undefined ? String(role) : undefined;
+    if (changed) {
+      checkIngressAccess(ctx, "ingress", { userOnly: true });
+    }
   }
 }
 

@@ -15,7 +15,7 @@ export interface VersionRange {
 
 export interface HookCompatibility {
   package: string;
-  kind: "sql" | "shell" | "path" | "ssrf" | "middleware" | "llm" | "mcp";
+  kind: "sql" | "nosql" | "shell" | "path" | "ssrf" | "middleware" | "llm" | "mcp";
   versionRange: VersionRange;
   builtin?: boolean;
 }
@@ -131,6 +131,15 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       minInclusive: [9, 0, 0],
       maxExclusive: [14, 0, 0],
       spec: ">=9.0.0,<14.0.0",
+    },
+  },
+  mongodb: {
+    package: "mongodb",
+    kind: "nosql",
+    versionRange: {
+      minInclusive: [5, 0, 0],
+      maxExclusive: [8, 0, 0],
+      spec: ">=5.0.0,<8.0.0",
     },
   },
   express: {

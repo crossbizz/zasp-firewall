@@ -22,6 +22,7 @@ pub enum EventCategory {
     PromptInjection,
     SensitiveData,
     Mcp,
+    Ingress,
 }
 
 /// Severity level enum matching `spec/events.v1.schema.json`.
@@ -149,6 +150,17 @@ pub struct McpInfo {
     pub risk: String,
 }
 
+/// Correlated attack-wave summary metadata (zero raw payloads).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaveInfo {
+    pub detections: u32,
+    pub distinct_rules: usize,
+    pub window_secs: u64,
+    pub cooldown_secs: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+}
+
 /// Single detection event record conforming to `spec/events.v1.schema.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
@@ -173,6 +185,8 @@ pub struct Event {
     pub ai: Option<AiInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<McpInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<WaveInfo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stack: Vec<String>,
 }
@@ -292,8 +306,41 @@ impl Event {
             actor,
             ai,
             mcp,
+            wave: None,
             stack: Vec::new(),
         }
+    }
+
+    /// Construct a single correlated attack-wave event carrying metadata only (zero raw payload).
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_attack_wave(
+        event_id: String,
+        at: String,
+        action: Action,
+        policy_version: u64,
+        sink: SinkInfo,
+        reporting_mode: ReportingMode,
+        request: Option<RequestInfo>,
+        actor: Option<ActorInfo>,
+        wave: WaveInfo,
+    ) -> Self {
+        let mut evt = Self::from_detection(
+            event_id,
+            at,
+            crate::ingress::attack_wave::RULE_ATTACK_WAVE.to_string(),
+            EventCategory::Ingress,
+            Severity::High,
+            action,
+            policy_version,
+            sink,
+            None,
+            "",
+            reporting_mode,
+            request,
+            actor,
+        );
+        evt.wave = Some(wave);
+        evt
     }
 }
 
