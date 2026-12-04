@@ -1,9 +1,9 @@
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
-static BUILT_FFI_LIB_DIR: OnceLock<PathBuf> = OnceLock::new();
+static BUILT_FFI_LIB_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn shared_lib_filename() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -16,7 +16,10 @@ fn shared_lib_filename() -> &'static str {
 }
 
 fn ensure_cdylib_built(manifest_dir: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    if let Some(dir) = BUILT_FFI_LIB_DIR.get() {
+    let mut guard = BUILT_FFI_LIB_DIR
+        .lock()
+        .map_err(|e| format!("ffi build lock poisoned: {e}"))?;
+    if let Some(dir) = guard.as_ref() {
         return Ok(dir.clone());
     }
 
@@ -62,7 +65,7 @@ fn ensure_cdylib_built(manifest_dir: &Path) -> Result<PathBuf, Box<dyn std::erro
     if !lib_file.exists() {
         return Err(format!("expected built FFI library at {}", lib_file.display()).into());
     }
-    let _ = BUILT_FFI_LIB_DIR.set(lib_dir.clone());
+    *guard = Some(lib_dir.clone());
     Ok(lib_dir)
 }
 
@@ -109,6 +112,7 @@ fn c_abi_smoke_program_compiles_links_and_passes() -> Result<(), Box<dyn std::er
         let Some(cc_bin) = cc_bin else {
             return Ok(());
         };
+        let dll_path = lib_dir.join(shared_lib_filename());
         let compile_out = Command::new(cc_bin)
             .arg("-std=c11")
             .arg("-Wall")
@@ -116,8 +120,7 @@ fn c_abi_smoke_program_compiles_links_and_passes() -> Result<(), Box<dyn std::er
             .arg("-Werror")
             .arg(format!("-I{}", include_dir.display()))
             .arg(&c_source)
-            .arg(format!("-L{}", lib_dir.display()))
-            .arg("-lzasp_ffi")
+            .arg(&dll_path)
             .arg("-o")
             .arg(&out_bin)
             .output()?;

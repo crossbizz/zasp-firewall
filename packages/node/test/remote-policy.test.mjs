@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -13,12 +14,20 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
-const PYTHON_BIN = path.join(REPO_ROOT, ".venv/bin/python");
 const SECRET_TOKEN = "zasp_node_remote_secret_token_93";
+
+function findPython() {
+  if (process.env.PYTHON) return process.env.PYTHON;
+  const winVenv = path.join(REPO_ROOT, ".venv", "Scripts", "python.exe");
+  if (fs.existsSync(winVenv)) return winVenv;
+  const unixVenv = path.join(REPO_ROOT, ".venv", "bin", "python");
+  if (fs.existsSync(unixVenv)) return unixVenv;
+  return process.platform === "win32" ? "python" : "python3";
+}
 
 async function startMockZasp(token = SECRET_TOKEN) {
   const proc = spawn(
-    PYTHON_BIN,
+    findPython(),
     [
       "-c",
       [
@@ -91,10 +100,24 @@ async function startMockZasp(token = SECRET_TOKEN) {
       return resp.json();
     },
     async stop() {
-      if (!proc.killed) {
-        proc.kill("SIGTERM");
-        await new Promise((r) => proc.once("exit", r));
+      if (proc.exitCode !== null || proc.killed) {
+        return;
       }
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            proc.kill("SIGKILL");
+          } catch {}
+          resolve();
+        }, 3000);
+        proc.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        proc.stdout?.destroy();
+        proc.stderr?.destroy();
+        proc.kill();
+      });
     },
   };
 }

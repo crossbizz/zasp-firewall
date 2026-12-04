@@ -25,3 +25,6 @@ opentelemetry-instrumentation-sqlite3>=0.46b0
 sentry-sdk>=2.0
 pymongo>=4.8
 motor>=3.5
+google-genai>=1.0
+mistralai>=1.0
+langchain-core>=0.3
