@@ -260,6 +260,15 @@
       "attack_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook enforces role policy on McpServer over StreamableHTTP",
       "benign_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook enforces role policy on McpServer over StreamableHTTP",
       "fault_injection_test": "packages/node/test/mcp-server-hook.test.mjs::Node MCP server hook fails open on injected fault"
+    },
+    {
+      "id": "node:nextjs",
+      "language": "node",
+      "package": "next",
+      "kind": "middleware",
+      "attack_test": "packages/node/test/nextjs.test.mjs::Real Next.js production build blocks attacks on App Router + Pages Router and detects unexternalized bypass builds",
+      "benign_test": "packages/node/test/nextjs.test.mjs::Next.js App Router (withZaspRoute) blocks attacks with 403 without leaking rule_id, allows benign, and fails open",
+      "fault_injection_test": "packages/node/test/nextjs.test.mjs::Next.js Pages Router (withZaspPagesApi) blocks attacks with 403, allows benign, and fails open"
     }
   ]
 }

@@ -17,6 +17,11 @@
       "types": "./dist/register.d.ts",
       "import": "./dist/register.js",
       "require": "./dist/register.js"
+    },
+    "./next": {
+      "types": "./dist/nextjs/index.d.ts",
+      "import": "./dist/nextjs/index.js",
+      "require": "./dist/nextjs/index.js"
     }
   },
   "files": [
@@ -37,8 +42,11 @@
     "express": "^5.3.0",
     "fastify": "^5.12.8",
     "mysql2": "^3.26.1",
+    "next": "^15.5.29",
     "openai": "^7.69.0",
     "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.7.0"
   }
 }

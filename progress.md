@@ -10,7 +10,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
-- **M5–M9**: TODO
+- **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: IN_PROGRESS (1 / 4 tasks completed — 25%)
+- **M6–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -406,6 +407,20 @@ A fresh session can resume directly from the first unfinished task below.
 - **Timestamp**: 2026-12-04
 - **What was enabled**: Flipped `g1_detection.rules.mcp.enabled` from `false` to `true` in `evals/thresholds.json` (zero numeric changes).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=212`), `g1_detection` PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails.precision=1.0`, `guardrails.recall=1.0`, `mcp.accuracy=1.0`, `sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0` across Rust, Python, and Node for all classic + guardrails + MCP corpus cases).
+
+## Milestone M5: Next.js, Prisma, Bedrock and the ONNX classifier
+
+### Task 5.1 — Next.js: App Router and Pages Router request context; bundler plugin / automatic externalizing
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Added `@zasp/firewall/next` subpath export (`packages/node/package.json`) implemented across modular TypeScript files in `packages/node/src/nextjs/`:
+    - `config-plugin.ts`: `withZaspFirewall(nextConfig, options)` bundler plugin merging `ZASP_EXTERNAL_PACKAGES` (`pg`, `mysql2`, `better-sqlite3`, `@prisma/client`, `openai`, `@anthropic-ai/sdk`, `@aws-sdk/client-bedrock-runtime`, `@modelcontextprotocol/sdk`, `@zasp/firewall`, etc.) into `serverExternalPackages` (and Next 14 `experimental.serverComponentsExternalPackages` when present), configuring webpack server `externals` so hooked dependencies are never bundled into server chunks, and emitting `<distDir>/zasp-next-manifest.json` on server build completion.
+    - `handlers.ts`: `withZaspRoute` (App Router handler wrapper extracting query, sync/async route `params`, headers, cookies, and cloned JSON/form/text bodies into `AsyncLocalStorage`, returning `403` `{"error":"request_blocked","request_id":"..."}` without leaking `rule_id`), `withZaspPagesApi` (Pages Router API wrapper with identical context & 403 behavior), and `registerZaspNext` (`instrumentation.ts` startup helper).
+    - `bypass-detection.ts`: `detectNextBundlerBypass` / `getNextBypassReport` inspecting the Next.js production build manifest and compiled `.next/server` chunks at startup, recording `state="bypassed"` in `FirewallRuntime`, and logging actionable warnings when hooked packages were bundled without `withZaspFirewall()`.
+  - Updated `packages/node/src/hooks/compatibility.ts` (added `next` `>=14.0.0,<17.0.0`), `packages/node/src/runtime.ts` (surfaced bypassed hooks in startup log), `.gitignore` (`**/.next/`), and `e2e/sinks.json` (registered `node:nextjs`).
+  - Added real Next.js 15 production sample app in `e2e/node_nextjs/` (App Router `/api/orders` + Pages Router `/api/legacy-orders` + `instrumentation.js` + `next.config.mjs` + `server.mjs`) and full unit + production-build E2E tests in `packages/node/test/nextjs.test.mjs` (4 tests): verified real `next build` + live production server blocks SQLi (GET + POST) and path traversal across both routers with `403`, allows benign requests (`200`), fails open on injected faults (`200`), and detects bundled `openai` in an unexternalized production build at startup.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=216`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

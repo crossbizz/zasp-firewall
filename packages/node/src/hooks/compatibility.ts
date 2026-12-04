@@ -178,6 +178,15 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=1.0.0,<3.0.0",
     },
   },
+  next: {
+    package: "next",
+    kind: "middleware",
+    versionRange: {
+      minInclusive: [14, 0, 0],
+      maxExclusive: [17, 0, 0],
+      spec: ">=14.0.0,<17.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(
