@@ -3,6 +3,7 @@
 //! Implements all 11 canonical Zasp guardrail rules in pure linear-time Rust
 //! with zero I/O, zero `unsafe`, and zero panics.
 
+pub mod indirect;
 pub mod injection;
 mod injection_patterns;
 pub mod pii;
@@ -10,6 +11,7 @@ mod pii_contact;
 pub mod secrets;
 mod secrets_api;
 pub mod stream;
+mod stream_framing;
 
 pub use stream::{StreamChunkResult, StreamScanner};
 
@@ -254,6 +256,15 @@ pub fn collect_raw_matches(direction: ScanDirection, text: &str) -> Vec<Guardrai
 
     if direction != ScanDirection::Output {
         injection::scan_injection(text, &mut matches);
+        if direction == ScanDirection::ToolResult {
+            indirect::scan_indirect_tool_injection(text, &mut matches);
+        } else {
+            for (us, ue) in indirect::find_untrusted_context_spans(text) {
+                if let Some(seg) = text.get(us..ue) {
+                    indirect::scan_indirect_with_offset(seg, us, &mut matches);
+                }
+            }
+        }
     }
 
     matches.retain(|m| {
@@ -346,11 +357,24 @@ pub fn scan_guardrails(
     }
 
     let raw = collect_raw_matches(direction, text);
+    let untrusted_spans = if direction == ScanDirection::Input {
+        indirect::find_untrusted_context_spans(text)
+    } else {
+        Vec::new()
+    };
     let mut evaluated: Vec<EvaluatedMatch> = Vec::with_capacity(raw.len());
     for m in raw {
+        let effective_dir = if direction == ScanDirection::Input
+            && is_injection_rule(m.rule_id)
+            && indirect::span_inside_any(m.start, m.end, &untrusted_spans)
+        {
+            ScanDirection::ToolResult
+        } else {
+            direction
+        };
         let mode = effective_guardrail_mode(
             cfg,
-            direction,
+            effective_dir,
             m.rule_id,
             route,
             service,

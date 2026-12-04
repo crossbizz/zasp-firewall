@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, RuleMode};
+use crate::guardrails::stream_framing::{compute_safe_cutoff, decode_utf8_chunk};
 use crate::guardrails::{
     apply_redactions, collect_raw_matches, effective_guardrail_mode, primary_match, rule_priority,
     select_non_overlapping, severity_rank, EvaluatedMatch, GuardrailMatch, ScanDirection,
@@ -19,10 +20,6 @@ use crate::verdict::Action;
 pub const DEFAULT_HOLDBACK_BYTES: usize = 256;
 /// Already-emitted trailing context retained for left-context rules (e.g. `api_key=`, `ssn:`).
 const CONTEXT_PREFIX_BYTES: usize = 64;
-/// Maximum extra walkback to avoid cutting inside a single continuous token (e.g. long JWT).
-const MAX_TOKEN_WALKBACK_BYTES: usize = 512;
-/// Maximum holdback for an unclosed `-----BEGIN ... PRIVATE KEY-----` block.
-const MAX_PEM_HOLDBACK_BYTES: usize = 8192;
 
 /// Output of a single `push_chunk`, `push_bytes`, or `finish` step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,46 +120,7 @@ impl StreamScanner {
             return StreamChunkResult::allow(String::new());
         }
 
-        let mut combined = Vec::with_capacity(self.pending_utf8.len() + bytes.len());
-        combined.extend_from_slice(&self.pending_utf8);
-        combined.extend_from_slice(bytes);
-        self.pending_utf8.clear();
-
-        let mut decoded = String::with_capacity(combined.len());
-        let mut idx = 0usize;
-        while idx < combined.len() {
-            let Some(rest) = combined.get(idx..) else {
-                break;
-            };
-            match std::str::from_utf8(rest) {
-                Ok(valid) => {
-                    decoded.push_str(valid);
-                    break;
-                }
-                Err(err) => {
-                    let valid_len = err.valid_up_to();
-                    if let Some(prefix_bytes) = rest.get(..valid_len) {
-                        if let Ok(valid) = std::str::from_utf8(prefix_bytes) {
-                            decoded.push_str(valid);
-                        }
-                    }
-                    idx += valid_len;
-                    match err.error_len() {
-                        Some(bad_len) => {
-                            decoded.push('\u{FFFD}');
-                            idx += bad_len;
-                        }
-                        None => {
-                            if let Some(tail) = combined.get(idx..) {
-                                self.pending_utf8.extend_from_slice(tail);
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
+        let decoded = decode_utf8_chunk(&mut self.pending_utf8, bytes);
         if decoded.is_empty() {
             StreamChunkResult::allow(String::new())
         } else {
@@ -205,7 +163,7 @@ impl StreamScanner {
             return StreamChunkResult::allow(String::new());
         }
 
-        let mut target = self.compute_safe_cutoff();
+        let mut target = compute_safe_cutoff(&self.buffer, self.holdback_bytes);
         if target == 0 {
             return StreamChunkResult::allow(String::new());
         }
@@ -299,15 +257,28 @@ impl StreamScanner {
 
     fn evaluate_window(&self, window: &str, prefix_len: usize) -> Vec<EvaluatedMatch> {
         let raw = collect_raw_matches(self.direction, window);
+        let untrusted_spans = if self.direction == ScanDirection::Input {
+            crate::guardrails::indirect::find_untrusted_context_spans(window)
+        } else {
+            Vec::new()
+        };
         let mut evaluated = Vec::with_capacity(raw.len());
         for m in raw {
             // Skip detections completely inside the already-emitted context prefix.
             if m.end <= prefix_len {
                 continue;
             }
+            let effective_dir = if self.direction == ScanDirection::Input
+                && crate::guardrails::is_injection_rule(m.rule_id)
+                && crate::guardrails::indirect::span_inside_any(m.start, m.end, &untrusted_spans)
+            {
+                ScanDirection::ToolResult
+            } else {
+                self.direction
+            };
             let mode = effective_guardrail_mode(
                 &self.config,
-                self.direction,
+                effective_dir,
                 m.rule_id,
                 None,
                 None,
@@ -319,53 +290,6 @@ impl StreamScanner {
             }
         }
         evaluated
-    }
-
-    fn compute_safe_cutoff(&self) -> usize {
-        let mut target = self.buffer.len().saturating_sub(self.holdback_bytes);
-        while target > 0 && !self.buffer.is_char_boundary(target) {
-            target -= 1;
-        }
-
-        // Hold back from an unclosed PEM `-----BEGIN ` marker so multi-line private keys stay intact.
-        if let Some(begin_pos) = self.buffer.rfind("-----BEGIN ") {
-            let tail = self.buffer.get(begin_pos..).unwrap_or("");
-            if !tail.contains("-----END ")
-                && self.buffer.len().saturating_sub(begin_pos) < MAX_PEM_HOLDBACK_BYTES
-            {
-                target = target.min(begin_pos);
-            }
-        }
-
-        // Walk back out of any active non-whitespace token straddling `target` (bounded).
-        if target > 0 && target < self.buffer.len() {
-            let bytes = self.buffer.as_bytes();
-            let prev_is_ws = bytes
-                .get(target - 1)
-                .map_or(true, |b| b.is_ascii_whitespace());
-            let next_is_ws = bytes.get(target).map_or(true, |b| b.is_ascii_whitespace());
-            if !prev_is_ws && !next_is_ws {
-                let floor = target.saturating_sub(MAX_TOKEN_WALKBACK_BYTES);
-                let mut probe = target;
-                while probe > floor {
-                    if bytes
-                        .get(probe - 1)
-                        .is_some_and(|b| b.is_ascii_whitespace())
-                    {
-                        break;
-                    }
-                    probe -= 1;
-                }
-                while probe > 0 && !self.buffer.is_char_boundary(probe) {
-                    probe -= 1;
-                }
-                // Only snap back if we found an actual whitespace break within the bound.
-                if probe > floor || (probe == 0 && target <= MAX_TOKEN_WALKBACK_BYTES) {
-                    target = probe;
-                }
-            }
-        }
-        target
     }
 
     fn emit_prefix(

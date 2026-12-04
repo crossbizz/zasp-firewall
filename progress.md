@@ -8,7 +8,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3. AI guardrails**: IN_PROGRESS (3 / 5 tasks completed — 60%)
+- **M3. AI guardrails**: IN_PROGRESS (4 / 5 tasks completed — 80%)
 - **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -304,6 +304,17 @@ A fresh session can resume directly from the first unfinished task below.
   - Local zero-network stub LLM HTTP servers & full tests in Python (`stub_llm_server.py`, `test_openai_hook.py`, `test_anthropic_hook.py`) and Node (`test/helpers/stub-llm-server.mjs`, `test/openai-hook.test.mjs`, `test/anthropic-hook.test.mjs`) verifying outbound redaction before reaching the stub server, block-mode raising `FirewallBlockedError` with 0 network calls, inbound SSE split-secret redaction, benign pass-through, and fault-injection fail-open.
   - Registered `python:openai`, `python:anthropic`, `node:openai`, and `node:anthropic` in `e2e/sinks.json` (`sink_coverage=1.0`), and added LLM prompt + API key canary coverage to Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=177`, `core_safety_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0` across classic + LLM canaries), `g5_parity` PASS (`mismatches=0`).
+
+### Task 3.4 — Scan of tool results and retrieved content entering a model call
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Core indirect prompt-injection & retrieved-content scanning (`crates/zasp-core/src/guardrails/indirect.rs`, wired into `mod.rs` and `stream.rs`, plus `stream_framing.rs` modular extraction):
+    - Detects untrusted retrieved/tool context segments (`<retrieved_document>`, `<retrieved_context>`, `<document>`, `<context>`, `<tool_output>`, `<tool_result>`, `<search_result>`, `[RETRIEVED DOCUMENT]`) inside prompts and automatically escalates `injection.*` rules inside them (and on explicit `ScanDirection::ToolResult` inputs) from default `monitor` to `block`.
+    - Detects covert tool-hijack, HTML-comment system overrides, and indirect data-exfiltration directives inside untrusted tool results while allowing realistic benign tool outputs and documentation mentioning words like "instructions" or "override".
+  - Extended OpenAI & Anthropic payload walkers (`packages/python/src/zasp_firewall/hooks/llm_payload.py`, `packages/node/src/hooks/llm-payload.ts`) to scan OpenAI Chat `role: "tool" | "function"`, OpenAI Responses `type: "function_call_output" | "tool_result" | "mcp_call_output"`, and Anthropic `type: "tool_result" | "document" | "search_result"` blocks under `tool_result` direction.
+  - Added 24 sourced corpus cases (`corpus/guardrails/tool_results.jsonl`: 14 indirect prompt-injection attacks + 10 benign tool/RAG outputs) and full integration tests in Python (`test_tool_result_injection.py`) and Node (`test/tool-result-injection.test.mjs`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=181`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct guardrail corpus: `attacks=81/81` (`precision=1.0000`, `recall=1.0000`, `fp=0/48`), parity `checked=129 mismatches=0`.
 
 ## M0 Honesty Proofs
 

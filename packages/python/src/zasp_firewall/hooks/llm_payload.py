@@ -72,17 +72,37 @@ def _scan_content_parts(
         elif ptype == "document":
             # Anthropic document blocks carry retrieved/external content.
             src = cloned.get("source")
-            if isinstance(src, Mapping) and isinstance(src.get("data"), str):
+            if isinstance(src, Mapping):
                 src_copy = dict(src)
-                src_copy["data"] = _scan_str(
-                    src_copy["data"],
+                if isinstance(src_copy.get("data"), str):
+                    src_copy["data"] = _scan_str(
+                        src_copy["data"],
+                        direction="tool_result",
+                        sink_package=sink_package,
+                        sink_operation=sink_operation,
+                        provider=provider,
+                        model=model,
+                    )
+                if isinstance(src_copy.get("content"), (str, list, tuple)):
+                    src_copy["content"] = _scan_nested_content(
+                        src_copy["content"],
+                        direction="tool_result",
+                        sink_package=sink_package,
+                        sink_operation=sink_operation,
+                        provider=provider,
+                        model=model,
+                    )
+                cloned["source"] = src_copy
+        elif ptype == "search_result":
+            if isinstance(cloned.get("content"), (str, list, tuple)):
+                cloned["content"] = _scan_nested_content(
+                    cloned["content"],
                     direction="tool_result",
                     sink_package=sink_package,
                     sink_operation=sink_operation,
                     provider=provider,
                     model=model,
                 )
-                cloned["source"] = src_copy
         elif isinstance(cloned.get("text"), str):
             cloned["text"] = _scan_str(
                 cloned["text"],

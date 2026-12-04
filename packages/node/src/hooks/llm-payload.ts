@@ -38,11 +38,19 @@ function scanContentParts(
       cloned.content = scanNestedContent(cloned.content, "tool_result", opts);
     } else if (ptype === "document") {
       const src = cloned.source;
-      if (src && typeof src === "object" && typeof (src as { data?: unknown }).data === "string") {
-        cloned.source = {
-          ...(src as Record<string, unknown>),
-          data: scanStr((src as { data: string }).data, "tool_result", opts),
-        };
+      if (src && typeof src === "object") {
+        const srcCopy = { ...(src as Record<string, unknown>) };
+        if (typeof srcCopy.data === "string") {
+          srcCopy.data = scanStr(srcCopy.data, "tool_result", opts);
+        }
+        if (typeof srcCopy.content === "string" || Array.isArray(srcCopy.content)) {
+          srcCopy.content = scanNestedContent(srcCopy.content, "tool_result", opts);
+        }
+        cloned.source = srcCopy;
+      }
+    } else if (ptype === "search_result") {
+      if (typeof cloned.content === "string" || Array.isArray(cloned.content)) {
+        cloned.content = scanNestedContent(cloned.content, "tool_result", opts);
       }
     } else if (typeof cloned.text === "string") {
       cloned.text = scanStr(cloned.text, defaultDirection, opts);
