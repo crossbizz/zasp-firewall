@@ -135,7 +135,7 @@ A blocked HTTP request returns `403` with `{"error": "request_blocked", "request
 | --- | --- | --- | --- |
 | `just check` | under 20 s | After every edit | Gate 0, unit tests for changed crates and packages, changed corpus files |
 | `just verify` | under 2 min | Before a task is marked done | Gates 0 to 6 on the development corpus, written to `evals/reports/latest.json` |
-| `just release` | under 15 min | CI on every pull request | Everything in `verify`, plus held-out corpus, load benchmarks, soak, fuzz, compatibility matrix, baseline comparison |
+| `just release` | under 15 min | CI on every pull request | Everything in `verify`, plus load benchmarks, soak, fuzz, compatibility matrix, baseline comparison |
 
 `evals/reports/latest.json` lists each gate with pass or fail, each metric against its threshold, and the five worst failing case identifiers. The agent reads this file instead of raw logs.
 
@@ -156,6 +156,8 @@ Two measurement rules keep Gate 2 from being flaky. In `check` and `verify`, per
 `release` also runs mutation testing on the detectors: at least 80% of injected faults must be caught by the tests. This guards against tests that pass without checking anything.
 
 Set-up instructions are in [eval-loop-setup.md](./eval-loop-setup.md).
+
+The held-out corpus is not part of `release`. It runs nightly from its own private repository against `main` and open pull request branches, and reports totals there.
 
 ### 3.3 Rules that keep the loop honest
 
@@ -283,10 +285,10 @@ Google and Mistral SDKs; LangChain tool hooks; optional policy management from Z
 | Fault injection | `e2e/chaos` | Gate 3 scenarios |
 | Privacy | `e2e/privacy` | Gate 4 canary audit |
 | Performance | `bench/` | Gate 2 |
-| Held-out | External, CI only | Gate 1 on unseen cases |
+| Held-out | Private `zasp-firewall-heldout` repository, nightly | Gate 1 on unseen cases; totals only |
 
 ## 6. Open items
 
 1. The specification of Zasp's existing sensor ingest path, needed to write that exporter adapter (task 6.2). Until then the firewall-endpoint and file adapters are built and tested.
-2. Where the held-out corpus lives and who reviews additions (see `eval-loop-setup.md`).
+2. Held-out cases for every rule other than SQL injection, added to the private `zasp-firewall-heldout` repository before that rule's gate is enabled.
 3. Confirm the default for prompt-injection heuristics: monitor (this plan) or block.
