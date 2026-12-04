@@ -229,10 +229,8 @@ export class EventReporter {
     const body = zlib.gzipSync(Buffer.from(JSON.stringify(batch), "utf8"));
     const controller = new AbortController();
     this.stopController = controller;
-    const signal =
-      typeof AbortSignal.any === "function"
-        ? AbortSignal.any([controller.signal, AbortSignal.timeout(this.timeoutMs)])
-        : AbortSignal.timeout(this.timeoutMs);
+    const timeoutHandle = setTimeout(() => controller.abort(), this.timeoutMs);
+    timeoutHandle.unref?.();
     try {
       const resp = await runBypassingHooks(() =>
         fetch(url, {
@@ -242,9 +240,10 @@ export class EventReporter {
             "Content-Type": "application/json",
             "Content-Encoding": "gzip",
             "User-Agent": "zasp-firewall-node/0.1.0",
+            Connection: "close",
           },
           body,
-          signal,
+          signal: controller.signal,
         }),
       );
 
@@ -273,6 +272,7 @@ export class EventReporter {
       );
       return { status: "retry" };
     } finally {
+      clearTimeout(timeoutHandle);
       if (this.stopController === controller) {
         this.stopController = undefined;
       }

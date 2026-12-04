@@ -40,5 +40,6 @@ def hook_sqlite3_module(module: types.ModuleType) -> None:
 
 
 def install_sqlite3_hook() -> None:
-    """Register post-import hook (and patch immediately if already loaded) for `sqlite3`."""
+    """Register post-import hooks for `sqlite3` and `sqlite3.dbapi2` (used by Django)."""
     register_post_import_hook("sqlite3", hook_sqlite3_module)
+    register_post_import_hook("sqlite3.dbapi2", hook_sqlite3_module)

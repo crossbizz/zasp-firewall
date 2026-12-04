@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 VALID_MODES = {"block", "monitor", "off"}
-DEFAULT_CHECK_DEADLINE_MS = 5.0
+DEFAULT_CHECK_DEADLINE_MS = 10.0
 
 logger = logging.getLogger("zasp_firewall")
 

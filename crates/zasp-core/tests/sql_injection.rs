@@ -251,3 +251,68 @@ fn dialect_specific_edge_cases_and_policy_modes() {
     assert_eq!(verdict_off.action, Action::Allow);
     assert_eq!(mon_engine.buffered_events(), 1);
 }
+
+#[test]
+fn parameterized_orm_pagination_and_escape_do_not_false_positive() {
+    let engine = Engine::new();
+
+    // User input coincidentally matching static ORM LIMIT / OFFSET / ESCAPE clauses
+    // in a parameterized query must never block.
+    assert_eq!(
+        engine
+            .check(
+                &["LIMIT 10"],
+                SinkKind::Sql,
+                Some("sqlite"),
+                "SELECT a.department, COUNT(p.id) AS total FROM authors a LEFT JOIN posts p ON p.author_id = a.id WHERE a.department LIKE ? GROUP BY a.department ORDER BY total DESC LIMIT 10",
+            )
+            .action,
+        Action::Allow
+    );
+    assert_eq!(
+        engine
+            .check(
+                &["LIMIT 10 OFFSET 0"],
+                SinkKind::Sql,
+                Some("postgres"),
+                "SELECT id, title FROM posts WHERE title ILIKE $1 ORDER BY id DESC LIMIT 10 OFFSET 0",
+            )
+            .action,
+        Action::Allow
+    );
+    assert_eq!(
+        engine
+            .check(
+                &["ESCAPE '\\'"],
+                SinkKind::Sql,
+                Some("sqlite"),
+                "SELECT \"posts\".\"id\" FROM \"posts\" WHERE \"posts\".\"title\" LIKE ? ESCAPE '\\' LIMIT 10",
+            )
+            .action,
+        Action::Allow
+    );
+
+    // Real LIMIT injection attacks MUST still block even when query contains a placeholder.
+    assert_eq!(
+        engine
+            .check(
+                &["10 OFFSET 0 UNION SELECT current_user, current_database()"],
+                SinkKind::Sql,
+                Some("postgres"),
+                "SELECT id, name FROM items WHERE active = $1 LIMIT 10 OFFSET 0 UNION SELECT current_user, current_database()",
+            )
+            .action,
+        Action::Block
+    );
+    assert_eq!(
+        engine
+            .check(
+                &["10; DROP TABLE items; --"],
+                SinkKind::Sql,
+                Some("postgres"),
+                "SELECT id, name FROM items WHERE active = $1 LIMIT 10; DROP TABLE items; --",
+            )
+            .action,
+        Action::Block
+    );
+}

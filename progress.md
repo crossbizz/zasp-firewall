@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (6 / 8 tasks completed — 75.0%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (7 / 8 tasks completed — 87.5%)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -214,6 +214,20 @@ A fresh session can resume directly from the first unfinished task below.
   - Node controls (`packages/node/src/`): `circuit-breaker.ts` (`HookCircuitBreaker`), `hooks/compatibility.ts` (version-ranged semver hook table for all 10 Node drivers/frameworks/builtins leaving unsupported versions untouched and recording `state="unsupported_version"`), high-resolution deadline tracking + timeout counting + WASM warm-up in `fail-open.ts` & `wasm.ts`, live `swapConfigJson` / `setKillSwitch` / `getHookStatuses` in `runtime.ts`, and abortable/serialized `EventReporter.flush()` in `reporter.ts` (eliminating the Gate 4 privacy background-timer race in `e2e/privacy/run.py`); verified in `packages/node/test/reliability-m2.test.mjs` (5 tests).
   - Gate 3 chaos suite (`e2e/chaos/run.py`, `python_scenarios.py`, `node_probe.mjs`): 21 end-to-end scenarios across Python and Node covering injected panics in every detector, check deadline overrun, per-hook circuit breaker isolation, live/env kill switch, unsupported driver versions, Zasp server down/slow/5xx/429/garbage, invalid config rejection, full 1,000-event ring buffer overflow, and Python `os.fork()` after start. Direct run: `21/21` passed, `app_visible_errors=0`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=145` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`, 5/5 consecutive deterministic runs), `g5_parity` PASS (`mismatches=0`).
+
+### Task 2.7 — False-positive suite: framework and ORM test suites under block mode; benign traffic replay
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Built comprehensive cross-language false-positive suite under `e2e/false_positives/` (`benign_corpus.py`, `python_suite.py`, `framework_suites.py`, `node_suite.mjs`, `run.py`):
+    - **Python (`286` requests, `0` blocks)**: FastAPI benign traffic replay (`>=220` requests covering apostrophe names, rich SQL/shell/path prose, SQL keywords as search params, JSON & form-urlencoded bodies, nested valid relative paths with `..` in filenames and safe internal `a/b/../c.txt`, non-shell `subprocess` argv arguments with shell metacharacters, and public URLs/IPs), Flask WSGI parameterized SQL + file suite, and real **Django ORM** (`FpAuthor`/`FpPost` schema creation, CRUD, `select_related`, `Q` filters, `Count` aggregation, `update`, `order_by` + `[:10]` pagination) under `ZASP_FIREWALL_MODE=block`.
+    - **Node (`222` requests, `0` blocks)**: Express + Fastify benign traffic replay with `better-sqlite3`, parameterized `pg` and `mysql2` queries, `child_process.execFileSync` argv data arguments, and `fs.readFileSync` relative paths under `ZASP_FIREWALL_MODE=block`.
+  - **Real root-cause fixes surfaced by the suite**:
+    - `crates/zasp-core/src/detectors/sql_guards.rs`: fixed false positive where user search input matching a trailing static pagination clause (`LIMIT <n>`, `OFFSET <n>`, `LIMIT <n> OFFSET <m>`, MySQL `LIMIT <n>, <m>`) or ORM `LIKE ? ESCAPE '\'` inside a parameterized query triggered `sql_injection`; added regression tests in `crates/zasp-core/tests/sql_injection.rs` confirming both benign parameterized ORM queries allow and real `LIMIT` injection attacks still block.
+    - `packages/python/src/zasp_firewall/hooks/sqlite3_hook.py` & `db_proxy.py`: hooked `sqlite3.dbapi2` (used by Django's SQLite backend) alongside `sqlite3` and added `__setattr__` forwarding on `ProxiedConnection`/`ProxiedCursor`.
+    - `crates/zasp-core/src/config.rs`, `packages/python/src/zasp_firewall/config.py`, `packages/node/src/config.ts`: bumped default `check_deadline_ms` from `5ms` to `10ms` (within the 5–10 ms spec) to avoid spurious fail-open under parallel OS scheduler jitter, and hardened `packages/node/src/reporter.ts` with unref'd timeout timers + `Connection: close` so test shutdown never hangs.
+  - Wired fast regression wrappers into `packages/python/tests/test_false_positives.py` (2 tests) and `packages/node/test/false-positives.test.mjs` (1 test). Direct run of `e2e/false_positives/run.py`: `508` total requests across Python (`286`) and Node (`222`), `blocks=0`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=149` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sql_injection.false_positives=0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

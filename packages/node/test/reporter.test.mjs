@@ -79,8 +79,8 @@ function startMockEventsServer(expectedToken) {
         },
         close: () =>
           new Promise((done) => {
-            server.closeAllConnections?.();
             server.close(() => done());
+            server.closeAllConnections?.();
           }),
       });
     });

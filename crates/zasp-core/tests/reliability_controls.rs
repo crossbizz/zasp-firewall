@@ -133,7 +133,7 @@ fn kill_switch_disables_all_detectors_and_resumes_on_swap() {
 #[test]
 fn check_deadline_and_payload_budget_config_validated_and_enforced() {
     let default_cfg = Config::default();
-    assert_eq!(default_cfg.check_deadline_ms, 5);
+    assert_eq!(default_cfg.check_deadline_ms, 10);
     assert!(default_cfg.max_payload_scan_bytes >= 65_536);
 
     let engine = Engine::new();

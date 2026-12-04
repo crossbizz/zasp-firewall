@@ -82,7 +82,82 @@ pub(super) fn is_static_template_coincidence(
         return true;
     }
 
+    let has_placeholder = tokens.iter().any(|t| t.kind == SqlTokenKind::Placeholder);
+    if has_placeholder && is_static_pagination_clause(tokens, last_idx, slice, payload) {
+        return true;
+    }
+    if has_placeholder && is_static_escape_clause(tokens, first_idx, slice, payload) {
+        return true;
+    }
+
     false
+}
+
+/// Allow coincidental matches against a trailing static `LIMIT`/`OFFSET` clause
+/// inside a parameterized query (e.g., ORM pagination `... WHERE col LIKE ? LIMIT 10`).
+fn is_static_pagination_clause(
+    tokens: &[SqlToken],
+    last_idx: usize,
+    slice: &[SqlToken],
+    payload: &str,
+) -> bool {
+    let tail = &tokens[last_idx + 1..];
+    let tail_is_empty = tail.is_empty();
+    let tail_is_offset = tail.len() == 2
+        && tail[0].kind == SqlTokenKind::Word
+        && tail[0].text(payload).eq_ignore_ascii_case("OFFSET")
+        && tail[1].kind == SqlTokenKind::Number;
+
+    match slice.len() {
+        2 => {
+            let kw = slice[0];
+            let num = slice[1];
+            if kw.kind != SqlTokenKind::Word || num.kind != SqlTokenKind::Number {
+                return false;
+            }
+            if kw.text(payload).eq_ignore_ascii_case("LIMIT") {
+                tail_is_empty || tail_is_offset
+            } else if kw.text(payload).eq_ignore_ascii_case("OFFSET") {
+                tail_is_empty
+            } else {
+                false
+            }
+        }
+        4 => {
+            if !tail_is_empty {
+                return false;
+            }
+            let is_limit_offset = slice[0].kind == SqlTokenKind::Word
+                && slice[0].text(payload).eq_ignore_ascii_case("LIMIT")
+                && slice[1].kind == SqlTokenKind::Number
+                && slice[2].kind == SqlTokenKind::Word
+                && slice[2].text(payload).eq_ignore_ascii_case("OFFSET")
+                && slice[3].kind == SqlTokenKind::Number;
+            let is_mysql_limit = slice[0].kind == SqlTokenKind::Word
+                && slice[0].text(payload).eq_ignore_ascii_case("LIMIT")
+                && slice[1].kind == SqlTokenKind::Number
+                && slice[2].kind == SqlTokenKind::Comma
+                && slice[3].kind == SqlTokenKind::Number;
+            is_limit_offset || is_mysql_limit
+        }
+        _ => false,
+    }
+}
+
+/// Allow coincidental matches against an ORM static `LIKE ? ESCAPE '\'` clause
+/// immediately following a bound placeholder.
+fn is_static_escape_clause(
+    tokens: &[SqlToken],
+    first_idx: usize,
+    slice: &[SqlToken],
+    payload: &str,
+) -> bool {
+    first_idx > 0
+        && tokens[first_idx - 1].kind == SqlTokenKind::Placeholder
+        && slice.len() == 2
+        && slice[0].kind == SqlTokenKind::Word
+        && slice[0].text(payload).eq_ignore_ascii_case("ESCAPE")
+        && slice[1].kind == SqlTokenKind::StringLiteral
 }
 
 /// Return true if a multi-token matched span introduces SQL operators, clauses, or literals.

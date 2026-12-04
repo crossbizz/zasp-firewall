@@ -2,7 +2,7 @@ import path from "node:path";
 
 export type FirewallMode = "block" | "monitor" | "off";
 
-export const DEFAULT_CHECK_DEADLINE_MS = 5;
+export const DEFAULT_CHECK_DEADLINE_MS = 10;
 
 export interface AgentConfig {
   mode: FirewallMode;
