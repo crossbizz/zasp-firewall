@@ -242,6 +242,12 @@ export interface ZaspWasmExports extends WebAssembly.Exports {
   ): number;
   zasp_engine_config_json(handle: number): number;
   zasp_validate_policy_toml(tomlPtr: number, tomlLen: number): number;
+  zasp_engine_apply_remote_config_json(
+    handle: number,
+    jsonPtr: number,
+    jsonLen: number,
+  ): number;
+  zasp_validate_remote_config_json(jsonPtr: number, jsonLen: number): number;
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_check_json_fast(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_quick_allow_bin(handle: number, bufPtr: number, bufLen: number): number;

@@ -18,6 +18,7 @@ def protect() -> None:
     runtime.reload_env_config()
     install_default_hooks()
     runtime.start_policy_watcher()
+    runtime.start_remote_policy_poller()
     runtime.start_reporter()
     runtime.protected = True
     runtime.log_startup()

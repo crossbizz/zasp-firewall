@@ -4,6 +4,7 @@ members = [
     "crates/zasp-core",
     "crates/zasp-py",
     "crates/zasp-core-wasm",
+    "crates/zasp-ffi",
 ]
 exclude = ["crates/zasp-core/fuzz"]
 

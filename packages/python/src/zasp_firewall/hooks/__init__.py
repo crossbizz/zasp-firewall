@@ -7,8 +7,11 @@ from zasp_firewall.hooks.django_hook import install_django_hook
 from zasp_firewall.hooks.fastapi_hook import install_fastapi_hook
 from zasp_firewall.hooks.file_hook import install_file_open_hook
 from zasp_firewall.hooks.flask_hook import install_flask_hook
+from zasp_firewall.hooks.google_genai_hook import install_google_genai_hook
+from zasp_firewall.hooks.langchain_hook import install_langchain_hook
 from zasp_firewall.hooks.mcp_client_hook import install_mcp_client_hook
 from zasp_firewall.hooks.mcp_server_hook import install_mcp_server_hook
+from zasp_firewall.hooks.mistral_hook import install_mistral_hook
 from zasp_firewall.hooks.motor_hook import install_motor_hook
 from zasp_firewall.hooks.network_hook import install_network_hooks
 from zasp_firewall.hooks.openai_hook import install_openai_hook
@@ -40,6 +43,9 @@ def install_default_hooks() -> None:
     install_openai_hook()
     install_anthropic_hook()
     install_bedrock_hook()
+    install_google_genai_hook()
+    install_mistral_hook()
+    install_langchain_hook()
     install_mcp_client_hook()
     install_mcp_server_hook()
 
@@ -53,8 +59,11 @@ __all__ = [
     "install_fastapi_hook",
     "install_file_open_hook",
     "install_flask_hook",
+    "install_google_genai_hook",
+    "install_langchain_hook",
     "install_mcp_client_hook",
     "install_mcp_server_hook",
+    "install_mistral_hook",
     "install_motor_hook",
     "install_network_hooks",
     "install_openai_hook",

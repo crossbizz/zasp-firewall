@@ -74,10 +74,20 @@ export function validatePolicyToml(
     exp.zasp_validate_policy_toml(ptr, len),
   );
   const out = readLastWasmResult(exp);
-  if (rc === 0) {
-    return { ok: true, configJson: out };
-  }
-  return { ok: false, error: out || "invalid policy TOML" };
+  return rc === 0 ? { ok: true, configJson: out } : { ok: false, error: out || "invalid policy TOML" };
+}
+
+export function validateRemoteConfigJson(
+  rawJson: string,
+): { ok: true; configJson: string } | { ok: false; error: string } {
+  const exp = getWasmExports();
+  const rc = withUtf8Buffer(exp, rawJson, (ptr, len) =>
+    exp.zasp_validate_remote_config_json(ptr, len),
+  );
+  const out = readLastWasmResult(exp);
+  return rc === 0
+    ? { ok: true, configJson: out }
+    : { ok: false, error: out || "invalid remote config JSON" };
 }
 
 export class WasmCoreEngine {
@@ -154,6 +164,18 @@ export class WasmCoreEngine {
     const out = readLastWasmResult(this.exp);
     if (rc !== 0) {
       throw new Error(out || "invalid policy TOML");
+    }
+    return Number.parseInt(out, 10);
+  }
+
+  public applyRemoteConfigJson(rawJson: string): number {
+    this.ensureOpen();
+    const rc = withUtf8Buffer(this.exp, rawJson, (ptr, len) =>
+      this.exp.zasp_engine_apply_remote_config_json(this.handle, ptr, len),
+    );
+    const out = readLastWasmResult(this.exp);
+    if (rc !== 0) {
+      throw new Error(out || "invalid remote config JSON");
     }
     return Number.parseInt(out, 10);
   }

@@ -20,6 +20,7 @@ pub mod matcher;
 pub mod mcp;
 pub mod ml_policy;
 pub mod policy_toml;
+pub mod remote_config;
 pub mod shell_lexer;
 pub mod sink;
 pub mod sql_lexer;
@@ -58,6 +59,7 @@ pub use ml_policy::{
 pub use policy_toml::{
     parse_policy_toml, parse_policy_toml_with_fallback_mode, validate_policy_toml, PolicyError,
 };
+pub use remote_config::{parse_remote_config_json, validate_remote_config_json};
 pub use verdict::{Action, InputMatchRef, Verdict};
 
 /// Semantic version of `zasp-core`.

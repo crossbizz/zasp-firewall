@@ -188,6 +188,36 @@ def _run_node_probe(
         )
         results.append({"canary": "bedrock_block", "status": status_bb, "body": body_bb})
 
+        # Exercise Node Google GenAI and Mistral LLM data paths with planted canaries.
+        for prov, mdl in (
+            ("google", "gemini-2.5-flash"),
+            ("mistral", "mistral-large-latest"),
+        ):
+            st_r, bd_r = _http_request(
+                f"{base_url}/ai/chat",
+                method="POST",
+                json_body={
+                    "provider": prov,
+                    "model": mdl,
+                    "prompt": (
+                        f"{prov} prompt {prompt_canary} key {api_key_canary} "
+                        f"ssn {DEFAULT_CANARIES['ssn']}"
+                    ),
+                },
+            )
+            if st_r != 200 or '"redacted":true' not in bd_r:
+                failures.append(f"node_probe:{prov}_redact_status_{st_r}")
+            st_b, bd_b = _http_request(
+                f"{base_url}/ai/chat",
+                method="POST",
+                json_body={
+                    "provider": prov,
+                    "model": mdl,
+                    "prompt": f"{prov} deploy {prompt_canary} key AKIAIOSFODNN7EXAMPLE",
+                },
+            )
+            results.append({"canary": f"{prov}_block", "status": st_b, "body": bd_b})
+
         # Exercise Node MCP stdio args/env + tool argument + discovery inventory privacy path.
         status_m, body_m = _http_request(
             f"{base_url}/mcp/probe",
@@ -199,6 +229,18 @@ def _run_node_probe(
             },
         )
         results.append({"canary": "mcp_block", "status": status_m, "body": body_m})
+
+        # Exercise Node LangChain tool argument redaction & poisoned tool output blocking.
+        status_lc, body_lc = _http_request(
+            f"{base_url}/langchain/probe",
+            method="POST",
+            json_body={
+                "api_key": api_key_canary,
+                "prompt": prompt_canary,
+                "ssn": DEFAULT_CANARIES["ssn"],
+            },
+        )
+        results.append({"canary": "langchain_block", "status": status_lc, "body": body_lc})
 
         # Repeatedly flush until the injected 503 is exercised and all Node events are delivered
         # BEFORE terminating the Node process (eliminates background-timer/shutdown races).
@@ -241,7 +283,7 @@ def run_privacy_audit() -> dict[str, Any]:
             "/api/v1/firewall/events",
             FaultConfig(status=503, remaining=1),
         )
-        expected_min_events = len(DEFAULT_CANARIES) * 2 + 10
+        expected_min_events = len(DEFAULT_CANARIES) * 2 + 20
         node_logs, node_results, node_failures = _run_node_probe(
             mock_zasp.url,
             PRIVACY_TEST_TOKEN,

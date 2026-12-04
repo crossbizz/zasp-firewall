@@ -212,7 +212,8 @@ def build_heartbeat_payload(runtime: FirewallRuntime) -> dict[str, Any]:
             or os.environ.get("K8S_NAMESPACE")
             or None,
         },
-        "config_etag": runtime.policy_hash[:16] if runtime.policy_hash else None,
+        "config_etag": runtime.config_etag
+        or (runtime.policy_hash[:16] if runtime.policy_hash else None),
         "mode": mode,
         "uptime_seconds": uptime_s,
         "policy": policy_meta,

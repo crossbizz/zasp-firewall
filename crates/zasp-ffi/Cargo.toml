@@ -1,0 +1,15 @@
+[package]
+name = "zasp-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Thin C ABI library for zasp-core (zero detection logic; panic-safe fail-open boundary)"
+
+[lib]
+name = "zasp_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+serde_json.workspace = true
+zasp-core = { path = "../zasp-core" }

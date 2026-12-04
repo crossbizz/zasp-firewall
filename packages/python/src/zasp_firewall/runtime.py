@@ -41,6 +41,7 @@ class FirewallRuntime:
         self.effective_mode: str = "off" if self._kill_switch_active else self.config.mode
         self.policy_source: str = "defaults"
         self.policy_hash: str = ""
+        self.config_etag: str | None = None
         self.policy_last_error: str | None = None
         self.policy_error_count: int = 0
         self.policy_reload_count: int = 0
@@ -52,6 +53,7 @@ class FirewallRuntime:
         self._engine: Any = None
         self._reporter: Any = None
         self._policy_watcher: Any = None
+        self._remote_policy_poller: Any = None
         self._custom_exporter: Exporter | None = None
         self._cached_default_exporter: Exporter | None = None
         self._cached_exporter_key: tuple[Any, ...] | None = None
@@ -67,6 +69,7 @@ class FirewallRuntime:
         self.discovery.reset_lock_after_fork()
         self.stats.reset_lock_after_fork()
         self._policy_watcher = None
+        self._remote_policy_poller = None
         self._cached_default_exporter = None
         self._cached_exporter_key = None
         if self._engine is not None:
@@ -188,6 +191,45 @@ class FirewallRuntime:
 
     def stop_policy_watcher(self) -> None:
         policy_state.stop_runtime_policy_watcher(self)
+
+    def try_apply_remote_config_json(self, raw_json: str, *, etag: str | None = None) -> bool:
+        """Fail-safe remote `config.v1` JSON apply via `zasp-core`; keeps prior policy on error."""
+        from zasp_firewall.policy_watcher import sha256_text
+
+        eng = self.engine
+        if eng is None:
+            self.record_policy_error("zasp-firewall native core unavailable", source="remote")
+            return False
+        try:
+            version = int(eng.apply_remote_config_json(raw_json))
+            parsed = json.loads(eng.config_json())
+            if isinstance(parsed, dict):
+                self._sync_state_from_config_dict(parsed)
+        except Exception as exc:
+            self.record_policy_error(str(exc), source="remote")
+            return False
+        self.policy_source = "remote"
+        self.policy_hash = sha256_text(raw_json)
+        self.config_etag = etag
+        self.policy_last_error = None
+        self.policy_reload_count += 1
+        log_safe(
+            logging.INFO,
+            f"zasp-firewall loaded policy from remote · mode={self.effective_mode} "
+            f"· version={version}",
+            token=self.config.zasp_token,
+        )
+        return True
+
+    def start_remote_policy_poller(self) -> None:
+        from zasp_firewall.remote_policy import start_runtime_remote_policy_poller
+
+        start_runtime_remote_policy_poller(self)
+
+    def stop_remote_policy_poller(self) -> None:
+        from zasp_firewall.remote_policy import stop_runtime_remote_policy_poller
+
+        stop_runtime_remote_policy_poller(self)
 
     def is_kill_switched(self) -> bool:
         """Fast-path global kill-switch check (zero Rust/IO crossing)."""
@@ -362,6 +404,7 @@ class FirewallRuntime:
 
     def shutdown(self, *, timeout_ms: float = 500.0) -> None:
         """Stop background watchers and flush pending events within `timeout_ms`."""
+        self.stop_remote_policy_poller()
         self.stop_policy_watcher()
         self.stop_reporter(flush=True, timeout_s=max(0.02, float(timeout_ms) / 1000.0))
 
@@ -390,4 +433,14 @@ _RUNTIME = FirewallRuntime()
 
 def get_runtime() -> FirewallRuntime:
     """Return the process-wide `FirewallRuntime` singleton."""
+    return _RUNTIME
+
+
+def reset_runtime() -> FirewallRuntime:
+    """Stop active watchers/pollers and replace the process runtime (primarily for tests)."""
+    global _RUNTIME
+    _RUNTIME.stop_remote_policy_poller()
+    _RUNTIME.stop_policy_watcher()
+    _RUNTIME.stop_reporter(flush=False, timeout_s=0.1)
+    _RUNTIME = FirewallRuntime()
     return _RUNTIME

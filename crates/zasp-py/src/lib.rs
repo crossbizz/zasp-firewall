@@ -116,6 +116,14 @@ impl PyEngine {
         })
     }
 
+    fn apply_remote_config_json(&self, raw_json: &str) -> PyResult<u64> {
+        run_guarded(|| {
+            self.inner
+                .apply_remote_config_json(raw_json)
+                .map_err(|err| PyValueError::new_err(err.to_string()))
+        })
+    }
+
     fn config_json(&self) -> PyResult<String> {
         run_guarded(|| Ok(self.inner.config_json()))
     }
@@ -428,6 +436,14 @@ fn validate_policy_toml(toml_str: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn validate_remote_config_json(raw_json: &str) -> PyResult<String> {
+    run_guarded(|| {
+        zasp_core::validate_remote_config_json(raw_json)
+            .map_err(|err| PyValueError::new_err(err.to_string()))
+    })
+}
+
+#[pyfunction]
 #[pyo3(signature = (inputs, sink_kind, payload, dialect=None))]
 fn check_stub(
     inputs: Vec<String>,
@@ -452,6 +468,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStreamScanner>()?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(validate_policy_toml, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_remote_config_json, m)?)?;
     m.add_function(wrap_pyfunction!(check_stub, m)?)?;
     Ok(())
 }

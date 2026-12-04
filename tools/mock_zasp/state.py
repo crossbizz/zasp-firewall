@@ -121,6 +121,8 @@ class MockZaspState:
     seen_event_ids: set[str] = field(default_factory=set)
     heartbeats: list[dict[str, Any]] = field(default_factory=list)
     inventories: list[dict[str, Any]] = field(default_factory=list)
+    config_requests: int = 0
+    config_304_count: int = 0
     canary_hits: list[CanaryHit] = field(default_factory=list)
     schema_violations: list[str] = field(default_factory=list)
     _faults: dict[str, FaultConfig] = field(default_factory=dict)
@@ -170,6 +172,8 @@ class MockZaspState:
             self.seen_event_ids.clear()
             self.heartbeats.clear()
             self.inventories.clear()
+            self.config_requests = 0
+            self.config_304_count = 0
             self.canary_hits.clear()
             self.schema_violations.clear()
             self._faults.clear()

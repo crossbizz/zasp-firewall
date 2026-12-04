@@ -13,6 +13,8 @@ import { checkIngressAccess } from "./ingress/access.js";
 import { hookAnthropicModule } from "./hooks/anthropic.js";
 import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
+import { hookGoogleGenAIModule } from "./hooks/google-genai.js";
+import { hookLangChainToolsModule } from "./hooks/langchain.js";
 import {
   HOOK_COMPATIBILITY_TABLE,
   type HookCompatCheckOptions,
@@ -25,6 +27,7 @@ import {
 import { installNodeModuleHooks } from "./hooks/loader.js";
 import { hookMcpClientModule } from "./hooks/mcp-client.js";
 import { hookMcpServerModule } from "./hooks/mcp-server.js";
+import { hookMistralModule } from "./hooks/mistral.js";
 import { hookMysql2Module } from "./hooks/mysql2.js";
 import { hookOpenAIModule } from "./hooks/openai.js";
 import { hookPgModule } from "./hooks/pg.js";
@@ -73,6 +76,11 @@ import {
 import { type HeartbeatPayload } from "./heartbeat.js";
 import { type DiscoveredRoute, DiscoveryTracker } from "./discovery.js";
 import { PolicyWatcher } from "./policy-watcher.js";
+import {
+  RemotePolicyPoller,
+  type RemotePolicyPollerOptions,
+  type RemotePollResult,
+} from "./remote-policy.js";
 
 export {
   CompositeExporter,
@@ -84,6 +92,7 @@ export {
   HookCircuitBreaker,
   JsonlFileExporter,
   PolicyWatcher,
+  RemotePolicyPoller,
   WasmCoreEngine,
   attachFastifyHooks,
   buildDefaultExporter,
@@ -96,8 +105,11 @@ export {
   hookBetterSqlite3Module,
   hookExpressModule,
   hookFastifyModule,
+  hookGoogleGenAIModule,
+  hookLangChainToolsModule,
   hookMcpClientModule,
   hookMcpServerModule,
+  hookMistralModule,
   hookMysql2Module,
   hookOpenAIModule,
   hookPgModule,
@@ -131,6 +143,8 @@ export type {
   HookState,
   HookStatus,
   JsonlFileExporterOptions,
+  RemotePolicyPollerOptions,
+  RemotePollResult,
   RequestContextInit,
   WireMlScoreRequest,
 };
@@ -146,6 +160,7 @@ export function protect(): void {
   runtime.reloadEnvConfig();
   installNodeModuleHooks();
   runtime.startPolicyWatcher();
+  runtime.startRemotePolicyPoller();
   runtime.startReporter();
   runtime.protected = true;
   runtime.logStartup();

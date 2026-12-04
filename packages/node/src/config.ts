@@ -3,6 +3,7 @@ import path from "node:path";
 export type FirewallMode = "block" | "monitor" | "off";
 
 export const DEFAULT_CHECK_DEADLINE_MS = 25;
+export const DEFAULT_REMOTE_POLICY_INTERVAL_MS = 30_000;
 
 export interface AgentConfig {
   mode: FirewallMode;
@@ -15,9 +16,32 @@ export interface AgentConfig {
   policyFile: string | undefined;
   explicitEnvMode: FirewallMode | undefined;
   logFile: string | undefined;
+  remotePolicyEnabled: boolean;
+  remotePolicyIntervalMs: number;
 }
 
 const VALID_MODES = new Set<string>(["block", "monitor", "off"]);
+
+function parseBoolEnv(raw: string | undefined): boolean {
+  const norm = (raw ?? "").trim().toLowerCase();
+  return norm === "1" || norm === "true" || norm === "yes";
+}
+
+function parseRemoteIntervalMs(rawMs: string | undefined, rawSecs: string | undefined): number {
+  for (const [raw, scale] of [
+    [rawMs, 1],
+    [rawSecs, 1000],
+  ] as const) {
+    if (!raw || !raw.trim()) {
+      continue;
+    }
+    const parsed = Number.parseFloat(raw.trim()) * scale;
+    if (Number.isFinite(parsed) && parsed >= 20) {
+      return Math.round(parsed);
+    }
+  }
+  return DEFAULT_REMOTE_POLICY_INTERVAL_MS;
+}
 
 function parseDeadlineMs(raw: string | undefined): number {
   if (!raw) {
@@ -36,8 +60,7 @@ export function loadAgentConfigFromEnv(): AgentConfig {
     ? (rawMode as FirewallMode)
     : undefined;
   const mode: FirewallMode = explicitEnvMode ?? "block";
-  const rawDisabled = (process.env.ZASP_FIREWALL_DISABLED ?? "").trim().toLowerCase();
-  const disabled = rawDisabled === "1" || rawDisabled === "true" || rawDisabled === "yes";
+  const disabled = parseBoolEnv(process.env.ZASP_FIREWALL_DISABLED);
   const service =
     (process.env.ZASP_SERVICE ?? "").trim() || path.basename(process.cwd()) || "app";
   const zaspUrl = (process.env.ZASP_URL ?? "").trim() || undefined;
@@ -45,6 +68,11 @@ export function loadAgentConfigFromEnv(): AgentConfig {
   const checkDeadlineMs = parseDeadlineMs(process.env.ZASP_CHECK_DEADLINE_MS);
   const policyFile = (process.env.ZASP_FIREWALL_POLICY_FILE ?? "").trim() || undefined;
   const logFile = (process.env.ZASP_FIREWALL_LOG_FILE ?? "").trim() || undefined;
+  const remotePolicyEnabled = parseBoolEnv(process.env.ZASP_FIREWALL_REMOTE_POLICY);
+  const remotePolicyIntervalMs = parseRemoteIntervalMs(
+    process.env.ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_MS,
+    process.env.ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_SECS,
+  );
 
   return {
     mode,
@@ -57,6 +85,8 @@ export function loadAgentConfigFromEnv(): AgentConfig {
     policyFile,
     explicitEnvMode,
     logFile,
+    remotePolicyEnabled,
+    remotePolicyIntervalMs,
   };
 }
 
