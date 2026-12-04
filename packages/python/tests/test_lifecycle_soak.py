@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,19 @@ import zasp_firewall
 from zasp_firewall.context import RequestContext, reset_request_context, set_request_context
 from zasp_firewall.errors import FirewallBlockedError
 from zasp_firewall.runtime import get_runtime
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_runtime_after_soak(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    yield
+    monkeypatch.undo()
+    runtime = get_runtime()
+    runtime.stop_policy_watcher()
+    runtime.stop_reporter(flush=False)
+    runtime._reporter = None
+    while runtime.buffered_events() > 0:
+        runtime.drain_event_batch(1000)
+    runtime.reload_env_config()
 
 
 def _start_hanging_http_server() -> tuple[socket.socket, int, threading.Event, threading.Thread]:

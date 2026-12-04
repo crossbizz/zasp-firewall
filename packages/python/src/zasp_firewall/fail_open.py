@@ -64,18 +64,20 @@ def check_sink(
         return {"action": "allow"}
 
     runtime = get_runtime()
-    if runtime.is_kill_switched() or runtime.is_hook_disabled(sink_package):
-        return {"action": "allow"}
+    if runtime._kill_switch_active or (
+        runtime.circuit_breaker._opened_at and runtime.is_hook_disabled(sink_package)
+    ):
+        return _ALLOW_VERDICT
 
     ctx = get_request_context()
     if ctx is None or not ctx.inputs or (not payload and not argv):
-        return {"action": "allow"}
+        return _ALLOW_VERDICT
 
-    engine = runtime.engine
+    engine = runtime._engine if runtime._engine is not None else runtime.engine
     if engine is None:
-        return {"action": "allow"}
+        return _ALLOW_VERDICT
 
-    deadline_ms = runtime.get_check_deadline_ms()
+    deadline_ms = runtime._check_deadline_ms
     started = time.perf_counter()
     guard_token = _IN_CHECK_SINK.set(True)
     try:

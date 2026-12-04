@@ -103,15 +103,18 @@ class RequestContext:
         if not query_bytes:
             return
         text = query_bytes.decode("utf-8", errors="ignore")
-        if "%" not in text and "+" not in text:
-            for pair in text.split("&"):
-                if not pair:
-                    continue
-                key, sep, val = pair.partition("=")
-                if sep and val:
-                    self.add_input("query", key, val)
-            return
-        for key, val in urllib.parse.parse_qsl(text, keep_blank_values=False):
+        has_encoded = "%" in text or "+" in text
+        for pair in text.split("&"):
+            if not pair:
+                continue
+            key, sep, val = pair.partition("=")
+            if not sep or not val:
+                continue
+            if has_encoded:
+                if "%" in key or "+" in key:
+                    key = urllib.parse.unquote_plus(key)
+                if "%" in val or "+" in val:
+                    val = urllib.parse.unquote_plus(val)
             self.add_input("query", key, val)
 
     def add_headers(self, raw_headers: list[tuple[bytes, bytes]]) -> None:
