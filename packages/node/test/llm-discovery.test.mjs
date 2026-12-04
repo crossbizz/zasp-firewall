@@ -36,46 +36,73 @@ async function startMockZasp(token) {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-  const url = await new Promise((resolve, reject) => {
-    let buf = "";
-    const timer = setTimeout(() => reject(new Error("mock_zasp startup timeout")), 10_000);
-    child.stdout.on("data", (chunk) => {
-      buf += chunk.toString("utf8");
-      const m = /http:\/\/127\.0\.0\.1:\d+/.exec(buf);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[0]);
+  let errBuf = "";
+  child.stderr.on("data", (chunk) => {
+    errBuf += chunk.toString("utf8");
+  });
+
+  const killChild = () =>
+    new Promise((resolve) => {
+      if (child.exitCode !== null) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+        return;
+      }
+      const killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // already exited
+        }
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+      }, 2000);
+      killTimer.unref?.();
+      child.once("exit", () => {
+        clearTimeout(killTimer);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+      });
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        clearTimeout(killTimer);
+        resolve();
       }
     });
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`mock_zasp exited early: ${code}`));
+
+  let url;
+  try {
+    url = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(
+        () => reject(new Error(`mock_zasp startup timeout (stdout=${buf}, stderr=${errBuf})`)),
+        10_000,
+      );
+      child.stdout.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        const m = /http:\/\/127\.0\.0\.1:\d+/.exec(buf);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[0]);
+        }
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`mock_zasp exited early: ${code} (stderr=${errBuf})`));
+      });
     });
-  });
+  } catch (err) {
+    await killChild();
+    throw err;
+  }
 
   return {
     url,
-    close: () =>
-      new Promise((resolve) => {
-        if (child.exitCode !== null) {
-          resolve();
-          return;
-        }
-        const killTimer = setTimeout(() => {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            // already exited
-          }
-          resolve();
-        }, 2000);
-        killTimer.unref?.();
-        child.once("exit", () => {
-          clearTimeout(killTimer);
-          resolve();
-        });
-        child.kill("SIGTERM");
-      }),
+    close: killChild,
   };
 }
 
@@ -134,7 +161,9 @@ test("Node discovery records OpenAI & Anthropic provider/model and flushes schem
     const flushed = await runtime.flushInventory();
     assert.equal(flushed, true);
 
-    const stateResp = await fetch(`${mockZasp.url}/_mock/state`);
+    const stateResp = await fetch(`${mockZasp.url}/_mock/state`, {
+      headers: { Connection: "close" },
+    });
     assert.equal(stateResp.status, 200);
     const state = await stateResp.json();
     assert.deepEqual(state.schema_violations, []);
