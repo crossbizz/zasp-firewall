@@ -180,8 +180,16 @@ impl PyEngine {
                 for item in list.iter() {
                     if let Ok(tup) = item.downcast::<pyo3::types::PyTuple>() {
                         if tup.len() >= 3 {
-                            if let Ok(val) = tup.get_item(2).and_then(|v| v.extract::<String>()) {
-                                input_set.add(InputSource::Unknown, "", val);
+                            if let Ok(val_any) = tup.get_item(2) {
+                                if let Ok(py_str) = val_any.downcast::<pyo3::types::PyString>() {
+                                    if let Ok(s) = py_str.to_str() {
+                                        input_set.add(InputSource::Unknown, "", s);
+                                    } else if let Ok(cow) = py_str.to_cow() {
+                                        input_set.add(InputSource::Unknown, "", cow.as_ref());
+                                    }
+                                } else if let Ok(val) = val_any.extract::<String>() {
+                                    input_set.add(InputSource::Unknown, "", val);
+                                }
                             }
                             continue;
                         }

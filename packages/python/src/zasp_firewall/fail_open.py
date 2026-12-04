@@ -136,9 +136,20 @@ def check_sink(
             )
             return {"action": "allow"}
 
-        runtime.record_hook_success(sink_package)
+        if runtime.circuit_breaker._failures:
+            runtime.record_hook_success(sink_package)
 
         action = verdict.get("action", "allow")
+        if action == "allow":
+            runtime.stats.record_sink_check(
+                sink_kind=sink_kind,
+                checked=True,
+                detected=False,
+                blocked=False,
+                latency_us=elapsed_ms * 1000.0,
+            )
+            return verdict
+
         runtime.stats.record_sink_check(
             sink_kind=sink_kind,
             checked=True,
