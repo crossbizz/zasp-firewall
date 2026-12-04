@@ -103,10 +103,21 @@ def _run_linters(root: Path, py: str) -> tuple[dict[str, bool], list[str], list[
         statuses[name] = ok
         if not ok:
             worst.append(f"lint:{name}")
-            snippet = res.combined.splitlines()[:3]
+            lines = [ln for ln in res.combined.splitlines() if ln.strip()]
+            err_lines = [
+                ln
+                for ln in lines
+                if "error" in ln.lower() or "warning:" in ln.lower() or "-->" in ln
+            ]
+            snippet = (err_lines or lines)[-6:]
             details.append(f"{name}: {' | '.join(snippet)}")
 
     return statuses, worst, details
+
+
+def _failure_tail(output: str, limit: int = 8) -> str:
+    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
+    return " | ".join(lines[-limit:])
 
 
 def _run_unit_tests(root: Path, py: str) -> tuple[int, int, int, list[str], list[str]]:
@@ -121,7 +132,8 @@ def _run_unit_tests(root: Path, py: str) -> tuple[int, int, int, list[str], list
     total_skipped += ri
     if rust.returncode != 0:
         worst.append("tests:rust")
-        details.append("cargo test --workspace failed")
+        tail = _failure_tail(rust.combined)
+        details.append(f"cargo test --workspace failed: {tail}" if tail else "cargo test failed")
 
     py_tests = _python_test_targets(root)
     if py_tests:
@@ -136,7 +148,8 @@ def _run_unit_tests(root: Path, py: str) -> tuple[int, int, int, list[str], list
         total_skipped += ps
         if pytest_res.returncode != 0:
             worst.append("tests:python")
-            details.append("pytest failed")
+            tail = _failure_tail(pytest_res.combined)
+            details.append(f"pytest failed: {tail}" if tail else "pytest failed")
 
     node = run_cmd(["npm", "--prefix", "packages/node", "test"], cwd=root)
     np, nf, ns = _parse_node_tests(node.combined)
@@ -145,7 +158,8 @@ def _run_unit_tests(root: Path, py: str) -> tuple[int, int, int, list[str], list
     total_skipped += ns
     if node.returncode != 0:
         worst.append("tests:node")
-        details.append("node tests failed")
+        tail = _failure_tail(node.combined)
+        details.append(f"node tests failed: {tail}" if tail else "node tests failed")
 
     return total_passed, total_failed, total_skipped, worst, details
 

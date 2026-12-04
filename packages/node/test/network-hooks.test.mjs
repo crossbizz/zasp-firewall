@@ -21,7 +21,10 @@ function startLocalServer(handler) {
 }
 
 function closeServer(server) {
-  return new Promise((resolve) => server.close(() => resolve()));
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections?.();
+  });
 }
 
 test("dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open", async () => {

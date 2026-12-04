@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socketserver
 import threading
 from http.server import ThreadingHTTPServer
 from types import TracebackType
@@ -17,6 +18,13 @@ class _StatefulHTTPServer(ThreadingHTTPServer):
     def __init__(self, server_address: tuple[str, int], state: MockZaspState) -> None:
         self.state = state
         super().__init__(server_address, MockZaspRequestHandler)
+
+    def server_bind(self) -> None:
+        # Skip socket.getfqdn() which can stall >10s on macOS runners doing reverse DNS.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 
 class MockZaspServer:

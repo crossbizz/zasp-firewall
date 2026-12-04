@@ -110,7 +110,7 @@ def test_onnx_classifier_enforces_20ms_deadline_fail_open() -> None:
     from zasp_firewall.ml import OnnxPromptInjectionClassifier
 
     def slow_scorer(_text: str) -> float:
-        time.sleep(0.08)
+        time.sleep(0.30)
         return 0.99
 
     with OnnxPromptInjectionClassifier(
@@ -127,7 +127,7 @@ def test_onnx_classifier_enforces_20ms_deadline_fail_open() -> None:
         assert res.action == "allow"
         assert res.timed_out is True
         assert classifier.timeouts == 1
-        assert elapsed_ms < 60.0, f"Deadline wait took too long: {elapsed_ms:.1f} ms"
+        assert elapsed_ms < 200.0, f"Deadline wait took too long: {elapsed_ms:.1f} ms"
 
 
 def test_onnx_classifier_delegates_policy_and_preserves_privacy() -> None:

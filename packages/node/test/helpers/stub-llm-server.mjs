@@ -244,6 +244,10 @@ export async function startStubLlmServer() {
     baseUrl,
     openaiBaseUrl: `${baseUrl}/v1`,
     state,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      }),
   };
 }

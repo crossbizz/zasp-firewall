@@ -21,32 +21,68 @@ async function startSampleServer(args) {
     stderr += chunk.toString("utf8");
   });
 
-  const port = await new Promise((resolve, reject) => {
-    let buf = "";
-    const timer = setTimeout(() => {
-      reject(new Error(`Server failed to start within 10s. stderr:\n${stderr}`));
-    }, 10_000);
-
-    child.stdout.on("data", (chunk) => {
-      buf += chunk.toString("utf8");
-      const match = /LISTENING:(\d+)/.exec(buf);
-      if (match) {
-        clearTimeout(timer);
-        resolve(Number.parseInt(match[1], 10));
+  const stopChild = () =>
+    new Promise((resolve) => {
+      if (child.exitCode !== null) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+        return;
+      }
+      const killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // already exited
+        }
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+      }, 2000);
+      killTimer.unref?.();
+      child.once("exit", () => {
+        clearTimeout(killTimer);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        resolve();
+      });
+      try {
+        child.kill("SIGTERM");
+      } catch {
+        clearTimeout(killTimer);
+        resolve();
       }
     });
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Server exited early with code ${code}. stderr:\n${stderr}`));
+
+  let port;
+  try {
+    port = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => {
+        reject(new Error(`Server failed to start within 10s. stderr:\n${stderr}`));
+      }, 10_000);
+
+      child.stdout.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        const match = /LISTENING:(\d+)/.exec(buf);
+        if (match) {
+          clearTimeout(timer);
+          resolve(Number.parseInt(match[1], 10));
+        }
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Server exited early with code ${code}. stderr:\n${stderr}`));
+      });
     });
-  });
+  } catch (err) {
+    await stopChild();
+    throw err;
+  }
 
   return {
     baseUrl: `http://127.0.0.1:${port}`,
-    stop: async () => {
-      child.kill("SIGTERM");
-      await new Promise((resolve) => child.once("exit", resolve));
-    },
+    stop: stopChild,
   };
 }
 
