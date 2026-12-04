@@ -26,6 +26,7 @@ import { hookMcpServerModule } from "./hooks/mcp-server.js";
 import { hookMysql2Module } from "./hooks/mysql2.js";
 import { hookOpenAIModule } from "./hooks/openai.js";
 import { hookPgModule } from "./hooks/pg.js";
+import { hookPrismaModule } from "./hooks/prisma.js";
 import {
   hookExpressModule,
   zaspExpressErrorMiddleware,
@@ -60,6 +61,7 @@ export {
   hookMysql2Module,
   hookOpenAIModule,
   hookPgModule,
+  hookPrismaModule,
   parseSemver,
   runWithContext,
   setFaultInjector,

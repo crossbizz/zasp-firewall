@@ -187,6 +187,15 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=14.0.0,<17.0.0",
     },
   },
+  "@prisma/client": {
+    package: "@prisma/client",
+    kind: "sql",
+    versionRange: {
+      minInclusive: [5, 0, 0],
+      maxExclusive: [8, 0, 0],
+      spec: ">=5.0.0,<8.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(

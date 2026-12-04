@@ -4,6 +4,7 @@ import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
 } from "./compatibility.js";
+import { isInPrismaRawQuery } from "./prisma.js";
 
 const HOOKED_KEY = Symbol.for("zasp.firewall.betterSqlite3.hooked.v1");
 
@@ -45,7 +46,7 @@ export function hookBetterSqlite3Module(
       sql: unknown,
       ...rest: unknown[]
     ): unknown {
-      if (typeof sql === "string" && sql.length > 0) {
+      if (!isInPrismaRawQuery() && typeof sql === "string" && sql.length > 0) {
         checkSink({
           sinkKind: "sql",
           sinkPackage: "better-sqlite3",

@@ -16,6 +16,7 @@ import { hookMysql2Module } from "./mysql2.js";
 import { installNetHook } from "./net.js";
 import { hookOpenAIModule } from "./openai.js";
 import { hookPgModule } from "./pg.js";
+import { hookPrismaModule } from "./prisma.js";
 
 const LOADER_INSTALLED = Symbol.for("zasp.firewall.nodeLoader.v1");
 const ESM_HOOK_CB = Symbol.for("zasp.firewall.applyEsmHook.v1");
@@ -26,6 +27,7 @@ type TargetPackage =
   | "pg"
   | "mysql2"
   | "better-sqlite3"
+  | "@prisma/client"
   | "openai"
   | "@anthropic-ai/sdk"
   | "@modelcontextprotocol/sdk/client"
@@ -81,6 +83,21 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
     norm.endsWith("/node_modules/better-sqlite3")
   ) {
     return "better-sqlite3";
+  }
+  if (
+    norm === "@prisma/client" ||
+    norm === "@prisma/client/runtime/library.js" ||
+    norm === "@prisma/client/runtime/client.js" ||
+    norm === "@prisma/client/runtime/binary.js" ||
+    norm.endsWith("/runtime/library.js") ||
+    norm.endsWith("/runtime/client.js") ||
+    norm.endsWith("/runtime/binary.js") ||
+    norm.endsWith("/node_modules/@prisma/client/index.js") ||
+    norm.endsWith("/node_modules/@prisma/client/default.js") ||
+    norm.endsWith("/node_modules/.prisma/client/index.js") ||
+    norm.endsWith("/node_modules/.prisma/client/default.js")
+  ) {
+    return "@prisma/client";
   }
   if (
     norm === "openai" ||
@@ -142,6 +159,8 @@ function applyHook(
       case "better-sqlite3":
         hookBetterSqlite3Module(exportsObj, opts);
         return exportsObj;
+      case "@prisma/client":
+        return hookPrismaModule(exportsObj, opts);
       case "openai":
         hookOpenAIModule(exportsObj, opts);
         return exportsObj;

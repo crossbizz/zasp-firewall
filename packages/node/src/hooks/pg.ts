@@ -5,6 +5,7 @@ import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
 } from "./compatibility.js";
+import { isInPrismaRawQuery } from "./prisma.js";
 
 const HOOKED_KEY = Symbol.for("zasp.firewall.pg.hooked.v1");
 const IN_POOL_ALS_KEY = Symbol.for("zasp.firewall.pg.inPoolAls.v1");
@@ -66,7 +67,8 @@ function wrapQueryPrototype(
   proto.query = function zaspWrappedPgQuery(this: unknown, ...args: unknown[]): unknown {
     const inPoolAls = getInPoolStorage();
     const skipBecausePoolChecked =
-      operation === "client.query" && inPoolAls.getStore() === true;
+      (operation === "client.query" && inPoolAls.getStore() === true) ||
+      isInPrismaRawQuery();
 
     if (!skipBecausePoolChecked) {
       const sql = extractSqlText(args[0]);
