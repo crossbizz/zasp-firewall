@@ -223,15 +223,16 @@ def test_prefork_workers_block_attacks_and_flush_events_without_deadlock() -> No
             policy_path.write_text('[firewall]\nmode = "block"\n', encoding="utf-8")
 
             script = """
-import multiprocessing, os, sqlite3, sys
+import os, sqlite3, sys
 import zasp_firewall
 from zasp_firewall.context import RequestContext, set_request_context, reset_request_context
 from zasp_firewall.errors import FirewallBlockedError
 from zasp_firewall.runtime import get_runtime
 
 
-def _run_worker(worker_idx, parent_id):
-    zasp_firewall.protect()
+def _run_worker(worker_idx, parent_id, need_protect):
+    if need_protect:
+        zasp_firewall.protect()
     rt = get_runtime()
     if rt.instance_id == parent_id:
         return 11
@@ -274,7 +275,7 @@ if __name__ == "__main__":
             pid = os.fork()
             if pid == 0:
                 try:
-                    os._exit(_run_worker(worker_idx, parent_id))
+                    os._exit(_run_worker(worker_idx, parent_id, False))
                 except Exception:
                     os._exit(14)
             pids.append(pid)
@@ -283,9 +284,11 @@ if __name__ == "__main__":
             if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 sys.exit(f"child {pid} failed with status {status}")
     else:
+        import multiprocessing
+
         ctx = multiprocessing.get_context("spawn")
         with ctx.Pool(processes=3) as pool:
-            codes = pool.starmap(_run_worker, [(i, parent_id) for i in range(3)])
+            codes = pool.starmap(_run_worker, [(i, parent_id, True) for i in range(3)])
         if any(code != 0 for code in codes):
             sys.exit(f"spawn workers failed with codes {codes}")
     zasp_firewall.shutdown(timeout_ms=500)

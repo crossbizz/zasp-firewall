@@ -16,6 +16,7 @@ import argparse
 import http.client
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -330,6 +331,15 @@ def run_comparison(
     baseline_url: str | None = None,
     baseline_label: str = "zen_baseline",
 ) -> dict[str, Any]:
+    dist_dir = REPO_ROOT / "packages" / "node" / "dist"
+    if not (dist_dir / "zasp_core_wasm.wasm").exists() or not (dist_dir / "register.js").exists():
+        npm_cmd = shutil.which("npm") or "npm"
+        subprocess.run(
+            [npm_cmd, "--prefix", "packages/node", "run", "build"],
+            cwd=str(REPO_ROOT),
+            check=True,
+        )
+
     py_port = _free_port()
     node_port = _free_port()
 
