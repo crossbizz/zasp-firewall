@@ -12,7 +12,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7. Hardening and release**: IN_PROGRESS (6 / 6 tasks completed; pending M7 performance gate enablement)
+- **M7. Hardening and release**: COMPLETED (6 / 6 tasks completed; Gate 2 performance gate enabled — all 7 evaluation gates active and passing)
 - **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -653,6 +653,19 @@ A fresh session can resume directly from the first unfinished task below.
     - `@zasp/firewall` (`zasp-firewall-0.1.0.tgz`): `333,525` bytes (`325.7 KiB` packed, `1.1 MB` unpacked, `102` files including `dist/zasp_core_wasm.wasm` 813.7 KB). Fresh isolated npm project install → Express startup via `--import @zasp/firewall/register` → benign `200 OK` → SQLi `403 Forbidden` → `npx zasp-firewall doctor`: **2.38 seconds** (`<< 300s`).
     - `@zasp/firewall-ml` (`zasp-firewall-ml-0.1.0.tgz`): `252,166` bytes (`246.3 KiB` packed, `280.2 kB` unpacked, `13` files including `model/prompt_injection_v1.onnx` and `model/model.sha256`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=305`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Milestone M7 Gate Enablement (`g2_performance.enabled = true`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was changed**: Enabled `g2_performance.enabled` (`false` -> `true`) in `evals/thresholds.json` with zero numeric changes. All seven evaluation gates (`g0_hygiene`, `g1_detection`, `g2_performance`, `g3_fail_open`, `g4_privacy`, `g5_parity`, `g6_standalone`) are now enabled and passing in `just verify` (~62s total wall-clock, well under the 2-minute budget).
+- **Full 7-gate `just verify` summary (`evals/reports/latest.json`)**:
+  - `g0_hygiene`: PASS (`tests_total=305`, `tests_failed=0`, `skipped_tests=0`, `linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`)
+  - `g1_detection`: PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails=1.0p/1.0r`, `mcp=1.0`, `sink_coverage=1.0`)
+  - `g2_performance`: PASS (`no_input_allow_path_ns=7.584 <= 1000`, `classic_check_4kb_p99_us=27.917 <= 50`, `llm_scan_32kb_p99_us=271.833 <= 1000`, `added_request_p99_ms=0.067 <= 1.0`, `throughput_loss=0.0079 <= 0.03`, `added_memory_mb=9.51 <= 30`, `onnx_p99_ms=0.368 <= 25`, `onnx_memory_mb=50.13 <= 150`)
+  - `g3_fail_open`: PASS (`app_visible_errors=0`)
+  - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
+  - `g5_parity`: PASS (`mismatches=0`)
+  - `g6_standalone`: PASS (`outbound_connections_without_token=0`, `schema_violations=0`)
 
 ## M0 Honesty Proofs
 

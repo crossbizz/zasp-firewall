@@ -21,7 +21,7 @@
     }
   },
   "g2_performance": {
-    "enabled": false,
+    "enabled": true,
     "no_input_allow_path_ns_max": 1000,
     "classic_check_4kb_p99_us_max": 50,
     "llm_scan_32kb_p99_us_max": 1000,
