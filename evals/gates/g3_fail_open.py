@@ -39,7 +39,7 @@ def run_gate(
                     enabled=True,
                     passed=False,
                     worst_cases=["chaos:runner-failed"],
-                    details=[res.combined[:300] or "chaos suite failed"],
+                    details=[res.combined[-600:] or "chaos suite failed"],
                 )
             data = json.loads(out_file.read_text(encoding="utf-8"))
             errors = int(data.get("app_visible_errors", 1))
