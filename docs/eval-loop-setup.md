@@ -126,7 +126,7 @@ The full file is at [AGENTS.md](./AGENTS.md) in this folder. Copy it to the repo
 
 ## 4. One-time set-up (done)
 
-This was carried out during planning. Nothing here needs repeating.
+This was carried out during planning, except for the one item marked not done.
 
 | Item | State |
 | --- | --- |
@@ -135,7 +135,7 @@ This was carried out during planning. Nothing here needs repeating.
 | `evals/thresholds.json` | In place, with the plan's numbers. Every gate except hygiene starts disabled |
 | `.github/CODEOWNERS` | In place, naming the repository owner |
 | `.github/workflows/protected-paths.yml` | In place. See below |
-| Branch protection on `main` | Requires the `protected-paths` check; force pushes and deletion blocked |
+| Branch protection on `main` | **Not done.** It could not be set from the planning session. Steps are below |
 | Held-out repository | `crossbizz/zasp-firewall-heldout`, private, seeded for SQL injection only |
 
 **The protected-paths check.** The repository has a single owner, so "a second person must approve" is not available. Instead, a workflow that always runs from the `main` branch's copy inspects each pull request's diff and fails if it modifies an existing file under `evals/gates/`, `.github/`, `.cursor/`, `.claude/`, or `evals/baseline.json`, `AGENTS.md`, `CLAUDE.md`. For `evals/thresholds.json` it allows exactly one kind of change: an `enabled` value going from `false` to `true`. New files are allowed, so milestone M0 can create the gate scripts and CI. When a protected file genuinely needs to change, the owner adds the label `eval-change-approved` to the pull request.
@@ -149,6 +149,13 @@ python evals/runner.py --tier heldout --corpus-dir <dir> --report <file>
 The report must contain per-rule totals only: attacks total and blocked, benign total and blocked. Results appear in that repository's Actions run summary. Passing the totals to the agent is manual: copy the totals, never the cases.
 
 **No dedicated performance runner.** Gate 2 passes or fails on instruction counts and same-run comparisons, which are stable on shared runners. Absolute times are recorded in the report for information.
+
+**Still to do now: protect `main`.** Until this is done the agent can push straight to `main` and skip the check. In the repository on GitHub: Settings, Branches, Add branch ruleset (or Add classic branch protection rule), target `main`, then switch on:
+
+- Require status checks to pass, and add the check named `protected-paths`. It appears in the list after the first pull request has run it.
+- Block force pushes.
+- Restrict deletions.
+- Do not allow bypassing these settings.
 
 **Still to do, later:**
 
