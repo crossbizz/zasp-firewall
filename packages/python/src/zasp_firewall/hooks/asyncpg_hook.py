@@ -10,6 +10,7 @@ from zasp_firewall.fail_open import check_sink
 from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
+from zasp_firewall.tenant_idor import check_tenant_idor, extract_dbapi_params
 
 _ASYNCPG_METHODS = ("execute", "executemany", "fetch", "fetchrow", "fetchval", "prepare")
 
@@ -33,6 +34,18 @@ def _wrap_asyncpg_method(cls: type[Any], method_name: str) -> None:
             payload=text,
             dialect="postgres",
         )
+        if get_runtime().has_tenant_idor_rules:
+            pos, named = extract_dbapi_params(
+                args, kwargs, positional_varargs=method_name != "executemany"
+            )
+            check_tenant_idor(
+                sql=text,
+                dialect="postgres",
+                sink_package="asyncpg",
+                sink_operation=f"connection.{method_name}",
+                params=pos,
+                named_params=named,
+            )
         target = getattr(cls, orig_attr, orig)
         return await target(self, query, *args, **kwargs)
 

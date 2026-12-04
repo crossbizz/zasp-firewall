@@ -164,6 +164,21 @@ export interface AttackWaveDecision {
   detections: number;
 }
 
+export interface WireTenantIdorCheckRequest {
+  sql: string;
+  dialect?: string;
+  tenant_id?: string;
+  params?: string[];
+  named_params?: Record<string, string>;
+  sink_package?: string;
+  sink_operation?: string;
+  service?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
 export interface WireRateLimitCheckRequest {
   route: string;
   method: string;
@@ -245,6 +260,9 @@ export interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_has_rate_limits(handle: number): number;
   zasp_engine_check_rate_limit_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_record_attack_wave_hit_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_has_tenant_idor_rules(handle: number): number;
+  zasp_engine_unparseable_sql_count(handle: number): number;
+  zasp_engine_check_tenant_idor_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
   zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
   zasp_stream_finish(streamHandle: number): number;

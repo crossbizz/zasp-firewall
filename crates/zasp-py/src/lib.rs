@@ -3,6 +3,7 @@
 mod ingress;
 mod mcp;
 mod ml;
+mod tenant_idor;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -347,6 +348,18 @@ impl PyEngine {
 
     fn record_attack_wave_hit_json(&self, request_json: &str) -> PyResult<String> {
         run_guarded(|| ingress::record_attack_wave_hit_json(&self.inner, request_json))
+    }
+
+    fn has_tenant_idor_rules(&self) -> PyResult<bool> {
+        run_guarded(|| Ok(self.inner.has_tenant_idor_rules()))
+    }
+
+    fn unparseable_sql_count(&self) -> PyResult<u64> {
+        run_guarded(|| Ok(self.inner.unparseable_sql_count()))
+    }
+
+    fn check_tenant_idor_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| tenant_idor::check_tenant_idor_json(&self.inner, request_json))
     }
 
     fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {

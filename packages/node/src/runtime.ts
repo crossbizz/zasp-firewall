@@ -132,6 +132,7 @@ export class FirewallRuntime {
     this.hasIngressRules =
       derived.hasIngressRules ||
       Boolean(eng && (eng.hasIngressRules() || eng.hasRateLimits()));
+    this.hasTenantIdorRules = Boolean(eng && eng.hasTenantIdorRules());
     if (derived.checkDeadlineMs !== undefined) {
       this.checkDeadlineMs = derived.checkDeadlineMs;
     }

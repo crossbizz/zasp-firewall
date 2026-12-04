@@ -20,6 +20,7 @@ pub struct Engine {
     rate_limiter: Mutex<crate::ingress::rate_limit::RateLimiterState>,
     attack_waves: Mutex<crate::ingress::attack_wave::AttackWaveState>,
     event_seq: AtomicU64,
+    unparseable_sql_count: AtomicU64,
 }
 
 impl Default for Engine {
@@ -43,6 +44,7 @@ impl Engine {
             rate_limiter: Mutex::new(crate::ingress::rate_limit::RateLimiterState::default()),
             attack_waves: Mutex::new(crate::ingress::attack_wave::AttackWaveState::default()),
             event_seq: AtomicU64::new(1),
+            unparseable_sql_count: AtomicU64::new(0),
         }
     }
 
@@ -94,6 +96,10 @@ impl Engine {
 
     pub(crate) fn attack_waves(&self) -> &Mutex<crate::ingress::attack_wave::AttackWaveState> {
         &self.attack_waves
+    }
+
+    pub(crate) fn unparseable_sql_counter(&self) -> &AtomicU64 {
+        &self.unparseable_sql_count
     }
 
     /// Parse, validate, and atomically swap a JSON configuration bundle.

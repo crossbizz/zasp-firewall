@@ -65,7 +65,37 @@ def _python_core_evaluator() -> Evaluator:
             parsed.get("redacted_text"),
         )
 
+    def _eval_tenant_idor(case: dict[str, Any]) -> VerdictTuple:
+        spec = case.get("tenant_idor")
+        if not isinstance(spec, dict):
+            return "allow", None, None
+        base_cfg = json.loads(AgentConfig(mode="block").to_core_config_json())
+        base_cfg["tenant_idor"] = {
+            "mode": str(spec.get("mode") or "block"),
+            "protected_tables": list(spec.get("protected_tables", [])),
+        }
+        target = _core.Engine(json.dumps(base_cfg))
+        req: dict[str, Any] = {
+            "sql": str(case.get("payload", "")),
+            "dialect": case.get("dialect"),
+            "tenant_id": str(spec.get("tenant_id", "")),
+            "sink_package": "sql",
+            "sink_operation": "execute",
+        }
+        if spec.get("params") is not None:
+            req["params"] = [str(p) for p in spec["params"]]
+        if isinstance(spec.get("named_params"), dict):
+            req["named_params"] = {str(k): str(v) for k, v in spec["named_params"].items()}
+        parsed = json.loads(target.check_tenant_idor_json(json.dumps(req)))
+        return (
+            str(parsed.get("action", "allow")),
+            parsed.get("rule_id"),
+            parsed.get("redacted_text"),
+        )
+
     def _eval(case: dict[str, Any]) -> VerdictTuple:
+        if isinstance(case.get("tenant_idor"), dict):
+            return _eval_tenant_idor(case)
         if case.get("sink") == "mcp":
             return _eval_mcp(case)
         argv = case.get("argv")

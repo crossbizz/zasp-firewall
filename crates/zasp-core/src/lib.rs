@@ -27,6 +27,9 @@ pub mod toml_parser;
 pub mod verdict;
 
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
+pub use detectors::tenant_idor::{
+    ProtectedTable, TenantIdorCheckRequest, TenantIdorConfig, RULE_TENANT_IDOR,
+};
 pub use engine::{CheckRequest, Engine, SinkKind};
 pub use event::{
     AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo, WaveInfo,

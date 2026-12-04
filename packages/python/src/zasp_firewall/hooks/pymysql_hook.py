@@ -10,6 +10,7 @@ from zasp_firewall.fail_open import check_sink
 from zasp_firewall.hooks.compatibility import check_hook_compatibility
 from zasp_firewall.hooks.importer import register_post_import_hook
 from zasp_firewall.runtime import get_runtime
+from zasp_firewall.tenant_idor import check_tenant_idor, extract_dbapi_params
 
 
 def _wrap_cursor_method(cls: type[Any], method_name: str) -> None:
@@ -31,6 +32,16 @@ def _wrap_cursor_method(cls: type[Any], method_name: str) -> None:
             payload=text,
             dialect="mysql",
         )
+        if get_runtime().has_tenant_idor_rules:
+            pos, named = extract_dbapi_params(args, kwargs)
+            check_tenant_idor(
+                sql=text,
+                dialect="mysql",
+                sink_package="pymysql",
+                sink_operation=f"cursor.{method_name}",
+                params=pos,
+                named_params=named,
+            )
         target = getattr(cls, orig_attr, orig)
         return target(self, query, *args, **kwargs)
 

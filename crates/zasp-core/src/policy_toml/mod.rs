@@ -3,6 +3,7 @@
 mod helpers;
 mod ingress;
 mod mcp;
+mod tenant_idor;
 
 use crate::config::{
     Config, ConfigError, OverrideMatch, PolicyOverride, ReportingMode, RuleMode, RulePolicy,
@@ -15,6 +16,7 @@ use helpers::{
 use ingress::{apply_attack_wave_section, apply_ingress_section, apply_rate_limits_section};
 use mcp::apply_mcp_section;
 use std::fmt;
+use tenant_idor::apply_tenant_idor_section;
 
 const MAX_CHECK_DEADLINE_MS: i64 = 60_000;
 const MAX_EVENT_BUFFER_CAPACITY: i64 = 100_000;
@@ -79,6 +81,7 @@ pub fn parse_policy_toml_with_fallback_mode(
                 | "blocked"
                 | "rate_limits"
                 | "attack_wave"
+                | "tenant_idor"
                 | "reporting"
                 | "limits"
         ) {
@@ -129,6 +132,9 @@ pub fn parse_policy_toml_with_fallback_mode(
     }
     if let Some(val) = root.get("attack_wave") {
         apply_attack_wave_section(&mut cfg, as_table(val, "[attack_wave]")?)?;
+    }
+    if let Some(val) = root.get("tenant_idor") {
+        apply_tenant_idor_section(&mut cfg, as_table(val, "[tenant_idor]")?)?;
     }
     if let Some(val) = root.get("reporting") {
         apply_reporting_section(&mut cfg, as_table(val, "[reporting]")?)?;

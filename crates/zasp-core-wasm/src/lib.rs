@@ -8,6 +8,7 @@ mod mcp;
 mod ml;
 mod policy;
 mod stream;
+mod tenant_idor;
 pub use fast_bin::zasp_engine_quick_allow_bin;
 pub use mcp::{zasp_engine_authorize_mcp_json, zasp_engine_eval_mcp_list_json};
 pub use ml::zasp_engine_eval_ml_score_json;

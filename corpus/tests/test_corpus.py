@@ -18,6 +18,7 @@ CLASSIC_RULES = (
     "ssrf",
     "nosql_injection",
     "prototype_pollution",
+    "tenant_idor",
 )
 IMPLEMENTED_RULES = {
     "sql_injection",
@@ -26,6 +27,7 @@ IMPLEMENTED_RULES = {
     "ssrf",
     "nosql_injection",
     "prototype_pollution",
+    "tenant_idor",
     "guardrails",
     "mcp",
 }

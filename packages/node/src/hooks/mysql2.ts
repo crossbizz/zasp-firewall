@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { checkSink, isFirewallBlockedError } from "../fail-open.js";
 import { getRuntime } from "../runtime.js";
+import { checkTenantIdor, normalizeSqlParams } from "../tenant-idor.js";
 import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
@@ -53,6 +54,17 @@ function extractCallback(args: unknown[]): ((err: unknown) => void) | undefined 
   return typeof last === "function" ? (last as (err: unknown) => void) : undefined;
 }
 
+function extractMysqlValues(args: unknown[]): unknown {
+  const first = args[0];
+  if (first && typeof first === "object" && "values" in first) {
+    return (first as { values?: unknown }).values;
+  }
+  if (args.length >= 2 && typeof args[1] !== "function") {
+    return args[1];
+  }
+  return undefined;
+}
+
 function wrapProto(
   proto: Mysql2ProtoLike,
   prefix: string,
@@ -81,6 +93,17 @@ function wrapProto(
             payload: sql,
             dialect: "mysql",
           });
+          if (sql.length > 0 && getRuntime().hasTenantIdorRules) {
+            const { params, namedParams } = normalizeSqlParams(extractMysqlValues(args));
+            checkTenantIdor({
+              sql,
+              dialect: "mysql",
+              sinkPackage: "mysql2",
+              sinkOperation: op,
+              params,
+              namedParams,
+            });
+          }
         } catch (err) {
           if (isFirewallBlockedError(err)) {
             if (isPromiseApi) {

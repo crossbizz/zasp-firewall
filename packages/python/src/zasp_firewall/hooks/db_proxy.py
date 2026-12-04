@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from zasp_firewall.fail_open import check_sink
+from zasp_firewall.runtime import get_runtime
+from zasp_firewall.tenant_idor import check_tenant_idor, extract_dbapi_params
 
 
 def _extract_sql_text(sql: Any, conn: Any) -> str:
@@ -46,6 +48,16 @@ class ProxiedCursor:
             payload=text,
             dialect=self._dialect,
         )
+        if get_runtime().has_tenant_idor_rules:
+            pos, named = extract_dbapi_params(args, kwargs)
+            check_tenant_idor(
+                sql=text,
+                dialect=self._dialect,
+                sink_package=self._package,
+                sink_operation="cursor.execute",
+                params=pos,
+                named_params=named,
+            )
         return self._cursor.execute(sql, *args, **kwargs)
 
     def executemany(self, sql: Any, *args: Any, **kwargs: Any) -> Any:
@@ -57,6 +69,13 @@ class ProxiedCursor:
             payload=text,
             dialect=self._dialect,
         )
+        if get_runtime().has_tenant_idor_rules:
+            check_tenant_idor(
+                sql=text,
+                dialect=self._dialect,
+                sink_package=self._package,
+                sink_operation="cursor.executemany",
+            )
         return self._cursor.executemany(sql, *args, **kwargs)
 
     def executescript(self, sql: Any, *args: Any, **kwargs: Any) -> Any:
@@ -68,6 +87,13 @@ class ProxiedCursor:
             payload=text,
             dialect=self._dialect,
         )
+        if get_runtime().has_tenant_idor_rules:
+            check_tenant_idor(
+                sql=text,
+                dialect=self._dialect,
+                sink_package=self._package,
+                sink_operation="cursor.executescript",
+            )
         return self._cursor.executescript(sql, *args, **kwargs)
 
     def __iter__(self) -> Any:
@@ -122,6 +148,16 @@ class ProxiedConnection:
             payload=text,
             dialect=self._dialect,
         )
+        if get_runtime().has_tenant_idor_rules:
+            pos, named = extract_dbapi_params(args, kwargs)
+            check_tenant_idor(
+                sql=text,
+                dialect=self._dialect,
+                sink_package=self._package,
+                sink_operation="connection.execute",
+                params=pos,
+                named_params=named,
+            )
         return self._conn.execute(sql, *args, **kwargs)
 
     def executemany(self, sql: Any, *args: Any, **kwargs: Any) -> Any:
@@ -133,6 +169,13 @@ class ProxiedConnection:
             payload=text,
             dialect=self._dialect,
         )
+        if get_runtime().has_tenant_idor_rules:
+            check_tenant_idor(
+                sql=text,
+                dialect=self._dialect,
+                sink_package=self._package,
+                sink_operation="connection.executemany",
+            )
         return self._conn.executemany(sql, *args, **kwargs)
 
     def executescript(self, sql: Any, *args: Any, **kwargs: Any) -> Any:
@@ -144,6 +187,13 @@ class ProxiedConnection:
             payload=text,
             dialect=self._dialect,
         )
+        if get_runtime().has_tenant_idor_rules:
+            check_tenant_idor(
+                sql=text,
+                dialect=self._dialect,
+                sink_package=self._package,
+                sink_operation="connection.executescript",
+            )
         return self._conn.executescript(sql, *args, **kwargs)
 
     def __enter__(self) -> ProxiedConnection:

@@ -16,6 +16,14 @@ interface McpCaseSpec {
   config?: Record<string, unknown> | null;
 }
 
+interface TenantIdorCaseSpec {
+  tenant_id: string;
+  params?: string[] | null;
+  named_params?: Record<string, string> | null;
+  protected_tables: Array<{ table: string; tenant_column?: string; schema?: string }>;
+  mode?: string | null;
+}
+
 interface CorpusCase {
   id: string;
   sink: string;
@@ -26,6 +34,7 @@ interface CorpusCase {
   resolved_ip?: string | null;
   resolved_ips?: string[] | null;
   mcp?: McpCaseSpec | null;
+  tenant_idor?: TenantIdorCaseSpec | null;
 }
 
 interface ParityOutput {
@@ -47,6 +56,21 @@ function buildMcpConfigJson(mcpCfg: Record<string, unknown>): string {
   return JSON.stringify(base);
 }
 
+function buildTenantIdorConfigJson(spec: TenantIdorCaseSpec): string {
+  const base = JSON.parse(
+    buildCoreConfigJson({
+      ...loadAgentConfigFromEnv(),
+      mode: "block",
+      disabled: false,
+    }),
+  ) as Record<string, unknown>;
+  base.tenant_idor = {
+    mode: spec.mode ?? "block",
+    protected_tables: spec.protected_tables,
+  };
+  return JSON.stringify(base);
+}
+
 function main(): void {
   const raw = fs.readFileSync(0, "utf8");
   const cases = JSON.parse(raw) as CorpusCase[];
@@ -54,6 +78,29 @@ function main(): void {
 
   try {
     const out: ParityOutput[] = cases.map((c) => {
+      if (c.tenant_idor) {
+        const spec = c.tenant_idor;
+        const custom = new WasmCoreEngine(buildTenantIdorConfigJson(spec));
+        try {
+          const verdict = custom.checkTenantIdor({
+            sql: c.payload,
+            dialect: c.dialect ?? undefined,
+            tenant_id: spec.tenant_id,
+            params: spec.params ?? undefined,
+            named_params: spec.named_params ?? undefined,
+            sink_package: "sql",
+            sink_operation: "execute",
+          });
+          return {
+            id: c.id,
+            action: verdict.action,
+            rule_id: verdict.rule_id ?? null,
+            redacted_text: verdict.redacted_text ?? null,
+          };
+        } finally {
+          custom.free();
+        }
+      }
       if (c.sink === "mcp" && c.mcp) {
         const spec = c.mcp;
         const req = {

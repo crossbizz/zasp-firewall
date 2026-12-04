@@ -5,6 +5,7 @@ import type {
   WireAttackWaveHitRequest,
   WireIngressCheckRequest,
   WireRateLimitCheckRequest,
+  WireTenantIdorCheckRequest,
   ZaspWasmExports,
 } from "./wasm-types.js";
 
@@ -74,4 +75,21 @@ export function wasmRecordAttackWaveHit(
     return INACTIVE_WAVE;
   }
   return JSON.parse(readResult(exp)) as AttackWaveDecision;
+}
+
+export function wasmCheckTenantIdor(
+  exp: ZaspWasmExports,
+  handle: number,
+  request: WireTenantIdorCheckRequest,
+  withUtf8: WithUtf8Fn,
+  readResult: ReadLastResultFn,
+): CoreVerdict {
+  const serialized = JSON.stringify(request);
+  const rc = withUtf8(exp, serialized, (ptr, len) =>
+    exp.zasp_engine_check_tenant_idor_json(handle, ptr, len),
+  );
+  if (rc === 0 || rc < 0) {
+    return ALLOW_VERDICT;
+  }
+  return JSON.parse(readResult(exp)) as CoreVerdict;
 }

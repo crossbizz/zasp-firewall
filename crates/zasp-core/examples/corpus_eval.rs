@@ -4,8 +4,24 @@
 //! `{id, action, rule_id, redacted_text}` results to stdout.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{self, Read};
-use zasp_core::{Action, Config, Engine, McpConfig, McpToolRequest, SinkKind, ToolRiskClass};
+use zasp_core::{
+    Action, Config, Engine, McpConfig, McpToolRequest, ProtectedTable, RuleMode, SinkKind,
+    TenantIdorCheckRequest, TenantIdorConfig, ToolRiskClass,
+};
+
+#[derive(Debug, Deserialize)]
+struct TenantIdorCaseSpec {
+    tenant_id: String,
+    #[serde(default)]
+    params: Option<Vec<String>>,
+    #[serde(default)]
+    named_params: Option<BTreeMap<String, String>>,
+    protected_tables: Vec<ProtectedTable>,
+    #[serde(default)]
+    mode: Option<RuleMode>,
+}
 
 #[derive(Debug, Deserialize)]
 struct McpCaseSpec {
@@ -47,6 +63,8 @@ struct InputCase {
     resolved_ips: Option<Vec<String>>,
     #[serde(default)]
     mcp: Option<McpCaseSpec>,
+    #[serde(default)]
+    tenant_idor: Option<TenantIdorCaseSpec>,
 }
 
 #[derive(Debug, Serialize)]
@@ -106,32 +124,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut results = Vec::with_capacity(cases.len());
     for case in cases {
-        let verdict = match SinkKind::parse(&case.sink) {
-            Some(SinkKind::Mcp) => match &case.mcp {
-                Some(spec) => eval_mcp(&engine, spec),
-                None => zasp_core::Verdict::allow(),
-            },
-            Some(kind) => {
-                let refs: Vec<&str> = case.inputs.iter().map(String::as_str).collect();
-                if kind == SinkKind::Shell {
-                    if let Some(argv) = &case.argv {
-                        engine.check_shell_argv(&refs, argv, &case.payload)
+        let verdict = if let Some(spec) = &case.tenant_idor {
+            let cfg = Config {
+                tenant_idor: TenantIdorConfig {
+                    mode: spec.mode.unwrap_or(RuleMode::Block),
+                    protected_tables: spec.protected_tables.clone(),
+                },
+                ..Default::default()
+            };
+            let tidor_engine = Engine::with_config(cfg);
+            tidor_engine.check_tenant_idor(&TenantIdorCheckRequest {
+                sql: &case.payload,
+                dialect: case.dialect.as_deref(),
+                tenant_id: Some(&spec.tenant_id),
+                params: spec.params.as_deref(),
+                named_params: spec.named_params.as_ref(),
+                sink_package: "sql",
+                sink_operation: "execute",
+                service: None,
+                request: None,
+                actor: None,
+                event_id: None,
+                timestamp: None,
+            })
+        } else {
+            match SinkKind::parse(&case.sink) {
+                Some(SinkKind::Mcp) => match &case.mcp {
+                    Some(spec) => eval_mcp(&engine, spec),
+                    None => zasp_core::Verdict::allow(),
+                },
+                Some(kind) => {
+                    let refs: Vec<&str> = case.inputs.iter().map(String::as_str).collect();
+                    if kind == SinkKind::Shell {
+                        if let Some(argv) = &case.argv {
+                            engine.check_shell_argv(&refs, argv, &case.payload)
+                        } else {
+                            engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                        }
+                    } else if kind == SinkKind::Ssrf {
+                        let mut ips = case.resolved_ips.unwrap_or_default();
+                        if let Some(ip) = case.resolved_ip {
+                            if !ip.is_empty() && !ips.contains(&ip) {
+                                ips.push(ip);
+                            }
+                        }
+                        engine.check_ssrf(&refs, case.dialect.as_deref(), &case.payload, &ips)
                     } else {
                         engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
                     }
-                } else if kind == SinkKind::Ssrf {
-                    let mut ips = case.resolved_ips.unwrap_or_default();
-                    if let Some(ip) = case.resolved_ip {
-                        if !ip.is_empty() && !ips.contains(&ip) {
-                            ips.push(ip);
-                        }
-                    }
-                    engine.check_ssrf(&refs, case.dialect.as_deref(), &case.payload, &ips)
-                } else {
-                    engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
                 }
+                None => zasp_core::Verdict::allow(),
             }
-            None => zasp_core::Verdict::allow(),
         };
         results.push(CaseOutput {
             id: case.id,

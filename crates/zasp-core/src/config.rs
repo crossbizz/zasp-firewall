@@ -275,6 +275,8 @@ pub struct Config {
     pub rate_limits: Vec<crate::ingress::rate_limit::RateLimitRule>,
     #[serde(default)]
     pub attack_wave: crate::ingress::attack_wave::AttackWaveConfig,
+    #[serde(default)]
+    pub tenant_idor: crate::detectors::tenant_idor::TenantIdorConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<crate::ingress::LegacyBlockedConfig>,
     #[serde(default)]
@@ -329,6 +331,7 @@ impl Default for Config {
             ingress: crate::ingress::IngressConfig::default(),
             rate_limits: Vec::new(),
             attack_wave: crate::ingress::attack_wave::AttackWaveConfig::default(),
+            tenant_idor: crate::detectors::tenant_idor::TenantIdorConfig::default(),
             blocked: None,
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
@@ -376,6 +379,9 @@ impl Config {
             rule.validate().map_err(ConfigError::InvalidIngressPolicy)?;
         }
         self.attack_wave
+            .validate()
+            .map_err(ConfigError::InvalidIngressPolicy)?;
+        self.tenant_idor
             .validate()
             .map_err(ConfigError::InvalidIngressPolicy)?;
         Ok(())

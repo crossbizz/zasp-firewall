@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { checkSink, isFirewallBlockedError } from "../fail-open.js";
 import { getRuntime } from "../runtime.js";
+import { checkTenantIdor, normalizeSqlParams } from "../tenant-idor.js";
 import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
@@ -164,6 +165,32 @@ function extractRawQuerySql(
   return undefined;
 }
 
+function extractRawQueryParams(method: PrismaRawMethod, args: unknown[]): unknown[] {
+  const first = args[0];
+  if (method === "$queryRawUnsafe" || method === "$executeRawUnsafe") {
+    return args.slice(1);
+  }
+  const collected: unknown[] = [];
+  const collectSql = (vals: readonly unknown[], depth = 0): void => {
+    if (depth > 8) {
+      return;
+    }
+    for (const v of vals) {
+      if (isSqlObject(v)) {
+        collectSql(v.values as unknown[], depth + 1);
+      } else {
+        collected.push(v);
+      }
+    }
+  };
+  if (isSqlObject(first)) {
+    collectSql(first.values as unknown[]);
+  } else if (Array.isArray(first) && first.every((s) => typeof s === "string")) {
+    collectSql(args.slice(1));
+  }
+  return collected;
+}
+
 function wrapRawMethod(
   orig: (...args: unknown[]) => unknown,
   method: PrismaRawMethod,
@@ -185,6 +212,17 @@ function wrapRawMethod(
           payload: sql,
           dialect,
         });
+        if (getRuntime().hasTenantIdorRules) {
+          const { params, namedParams } = normalizeSqlParams(extractRawQueryParams(method, args));
+          checkTenantIdor({
+            sql,
+            dialect,
+            sinkPackage: "@prisma/client",
+            sinkOperation: method,
+            params,
+            namedParams,
+          });
+        }
       } catch (err) {
         if (isFirewallBlockedError(err)) {
           return Promise.reject(err);

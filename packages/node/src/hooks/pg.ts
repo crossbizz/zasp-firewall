@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { checkSink, isFirewallBlockedError } from "../fail-open.js";
 import { getRuntime } from "../runtime.js";
+import { checkTenantIdor, normalizeSqlParams } from "../tenant-idor.js";
 import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
@@ -55,6 +56,17 @@ function extractCallback(args: unknown[]): ((err: unknown, res?: unknown) => voi
     : undefined;
 }
 
+function extractPgValues(args: unknown[]): unknown {
+  const first = args[0];
+  if (first && typeof first === "object" && "values" in first) {
+    return (first as PgQueryConfigLike).values;
+  }
+  if (Array.isArray(args[1])) {
+    return args[1];
+  }
+  return undefined;
+}
+
 function wrapQueryPrototype(
   proto: PgProtoLike,
   operation: "client.query" | "pool.query",
@@ -80,6 +92,17 @@ function wrapQueryPrototype(
           payload: sql,
           dialect: "postgres",
         });
+        if (sql.length > 0 && getRuntime().hasTenantIdorRules) {
+          const { params, namedParams } = normalizeSqlParams(extractPgValues(args));
+          checkTenantIdor({
+            sql,
+            dialect: "postgres",
+            sinkPackage: "pg",
+            sinkOperation: operation,
+            params,
+            namedParams,
+          });
+        }
       } catch (err) {
         if (isFirewallBlockedError(err)) {
           const cb = extractCallback(args);
