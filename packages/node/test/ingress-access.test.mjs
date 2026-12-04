@@ -255,6 +255,7 @@ test("Express enforces blocked IPs/CIDRs, bots, setUser, live reload, and fail-o
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   } finally {
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     rt.reloadEnvConfig();
   }
