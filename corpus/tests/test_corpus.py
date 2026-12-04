@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 
 from corpus.loader import load_corpus_dir, validate_case
-from corpus.runner import evaluate_cases, format_heldout_report
+from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
+IMPLEMENTED_RULES = {"sql_injection"}
 
 
 def test_seed_corpus_has_50_valid_cases_per_classic_rule() -> None:
@@ -38,15 +39,27 @@ def test_seed_corpus_has_50_valid_cases_per_classic_rule() -> None:
         assert len(benign) >= 10, f"{rule} should have realistic benign vectors"
 
 
-def test_stub_engine_reports_zero_percent_attack_detection() -> None:
+def test_python_core_detection_rates_on_classic_corpus() -> None:
     cases = load_corpus_dir(REPO_ROOT / "corpus" / "classic")
     summary = evaluate_cases(cases)
     for rule in CLASSIC_RULES:
         stats = summary[rule]
         assert stats["attacks_total"] >= 30
-        assert stats["attacks_blocked"] == 0
         assert stats["benign_total"] >= 10
-        assert stats["benign_blocked"] == 0
+        assert stats["benign_blocked"] == 0, f"False positives on {rule}: {stats['failed_cases']}"
+        if rule in IMPLEMENTED_RULES:
+            rate = stats["attacks_blocked"] / stats["attacks_total"]
+            assert rate >= 0.99, f"{rule} block rate {rate:.2%} < 99%: {stats['failed_cases']}"
+        else:
+            assert stats["attacks_blocked"] == 0
+
+
+def test_cross_language_parity_rust_python_node_on_sql_corpus() -> None:
+    cases = load_corpus_dir(REPO_ROOT / "corpus" / "classic", rules_filter={"sql_injection"})
+    result = evaluate_parity(cases)
+    assert result["engines"] == ["rust", "python", "node"]
+    assert result["cases_checked"] >= 50
+    assert result["mismatches"] == 0, f"Parity mismatches: {result['mismatched_cases']}"
 
 
 def test_heldout_mode_produces_totals_only_report_and_supports_all_json_layouts(
@@ -145,7 +158,7 @@ def test_heldout_mode_produces_totals_only_report_and_supports_all_json_layouts(
     assert parsed["rules"] == {
         "sql_injection": {
             "attacks_total": 1,
-            "attacks_blocked": 0,
+            "attacks_blocked": 1,
             "benign_total": 1,
             "benign_blocked": 0,
         },

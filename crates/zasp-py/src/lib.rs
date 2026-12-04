@@ -1,15 +1,10 @@
-use pyo3::prelude::*;
-use zasp_core::{Action, Engine, SinkKind};
+//! Thin PyO3 bindings for `zasp-core` (type conversion only; zero detection logic).
 
-fn parse_sink_kind(sink: &str) -> Option<SinkKind> {
-    match sink {
-        "sql" => Some(SinkKind::Sql),
-        "shell" => Some(SinkKind::Shell),
-        "path" => Some(SinkKind::Path),
-        "ssrf" => Some(SinkKind::Ssrf),
-        _ => None,
-    }
-}
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use zasp_core::event::{ActorInfo, RequestInfo};
+use zasp_core::{Action, CheckRequest, Config, Engine, InputSet, InputSource, SinkKind, Verdict};
 
 fn action_to_str(action: Action) -> &'static str {
     match action {
@@ -17,6 +12,157 @@ fn action_to_str(action: Action) -> &'static str {
         Action::Monitor => "monitor",
         Action::Redact => "redact",
         Action::Block => "block",
+    }
+}
+
+fn verdict_to_json(verdict: &Verdict) -> String {
+    serde_json::to_string(verdict).unwrap_or_else(|_| r#"{"action":"allow"}"#.to_string())
+}
+
+fn run_guarded<T, F>(f: F) -> PyResult<T>
+where
+    F: FnOnce() -> PyResult<T>,
+{
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(res) => res,
+        Err(_) => Err(PyRuntimeError::new_err("internal zasp-core panic caught")),
+    }
+}
+
+/// Stateful Rust detection engine exposed to Python.
+#[pyclass(name = "Engine")]
+struct PyEngine {
+    inner: Engine,
+}
+
+#[pymethods]
+impl PyEngine {
+    #[new]
+    #[pyo3(signature = (config_json=None))]
+    fn new(config_json: Option<&str>) -> PyResult<Self> {
+        run_guarded(|| {
+            let inner = match config_json {
+                Some(raw) if !raw.trim().is_empty() => {
+                    let cfg = Config::from_json(raw)
+                        .map_err(|err| PyValueError::new_err(err.to_string()))?;
+                    Engine::with_config(cfg)
+                }
+                _ => Engine::new(),
+            };
+            Ok(Self { inner })
+        })
+    }
+
+    fn swap_config_json(&self, config_json: &str) -> PyResult<u64> {
+        run_guarded(|| {
+            self.inner
+                .swap_config_json(config_json)
+                .map_err(|err| PyValueError::new_err(err.to_string()))
+        })
+    }
+
+    fn config_version(&self) -> PyResult<u64> {
+        run_guarded(|| Ok(self.inner.config().version))
+    }
+
+    #[pyo3(signature = (inputs, sink_kind, payload, dialect=None))]
+    fn check_raw(
+        &self,
+        inputs: Vec<String>,
+        sink_kind: &str,
+        payload: &str,
+        dialect: Option<&str>,
+    ) -> PyResult<(String, Option<String>, Option<String>)> {
+        run_guarded(|| {
+            let Some(kind) = SinkKind::parse(sink_kind) else {
+                return Ok(("allow".to_string(), None, None));
+            };
+            let refs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+            let verdict = self.inner.check(&refs, kind, dialect, payload);
+            Ok((
+                action_to_str(verdict.action).to_string(),
+                verdict.rule_id,
+                verdict.redacted_text,
+            ))
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (
+        inputs,
+        sink_kind,
+        sink_package,
+        sink_operation,
+        payload,
+        dialect=None,
+        service=None,
+        request_json=None,
+        actor_json=None,
+        event_id=None,
+        timestamp=None
+    ))]
+    fn check_sink_json(
+        &self,
+        inputs: Vec<(String, String, String)>,
+        sink_kind: &str,
+        sink_package: &str,
+        sink_operation: &str,
+        payload: &str,
+        dialect: Option<&str>,
+        service: Option<&str>,
+        request_json: Option<&str>,
+        actor_json: Option<&str>,
+        event_id: Option<&str>,
+        timestamp: Option<&str>,
+    ) -> PyResult<String> {
+        run_guarded(|| {
+            let Some(kind) = SinkKind::parse(sink_kind) else {
+                return Ok(verdict_to_json(&Verdict::allow()));
+            };
+            let mut input_set = InputSet::new();
+            for (source, path, value) in inputs {
+                input_set.add(InputSource::parse_lossy(&source), path, value);
+            }
+            let request: Option<RequestInfo> = request_json
+                .filter(|s| !s.is_empty())
+                .and_then(|s| serde_json::from_str(s).ok());
+            let actor: Option<ActorInfo> = actor_json
+                .filter(|s| !s.is_empty())
+                .and_then(|s| serde_json::from_str(s).ok());
+
+            let req = CheckRequest {
+                inputs: &input_set,
+                sink_kind: kind,
+                sink_package,
+                sink_operation,
+                dialect,
+                payload,
+                service,
+                request,
+                actor,
+                event_id,
+                timestamp,
+            };
+            let verdict = self.inner.check_request(&req);
+            Ok(verdict_to_json(&verdict))
+        })
+    }
+
+    fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {
+        run_guarded(|| {
+            let batch = self.inner.drain_event_batch(instance_id, max_events);
+            Ok(serde_json::to_string(&batch).unwrap_or_else(|_| {
+                r#"{"schema":"zasp.firewall.events/v1","instance_id":"","events":[]}"#.to_string()
+            }))
+        })
+    }
+
+    fn buffered_events(&self) -> PyResult<usize> {
+        run_guarded(|| Ok(self.inner.buffered_events()))
+    }
+
+    fn dropped_events(&self) -> PyResult<u64> {
+        run_guarded(|| Ok(self.inner.dropped_events()))
     }
 }
 
@@ -32,18 +178,21 @@ fn check_stub(
     sink_kind: &str,
     payload: &str,
     dialect: Option<&str>,
-) -> (&'static str, Option<String>) {
-    let Some(kind) = parse_sink_kind(sink_kind) else {
-        return ("allow", None);
-    };
-    let refs: Vec<&str> = inputs.iter().map(String::as_str).collect();
-    let engine = Engine::new();
-    let verdict = engine.check(&refs, kind, dialect, payload);
-    (action_to_str(verdict.action), verdict.rule_id)
+) -> PyResult<(&'static str, Option<String>)> {
+    run_guarded(|| {
+        let Some(kind) = SinkKind::parse(sink_kind) else {
+            return Ok(("allow", None));
+        };
+        let refs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+        let engine = Engine::new();
+        let verdict = engine.check(&refs, kind, dialect, payload);
+        Ok((action_to_str(verdict.action), verdict.rule_id))
+    })
 }
 
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyEngine>()?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(check_stub, m)?)?;
     Ok(())

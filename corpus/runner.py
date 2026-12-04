@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -15,23 +16,101 @@ if str(ROOT) not in sys.path:
 
 from corpus.loader import CORPUS_DIR, load_corpus_dir  # noqa: E402
 
-Evaluator = Callable[[dict[str, Any]], tuple[str, str | None]]
+VerdictTuple = tuple[str, str | None, str | None]
+Evaluator = Callable[[dict[str, Any]], VerdictTuple]
 
 
-def _default_core_evaluator() -> Evaluator:
-    """Use the compiled zasp_firewall._core Rust binding."""
+def _python_core_evaluator() -> Evaluator:
+    """Use the compiled zasp_firewall._core Rust PyO3 Engine."""
     from zasp_firewall import _core
 
-    def _eval(case: dict[str, Any]) -> tuple[str, str | None]:
-        action, rule = _core.check_stub(
+    engine = _core.Engine()
+
+    def _eval(case: dict[str, Any]) -> VerdictTuple:
+        action, rule, redacted = engine.check_raw(
             list(case.get("inputs", [])),
             str(case.get("sink", "")),
             str(case.get("payload", "")),
             case.get("dialect"),
         )
-        return str(action), rule
+        return str(action), rule, redacted
 
     return _eval
+
+
+def _run_batch_subprocess(cmd: list[str], cases: list[dict[str, Any]]) -> dict[str, VerdictTuple]:
+    payload = json.dumps(cases)
+    proc = subprocess.run(
+        cmd,
+        cwd=str(ROOT),
+        input=payload,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Corpus evaluator {cmd!r} failed (rc={proc.returncode}): {proc.stderr.strip()}"
+        )
+    parsed = json.loads(proc.stdout)
+    results: dict[str, VerdictTuple] = {}
+    for item in parsed:
+        results[str(item["id"])] = (
+            str(item["action"]),
+            item.get("rule_id"),
+            item.get("redacted_text"),
+        )
+    return results
+
+
+def _run_rust_evaluator(cases: list[dict[str, Any]]) -> dict[str, VerdictTuple]:
+    return _run_batch_subprocess(
+        ["cargo", "run", "--quiet", "-p", "zasp-core", "--example", "corpus_eval"],
+        cases,
+    )
+
+
+def _run_node_evaluator(cases: list[dict[str, Any]]) -> dict[str, VerdictTuple]:
+    runner_js = ROOT / "packages" / "node" / "dist" / "corpus-runner.js"
+    wasm_path = ROOT / "packages" / "node" / "dist" / "zasp_core_wasm.wasm"
+    if not runner_js.exists() or not wasm_path.exists():
+        build = subprocess.run(
+            ["npm", "--prefix", "packages/node", "run", "build"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=180,
+        )
+        if build.returncode != 0:
+            raise RuntimeError(f"Node build failed: {build.stderr.strip()}")
+    return _run_batch_subprocess(["node", str(runner_js)], cases)
+
+
+def evaluate_parity(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run Rust, Python, and Node engines on every case and report any discrepancies."""
+    py_eval = _python_core_evaluator()
+    py_results = {str(c["id"]): py_eval(c) for c in cases}
+    rust_results = _run_rust_evaluator(cases)
+    node_results = _run_node_evaluator(cases)
+
+    mismatched: list[str] = []
+    for case in cases:
+        cid = str(case["id"])
+        r = rust_results.get(cid)
+        p = py_results.get(cid)
+        n = node_results.get(cid)
+        if not (r == p == n):
+            mismatched.append(cid)
+
+    return {
+        "tier": "parity",
+        "engines": ["rust", "python", "node"],
+        "cases_checked": len(cases),
+        "mismatches": len(mismatched),
+        "mismatched_cases": mismatched,
+    }
 
 
 def evaluate_cases(
@@ -39,7 +118,7 @@ def evaluate_cases(
     evaluator: Evaluator | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Run cases against the engine and collect per-rule detection counts."""
-    fn = evaluator or _default_core_evaluator()
+    fn = evaluator or _python_core_evaluator()
     per_rule: dict[str, dict[str, Any]] = defaultdict(
         lambda: {
             "attacks_total": 0,
@@ -53,7 +132,7 @@ def evaluate_cases(
     for case in cases:
         rule = str(case["rule"])
         expected = str(case["expected"])
-        action, _ = fn(case)
+        action, _, _ = fn(case)
         blocked_or_caught = action in {"block", "redact"}
         bucket = per_rule[rule]
 
@@ -120,13 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     cases = load_corpus_dir(Path(args.corpus_dir), rules_filter=rules_filter)
 
     if args.tier == "parity":
-        # Full cross-language parity harnesses are wired in M1 (Task 1.3).
-        report: dict[str, Any] = {
-            "tier": "parity",
-            "cases_checked": len(cases),
-            "mismatches": 0,
-            "mismatched_cases": [],
-        }
+        report = evaluate_parity(cases)
     else:
         summary = evaluate_cases(cases)
         if args.tier == "heldout":

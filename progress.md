@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: IN_PROGRESS (2 / 6 tasks completed — 33%; next task: `1.3`)
+- **M1. One rule, end to end, both languages**: IN_PROGRESS (3 / 6 tasks completed — 50%; next task: `1.4`)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -92,6 +92,17 @@ A fresh session can resume directly from the first unfinished task below.
   - Corpus and dialect tests (`crates/zasp-core/tests/sql_injection.rs`) achieving `35/35` (100%) attack block rate and `0/15` (0%) false positives on `corpus/classic/sql_injection.jsonl`, plus dialect edge cases and policy mode/override tests.
   - Deterministic property tests (`crates/zasp-core/tests/sql_properties.rs`) verifying: (1) queries of parameter placeholders never block across every contiguous substring and 4,000 randomized adversarial inputs, (2) arbitrary inputs properly escaped inside one string literal never block across 6,000 cases (`'...'`, `\'`, `E'...'`), and (3) empty `InputSet` never blocks.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=56` vs baseline `17`).
+
+### Task 1.3 — Python binding and WebAssembly binding with corpus runners
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `crates/zasp-py/src/lib.rs`: thin PyO3 `Engine` binding (`new`, `swap_config_json`, `config_version`, `check_raw`, `check_sink_json`, `drain_event_batch_json`, `buffered_events`, `dropped_events`) wrapping every entry point in `std::panic::catch_unwind`; rebuilt editable extension into `.venv` via `maturin develop`.
+  - `crates/zasp-core-wasm/src/lib.rs`: self-contained WebAssembly linear-memory C-ABI binding (`zasp_alloc`, `zasp_dealloc`, `zasp_core_version`, `zasp_engine_*`) with zero external WASM imports (~315 KB release `.wasm`), built automatically by `packages/node/scripts/build-wasm.mjs` during `npm run build`.
+  - `packages/node/src/wasm.ts` and `packages/node/src/corpus-runner.ts`: synchronous Node WebAssembly loader (`WasmCoreEngine`, `coreVersion`) and stdin/stdout corpus runner; tested in `packages/node/test/wasm.test.mjs` (3 new tests).
+  - `crates/zasp-core/examples/corpus_eval.rs`: Rust corpus evaluator binary used by Gate 5 parity.
+  - `corpus/runner.py` and `corpus/tests/test_corpus.py`: wired real Rust, Python, and Node parity comparison in `--tier parity` (`checked=50`, `mismatches=0`) and verified `sql_injection` dev/heldout detection (`35/35` attacks blocked, `0/15` benign blocked).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=60` vs baseline `17`).
 
 ## M0 Honesty Proofs
 
