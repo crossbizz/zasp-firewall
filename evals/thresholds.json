@@ -29,7 +29,7 @@
     "throughput_loss_max": 0.03,
     "added_memory_mb_max": 30,
     "regression_vs_baseline_max": 0.10,
-    "onnx": { "enabled": false, "p99_ms_max": 25, "memory_mb_max": 150 }
+    "onnx": { "enabled": true, "p99_ms_max": 25, "memory_mb_max": 150 }
   },
   "g3_fail_open": { "enabled": true, "app_visible_errors_max": 0 },
   "g4_privacy": { "enabled": true, "canary_hits_max": 0, "token_in_logs_max": 0 },
