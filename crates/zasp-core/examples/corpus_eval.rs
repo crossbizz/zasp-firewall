@@ -15,6 +15,8 @@ struct InputCase {
     #[serde(default)]
     inputs: Vec<String>,
     payload: String,
+    #[serde(default)]
+    argv: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,7 +47,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let verdict = match SinkKind::parse(&case.sink) {
             Some(kind) => {
                 let refs: Vec<&str> = case.inputs.iter().map(String::as_str).collect();
-                engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                if kind == SinkKind::Shell {
+                    if let Some(argv) = &case.argv {
+                        engine.check_shell_argv(&refs, argv, &case.payload)
+                    } else {
+                        engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                    }
+                } else {
+                    engine.check(&refs, kind, case.dialect.as_deref(), &case.payload)
+                }
             }
             None => zasp_core::Verdict::allow(),
         };

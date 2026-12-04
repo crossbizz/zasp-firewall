@@ -122,11 +122,13 @@ pub fn candidate_variants(raw: &str) -> Vec<String> {
         }
     }
 
-    // Add SQL-escaped forms so properly escaped literals (`O''Brien`, `O\'Brien`) still map
-    // cleanly into their single enclosing string literal token.
+    // Add SQL-escaped and POSIX shell-escaped forms so properly escaped literals
+    // (`O''Brien`, `O\'Brien`, `O'"'"'Brien`) map cleanly into their single enclosing token.
     if raw.contains('\'') {
         push_unique(&mut out, raw.replace('\'', "''"));
         push_unique(&mut out, raw.replace('\\', "\\\\").replace('\'', "\\'"));
+        push_unique(&mut out, raw.replace('\'', "'\"'\"'"));
+        push_unique(&mut out, raw.replace('\'', "'\\''"));
     }
 
     out

@@ -66,6 +66,8 @@ struct WireCheckRequest {
     dialect: Option<String>,
     payload: String,
     #[serde(default)]
+    argv: Option<Vec<String>>,
+    #[serde(default)]
     service: Option<String>,
     #[serde(default)]
     request: Option<RequestInfo>,
@@ -237,6 +239,7 @@ pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_le
         sink_operation: wire.sink_operation.as_deref().unwrap_or("execute"),
         dialect: wire.dialect.as_deref(),
         payload: &wire.payload,
+        argv: wire.argv.as_deref(),
         service: wire.service.as_deref(),
         request: wire.request,
         actor: wire.actor,

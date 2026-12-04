@@ -30,6 +30,7 @@ export interface WireCheckRequest {
   sink_operation?: string;
   dialect?: string;
   payload: string;
+  argv?: string[];
   service?: string;
   request?: WireRequestInfo;
   actor?: WireActorInfo;

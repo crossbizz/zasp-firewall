@@ -14,6 +14,7 @@ pub mod event;
 pub mod hash;
 pub mod input;
 pub mod matcher;
+pub mod shell_lexer;
 pub mod sql_lexer;
 pub mod verdict;
 

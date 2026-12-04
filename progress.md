@@ -7,7 +7,8 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2–M9**: TODO
+- **M2. Classic rules and sinks**: IN_PROGRESS (1 / 8 tasks completed — 12.5%)
+- **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -146,6 +147,18 @@ A fresh session can resume directly from the first unfinished task below.
   - `g1_detection`: PASS (`sql_injection.block_rate=1.0` min `0.99`, `sql_injection.false_positives=0` max `0`, `sink_coverage=1.0` min `1.0`)
   - `g4_privacy`: PASS (`canary_hits=0` max `0`, `token_in_logs=0` max `0`)
   - `g5_parity`: PASS (`mismatches=0` max `0`, comparing Rust, Python, and Node across all 50 `sql_injection` corpus cases)
+
+## Milestone M2: Classic rules and sinks
+
+### Task 2.1 — `shell_injection` with shell tokenizer
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - `crates/zasp-core/src/shell_lexer/` (`mod.rs`, `scanners.rs`): dialect-aware, panic-free shell tokenizer covering POSIX `sh`/`bash`, Windows `cmd`, PowerShell, and `argv`, tracking operators (`;`, `|`, `||`, `&&`, `&`), redirections (`>`, `>>`, `<`, fd redirects), newlines (`\n`, `\r\n`), comments, process substitutions (`<(...)`, `>(...)`), subshells (`$(...)`, backticks), variable/IFS/brace expansions (`$IFS`, `${...}`, `{a,b}`, `%VAR%`), quotes, and POSIX `shlex.quote` concatenated literal words.
+  - `crates/zasp-core/src/detectors/shell.rs`: input-correlated `shell_injection` detector supporting both shell-string token-boundary enforcement and non-shell `argv` execution (blocking only user-controlled executable `argv[0]`, CWE-88 CLI option injection before `--`, or injectable shell strings passed to `sh -c`/`cmd /c`/`powershell -Command`, while never blocking metacharacters in positional/data arguments).
+  - Updated `crates/zasp-core/src/matcher.rs` (POSIX shell-escaped apostrophe variants), `CheckRequest.argv`, `Engine::check_shell_argv`, `crates/zasp-py`, `crates/zasp-core-wasm`, `packages/node/src/wasm.ts`, `crates/zasp-core/examples/corpus_eval.rs`, `packages/node/src/corpus-runner.ts`, `corpus/runner.py`, and `corpus/tests/test_corpus.py`.
+  - Tests in `crates/zasp-core/tests/shell_injection.rs` (`35/35` attacks blocked, `0/15` false positives) and `crates/zasp-core/tests/shell_properties.rs` (3,000+ randomized argv non-blocking and single-quote/shlex-quote never-break invariants).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=85` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`), `g1_detection` PASS, `g4_privacy` PASS, `g5_parity` PASS (`mismatches=0`). Direct corpus runs: `shell_injection` dev `35/35` (`100.0%`, `fp=0/15`), parity `checked=50 mismatches=0`.
 
 ## M0 Honesty Proofs
 

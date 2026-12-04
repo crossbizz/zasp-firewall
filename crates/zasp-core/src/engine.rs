@@ -51,6 +51,7 @@ pub struct CheckRequest<'a> {
     pub sink_operation: &'a str,
     pub dialect: Option<&'a str>,
     pub payload: &'a str,
+    pub argv: Option<&'a [String]>,
     pub service: Option<&'a str>,
     pub request: Option<RequestInfo>,
     pub actor: Option<ActorInfo>,
@@ -179,6 +180,37 @@ impl Engine {
             sink_operation: "execute",
             dialect,
             payload,
+            argv: None,
+            service: None,
+            request: None,
+            actor: None,
+            event_id: None,
+            timestamp: None,
+        };
+        self.check_request(&req)
+    }
+
+    /// Convenience helper for argument-vector shell execution checks without a shell.
+    pub fn check_shell_argv(&self, inputs: &[&str], argv: &[String], payload: &str) -> Verdict {
+        if inputs.is_empty() || (payload.is_empty() && argv.is_empty()) {
+            return Verdict::allow();
+        }
+        let input_set = InputSet::from_raw_values(inputs.iter().copied());
+        let joined;
+        let effective_payload = if payload.is_empty() {
+            joined = argv.join(" ");
+            joined.as_str()
+        } else {
+            payload
+        };
+        let req = CheckRequest {
+            inputs: &input_set,
+            sink_kind: SinkKind::Shell,
+            sink_package: "shell",
+            sink_operation: "exec_argv",
+            dialect: Some("argv"),
+            payload: effective_payload,
+            argv: Some(argv),
             service: None,
             request: None,
             actor: None,
@@ -272,7 +304,21 @@ impl Engine {
                         )
                     })
             }
-            SinkKind::Shell | SinkKind::Path | SinkKind::Ssrf => None,
+            SinkKind::Shell => crate::detectors::shell::detect_shell_injection(
+                req.inputs,
+                req.dialect,
+                req.payload,
+                req.argv,
+            )
+            .map(|matched| {
+                (
+                    crate::detectors::shell::RULE_SHELL_INJECTION,
+                    EventCategory::Injection,
+                    Severity::Critical,
+                    Some(matched),
+                )
+            }),
+            SinkKind::Path | SinkKind::Ssrf => None,
         }
     }
 }

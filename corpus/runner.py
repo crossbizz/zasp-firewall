@@ -27,11 +27,13 @@ def _python_core_evaluator() -> Evaluator:
     engine = _core.Engine()
 
     def _eval(case: dict[str, Any]) -> VerdictTuple:
+        argv = case.get("argv")
         action, rule, redacted = engine.check_raw(
             list(case.get("inputs", [])),
             str(case.get("sink", "")),
             str(case.get("payload", "")),
             case.get("dialect"),
+            list(argv) if isinstance(argv, list) else None,
         )
         return str(action), rule, redacted
 
