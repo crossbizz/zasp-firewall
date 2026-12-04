@@ -7,11 +7,21 @@
     clippy::unimplemented
 )]
 
+pub mod config;
+pub mod detectors;
 pub mod engine;
+pub mod event;
+pub mod hash;
+pub mod input;
+pub mod matcher;
+pub mod sql_lexer;
 pub mod verdict;
 
-pub use engine::{Engine, SinkKind};
-pub use verdict::{Action, Verdict};
+pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
+pub use engine::{CheckRequest, Engine, SinkKind};
+pub use event::{Event, EventBatch, EventBuffer, EventCategory, Severity, SinkInfo};
+pub use input::{InputEntry, InputSet, InputSource};
+pub use verdict::{Action, InputMatchRef, Verdict};
 
 /// Semantic version of `zasp-core`.
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -32,14 +42,9 @@ mod tests {
     }
 
     #[test]
-    fn stub_engine_allows_by_default() {
+    fn default_engine_allows_empty_inputs() {
         let engine = Engine::new();
-        let verdict = engine.check(
-            &["' OR 1=1 --"],
-            SinkKind::Sql,
-            Some("postgres"),
-            "SELECT * FROM users WHERE name = '' OR 1=1 --'",
-        );
+        let verdict = engine.check(&[], SinkKind::Sql, Some("postgres"), "SELECT 1");
         assert_eq!(verdict, Verdict::allow());
         assert_eq!(verdict.action, Action::Allow);
         assert!(verdict.rule_id.is_none());

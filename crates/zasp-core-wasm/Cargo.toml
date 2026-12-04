@@ -4,13 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "WebAssembly bindings for zasp-core (type conversion only)"
+description = "Self-contained WebAssembly bindings for zasp-core (type conversion only)"
 
 [lib]
 name = "zasp_core_wasm"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+serde.workspace = true
 serde_json.workspace = true
-wasm-bindgen = "0.2"
 zasp-core = { path = "../zasp-core" }

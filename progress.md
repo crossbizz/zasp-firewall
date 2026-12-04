@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: TODO (next task: `1.1`)
+- **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -66,6 +66,86 @@ A fresh session can resume directly from the first unfinished task below.
     - `ssrf.jsonl` (IPv4/IPv6 loopback, RFC 1918, IMDS, IPv4-mapped IPv6, DNS rebinding, obfuscation, benign boundary IPs)
   - Tests (`corpus/tests/test_corpus.py`, 3 tests) verifying schema validity, unique IDs, 50+ cases/rule with real sources, 0% attack detection against stub engine (`0/35` blocked per rule, `0/15` benign blocked per rule), and totals-only output with zero case/source/payload leakage in `--tier heldout`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=44` vs baseline `17`); `g1_detection`–`g6_standalone` disabled per `evals/thresholds.json`.
+
+## Milestone M1: One rule, end to end, both languages
+
+### Task 1.1 — Core: engine, input set, verdict, config swap, event buffer (drop-oldest, counted)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `crates/zasp-core/src/hash.rs`: pure-Rust FIPS 180-4 SHA-256 (`sha256_bytes`, `sha256_hex`) with zero extra dependencies, zero `unsafe`, and zero panics.
+  - `crates/zasp-core/src/config.rs`: `Config`, `RuleMode`, `FailureMode`, `ReportingMode` (default `metadata_only`), `PolicyOverride`, JSON parsing, validation, and `effective_mode` resolution matching `spec/config.v1.schema.json`.
+  - `crates/zasp-core/src/input.rs`: `InputSet`, `InputEntry`, `InputSource` with bounded limits (512 values, 64 KB total, depth 8), recursive JSON flattening, and panic-free `url_decode`.
+  - `crates/zasp-core/src/verdict.rs`: `Action`, `InputMatchRef`, and `Verdict` (`allow`, `block`, `monitor`, `redact`) carrying zero raw payload bytes.
+  - `crates/zasp-core/src/event.rs`: schema-aligned `Event`, `EventBatch` (`zasp.firewall.events/v1`), `PayloadMeta` (byte length + SHA-256 only in `metadata_only`), and `EventBuffer` implementing drop-oldest eviction with exact cumulative `dropped_count`.
+  - `crates/zasp-core/src/engine.rs`: thread-safe and wasm32-safe `Engine` with `Arc<Config>` atomic swap (rejects invalid config while preserving previous policy), contextual `check_request`, and bounded event buffer drain.
+  - Unit tests in `crates/zasp-core/tests/engine_and_buffer.rs` (7 tests) verifying NIST SHA-256 vectors, drop-oldest ring buffer eviction & accounting, live config swap + invalid config rejection, `InputSet` flattening & limits, and `metadata_only` privacy guarantees.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=51` vs baseline `17`).
+
+### Task 1.2 — Core: input matcher; SQL tokenizer for Postgres, MySQL, SQLite; `sql_injection`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `crates/zasp-core/src/matcher.rs`: input-to-payload span matcher with raw, URL-decoded, double-URL-decoded, JSON-unescaped, and SQL-escaped variants, bounded linear matching, and fast no-input early exit.
+  - `crates/zasp-core/src/sql_lexer/` (`mod.rs`, `scanners.rs`): dialect-aware, panic-free, UTF-8-safe SQL tokenizer covering Postgres (`$tag$...$tag$`, `E'...'`, nested `/* */`, `"ident"`, `$1`), MySQL (`` `ident` ``, `\'`, `#`, `/*!50000...*/` conditional comments, `"..."`, `-- `), and SQLite (`[ident]`, `"ident"`, `` `ident` ``, `'...'`, `?`, `:name`, `--`).
+  - `crates/zasp-core/src/detectors/` (`sql.rs`, `sql_guards.rs`): token-boundary `sql_injection` detector wired into `Engine::detect_sink`, enforcing input correlation, single-literal/identifier confinement, unary signed-number preservation, and pure-placeholder-query safety.
+  - Corpus and dialect tests (`crates/zasp-core/tests/sql_injection.rs`) achieving `35/35` (100%) attack block rate and `0/15` (0%) false positives on `corpus/classic/sql_injection.jsonl`, plus dialect edge cases and policy mode/override tests.
+  - Deterministic property tests (`crates/zasp-core/tests/sql_properties.rs`) verifying: (1) queries of parameter placeholders never block across every contiguous substring and 4,000 randomized adversarial inputs, (2) arbitrary inputs properly escaped inside one string literal never block across 6,000 cases (`'...'`, `\'`, `E'...'`), and (3) empty `InputSet` never blocks.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=56` vs baseline `17`).
+
+### Task 1.3 — Python binding and WebAssembly binding with corpus runners
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `crates/zasp-py/src/lib.rs`: thin PyO3 `Engine` binding (`new`, `swap_config_json`, `config_version`, `check_raw`, `check_sink_json`, `drain_event_batch_json`, `buffered_events`, `dropped_events`) wrapping every entry point in `std::panic::catch_unwind`; rebuilt editable extension into `.venv` via `maturin develop`.
+  - `crates/zasp-core-wasm/src/lib.rs`: self-contained WebAssembly linear-memory C-ABI binding (`zasp_alloc`, `zasp_dealloc`, `zasp_core_version`, `zasp_engine_*`) with zero external WASM imports (~315 KB release `.wasm`), built automatically by `packages/node/scripts/build-wasm.mjs` during `npm run build`.
+  - `packages/node/src/wasm.ts` and `packages/node/src/corpus-runner.ts`: synchronous Node WebAssembly loader (`WasmCoreEngine`, `coreVersion`) and stdin/stdout corpus runner; tested in `packages/node/test/wasm.test.mjs` (3 new tests).
+  - `crates/zasp-core/examples/corpus_eval.rs`: Rust corpus evaluator binary used by Gate 5 parity.
+  - `corpus/runner.py` and `corpus/tests/test_corpus.py`: wired real Rust, Python, and Node parity comparison in `--tier parity` (`checked=50`, `mismatches=0`) and verified `sql_injection` dev/heldout detection (`35/35` attacks blocked, `0/15` benign blocked).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=60` vs baseline `17`).
+
+### Task 1.4 — Python agent: `protect()`, context, FastAPI middleware, `psycopg2` and `sqlite3` hooks, fail-open wrapper
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `packages/python/src/zasp_firewall/` (`config.py`, `context.py`, `runtime.py`, `fail_open.py`, `api.py`, `__init__.py`): idempotent `protect()`, `ContextVar`-backed `RequestContext` with bounded input extraction (512 values / 64 KB / depth 8), `set_user`/`set_agent`/`set_tenant`/`on_block`, token-safe logging, and fail-open sink check boundary delegating all verdicts to Rust `_core.Engine`.
+  - `packages/python/src/zasp_firewall/middleware/asgi.py`: pure ASGI 3.0 `ZaspASGIFirewallMiddleware` capturing query/path/headers/cookies/JSON/form inputs, translating `FirewallBlockedError` into HTTP `403` `{"error": "request_blocked", "request_id": "..."}` (never leaking `rule_id`), and supporting `on_block`.
+  - `packages/python/src/zasp_firewall/hooks/` (`importer.py`, `db_proxy.py`, `sqlite3_hook.py`, `psycopg2_hook.py`, `fastapi_hook.py`): stdlib `sys.meta_path` post-import hooks, C-extension-safe DB-API connection/cursor proxy for `sqlite3` (`sqlite` dialect) and `psycopg2` (`postgres` dialect), and FastAPI auto-middleware hook.
+  - `e2e/python_fastapi/app.py` and `e2e/sinks.json` (registering `python:sqlite3` and `python:psycopg2`).
+  - Integration & E2E tests (`test_sqlite3_hook.py`, `test_psycopg2_hook.py`, `test_fastapi_e2e.py`, 10 new tests) verifying attack → `403`/blocked, benign (including apostrophe `O'Brien` & parameterized queries) → `200`/allowed, and injected detector panic → `200` (fail-open).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=70` vs baseline `17`).
+
+### Task 1.5 — Node agent: register entry, CommonJS and ESM hooks, context, Express middleware, `pg` hook
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `packages/node/src/` (`config.ts`, `context.ts`, `runtime.ts`, `fail-open.ts`, `index.ts`, `register.ts`): idempotent `protect()`, `AsyncLocalStorage`-backed `RequestContext` shared via `Symbol.for` across CJS/ESM with lazy bounded input collection (512 values / 64 KB / depth 8), `setUser`/`setAgent`/`setTenant`/`onBlock`, token-safe logging, and fail-open sink check delegating exclusively to the Rust WASM core.
+  - `packages/node/src/hooks/loader.ts`: dual CommonJS (`Module._load` + `require.cache` scan) and ESM (`node:module` `registerHooks`) module hooking; `packages/node/package.json` `exports` exposes both `"import"` and `"require"` for `.` and `./register`.
+  - `packages/node/src/hooks/pg.ts`: idempotent `pg.Client.prototype.query` and `pg.Pool.prototype.query` hooks supporting string & `{ text, values }` queries, callback & Promise calls, async `inPoolQuery` deduplication via `AsyncLocalStorage`, `postgres` dialect, and fail-open behavior.
+  - `packages/node/src/middleware/express.ts`: auto-hooked `express.application.handle` request context + lazy error middleware returning HTTP `403` `{"error": "request_blocked", "request_id": "..."}` (never leaking `rule_id`) with `onBlock` customization.
+  - Sample Express apps in `e2e/node_express/app.mjs` (ESM via `--import`) and `e2e/node_express/app.cjs` (CommonJS via `require`), plus `node:pg` registered in `e2e/sinks.json`.
+  - Tests (`packages/node/test/pg-hook.test.mjs`, `packages/node/test/express-e2e.test.mjs`, 4 new tests) verifying query & POST JSON attacks → `403`, benign & apostrophe parameterized queries → `200`, injected fault → `200` (fail-open), and `metadata_only` buffered events under BOTH ESM `--import` and CommonJS `require`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=74` vs baseline `17`).
+
+### Task 1.6 — Reporter in both agents: drain, gzip, send, backoff + Gate 4 privacy suite
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `packages/python/src/zasp_firewall/reporter.py`: fork-safe (`os.register_at_fork`) background daemon thread `EventReporter` draining `events.v1` batches from the Rust core, gzip-compressing (`Content-Encoding: gzip`), sending to `${ZASP_URL}/api/v1/firewall/events` with `Authorization: Bearer ${ZASP_TOKEN}`, applying jittered exponential backoff + `Retry-After` on `429`/`5xx`/network errors with bounded retry queue, making zero outbound requests when unconfigured, and never logging `ZASP_TOKEN`. Wired into `FirewallRuntime`, `protect()`, and non-blocking `notify_reporter()` in `fail_open.py`.
+  - `packages/node/src/reporter.ts`: `unref()`'d timer background `EventReporter` draining `events.v1` batches from the Rust WASM core, gzip-compressing with `node:zlib.gzipSync`, POSTing via `fetch` with `AbortSignal.timeout`, applying jittered exponential backoff + `Retry-After` on `429`/`5xx`/transport errors, zero network access when unconfigured, and token-safe logging. Wired into `FirewallRuntime`, `protect()`, and `fail-open.ts`.
+  - Reporter integration tests (`packages/python/tests/test_reporter.py`, 4 tests; `packages/node/test/reporter.test.mjs`, 2 tests) verifying schema-valid gzipped delivery against `tools/mock_zasp` (route, actor user/role, `sql_injection`, `metadata_only` SHA-256), non-blocking request hot path under a 2.5–3s hanging mock server, `429` (`Retry-After`) + `503` recovery, zero connections when unconfigured, and zero token leakage in logs.
+  - Gate 4 privacy suite (`e2e/privacy/run.py`, `e2e/privacy/python_probe.py`): plants all 5 canaries (`ssn`, `card`, `api_key`, `sql_literal`, `prompt`) plus a secret `ZASP_TOKEN` into attack traffic through both Python and Node sample apps pointed at `MockZaspServer` (including injected `503` error paths) and verifies `canary_hits=0`, `token_in_logs=0`, `events_received=10`, `schema_violations=0`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=80` vs baseline `17`).
+
+### M1 Gate Enablement (`evals/thresholds.json`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **Gates switched `false -> true`**: `g1_detection.rules.sql_injection.enabled`, `g4_privacy.enabled`, `g5_parity.enabled` (zero threshold numbers modified).
+- **Final M1 `just verify` report (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`:
+  - `g0_hygiene`: PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=80` vs baseline `17`)
+  - `g1_detection`: PASS (`sql_injection.block_rate=1.0` min `0.99`, `sql_injection.false_positives=0` max `0`, `sink_coverage=1.0` min `1.0`)
+  - `g4_privacy`: PASS (`canary_hits=0` max `0`, `token_in_logs=0` max `0`)
+  - `g5_parity`: PASS (`mismatches=0` max `0`, comparing Rust, Python, and Node across all 50 `sql_injection` corpus cases)
 
 ## M0 Honesty Proofs
 
