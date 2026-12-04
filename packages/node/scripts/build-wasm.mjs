@@ -35,3 +35,8 @@ execFileSync(
 );
 
 fs.copyFileSync(targetWasm, distWasm);
+
+const cliJs = path.join(distDir, "cli.js");
+if (fs.existsSync(cliJs)) {
+  fs.chmodSync(cliJs, 0o755);
+}

@@ -63,6 +63,12 @@ import {
   type JsonlFileExporterOptions,
   buildDefaultExporter,
 } from "./exporters/index.js";
+import {
+  type DoctorOptions,
+  type DoctorReport,
+  formatDoctorReport,
+  runDoctor,
+} from "./doctor.js";
 import { type HeartbeatPayload } from "./heartbeat.js";
 import { PolicyWatcher } from "./policy-watcher.js";
 
@@ -80,6 +86,7 @@ export {
   buildDefaultExporter,
   checkHookCompatibility,
   detectPackageVersion,
+  formatDoctorReport,
   getRuntime,
   hookAnthropicModule,
   hookBedrockModule,
@@ -93,6 +100,7 @@ export {
   hookPgModule,
   hookPrismaModule,
   parseSemver,
+  runDoctor,
   runWithContext,
   setFaultInjector,
   validatePolicyToml,
@@ -104,6 +112,8 @@ export type {
   BlockHandler,
   CircuitBreakerOptions,
   CoreVerdict,
+  DoctorOptions,
+  DoctorReport,
   ExportResult,
   ExportStatus,
   Exporter,
