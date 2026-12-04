@@ -86,3 +86,54 @@ pub extern "C" fn zasp_validate_policy_toml(toml_ptr: *const u8, toml_len: usize
         }
     }
 }
+
+/// Strictly validate and apply a remote `zasp.firewall.config/v1` JSON document.
+/// Returns `0` on success (new version in result buffer) or `-1` on error.
+#[no_mangle]
+pub extern "C" fn zasp_engine_apply_remote_config_json(
+    handle: u32,
+    json_ptr: *const u8,
+    json_len: usize,
+) -> i32 {
+    let Some(raw_json) = read_utf8(json_ptr, json_len) else {
+        let _ = set_result(b"invalid UTF-8 remote config JSON".to_vec());
+        return -1;
+    };
+    let guard = match engines().lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    let Some(engine) = guard.get(&handle) else {
+        let _ = set_result(b"unknown engine handle".to_vec());
+        return -1;
+    };
+    match engine.apply_remote_config_json(raw_json) {
+        Ok(version) => {
+            let _ = set_result(version.to_string().into_bytes());
+            0
+        }
+        Err(err) => {
+            let _ = set_result(err.to_string().into_bytes());
+            -1
+        }
+    }
+}
+
+/// Strictly validate a remote `zasp.firewall.config/v1` JSON document without mutating state.
+#[no_mangle]
+pub extern "C" fn zasp_validate_remote_config_json(json_ptr: *const u8, json_len: usize) -> i32 {
+    let Some(raw_json) = read_utf8(json_ptr, json_len) else {
+        let _ = set_result(b"invalid UTF-8 remote config JSON".to_vec());
+        return -1;
+    };
+    match zasp_core::validate_remote_config_json(raw_json) {
+        Ok(json) => {
+            let _ = set_result(json.into_bytes());
+            0
+        }
+        Err(err) => {
+            let _ = set_result(err.to_string().into_bytes());
+            -1
+        }
+    }
+}

@@ -262,7 +262,7 @@ export function buildHeartbeatPayload(runtime: FirewallRuntime): HeartbeatPayloa
       k8s_pod: process.env.POD_NAME || process.env.K8S_POD_NAME || null,
       k8s_namespace: process.env.POD_NAMESPACE || process.env.K8S_NAMESPACE || null,
     },
-    config_etag: runtime.policyHash ? runtime.policyHash.slice(0, 16) : null,
+    config_etag: runtime.configEtag ?? (runtime.policyHash ? runtime.policyHash.slice(0, 16) : null),
     mode,
     uptime_seconds: snap.uptimeSeconds,
     policy: {

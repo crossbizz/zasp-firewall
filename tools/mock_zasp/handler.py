@@ -162,6 +162,8 @@ class MockZaspRequestHandler(BaseHTTPRequestHandler):
                         "heartbeats": list(self.state.heartbeats),
                         "inventories_count": len(self.state.inventories),
                         "inventories": list(self.state.inventories),
+                        "config_requests": self.state.config_requests,
+                        "config_304_count": self.state.config_304_count,
                         "canary_hits": [
                             {
                                 "endpoint": h.endpoint,
@@ -181,8 +183,12 @@ class MockZaspRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/v1/firewall/config":
+            with self.state._lock:
+                self.state.config_requests += 1
             etag = self.state.config_etag
             if self.headers.get("If-None-Match") == etag:
+                with self.state._lock:
+                    self.state.config_304_count += 1
                 self._send_json(304, None, extra_headers={"ETag": etag})
                 return
             with self.state._lock:
@@ -351,5 +357,18 @@ class MockZaspRequestHandler(BaseHTTPRequestHandler):
                 return
             self.state.canary_scanner.add_canary(name, value)
             self._send_json(200, {"ok": True})
+            return
+        if path == "/_mock/config":
+            with self.state._lock:
+                for k, v in data.items():
+                    if k != "version":
+                        self.state.config[k] = v
+                if "version" in data and isinstance(data["version"], int):
+                    self.state.config["version"] = data["version"]
+                else:
+                    self.state.config["version"] = int(self.state.config.get("version", 0)) + 1
+                version = self.state.config["version"]
+                etag = f'"{version}"'
+            self._send_json(200, {"ok": True, "etag": etag, "version": version})
             return
         self._send_error_body(404, "not_found", f"Unknown control path: {path}")

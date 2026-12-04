@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { HookCircuitBreaker } from "./circuit-breaker.js";
 import {
   type AgentConfig,
@@ -8,7 +7,6 @@ import {
   loadAgentConfigFromEnv,
   logSafe,
 } from "./config.js";
-import { runBypassingHooks } from "./context.js";
 import {
   type DiscoveredMcpServer,
   type DiscoveredModel,
@@ -32,14 +30,13 @@ import {
   snapshotHookStatuses,
 } from "./hook-registry.js";
 import {
+  createPolicyWatcherForRuntime,
+  createRemotePollerForRuntime,
   deriveStateFromConfigObject,
   readInitialPolicyFile,
 } from "./policy-manager.js";
-import {
-  PolicyWatcher,
-  resolvePolicyFilePath,
-  sha256Text,
-} from "./policy-watcher.js";
+import { type PolicyWatcher, sha256Text } from "./policy-watcher.js";
+import { type RemotePolicyPoller } from "./remote-policy.js";
 import { EventReporter } from "./reporter.js";
 import { formatStartupLine } from "./ux.js";
 import { type CoreEventBatch, WasmCoreEngine } from "./wasm.js";
@@ -68,6 +65,7 @@ export class FirewallRuntime {
     this.config.disabled || this.config.mode === "off" ? "off" : this.config.mode;
   public policySource = "defaults";
   public policyHash = "";
+  public configEtag: string | undefined;
   public policyLastError: string | undefined;
   public policyErrorCount = 0;
   public policyReloadCount = 0;
@@ -80,6 +78,7 @@ export class FirewallRuntime {
   private engineInstance: WasmCoreEngine | undefined;
   private reporterInstance: EventReporter | undefined;
   private policyWatcher: PolicyWatcher | undefined;
+  private remotePolicyPoller: RemotePolicyPoller | undefined;
   private customExporter: Exporter | undefined;
   private cachedDefaultExporter: Exporter | undefined;
   private cachedExporterKey = "";
@@ -198,35 +197,64 @@ export class FirewallRuntime {
     }
   }
 
+  public tryApplyRemoteConfigJson(rawJson: string, etag?: string): boolean {
+    const eng = this.engine;
+    if (!eng) {
+      this.recordPolicyError("zasp-firewall wasm core unavailable", "remote");
+      return false;
+    }
+    try {
+      const version = eng.applyRemoteConfigJson(rawJson);
+      this.applyDerivedState(JSON.parse(eng.configJson()) as Record<string, unknown>);
+      this.policySource = "remote";
+      this.policyHash = sha256Text(rawJson);
+      this.configEtag = etag;
+      this.policyLastError = undefined;
+      this.policyReloadCount += 1;
+      logSafe(
+        "info",
+        `zasp-firewall loaded policy from remote · mode=${this.effectiveMode} · version=${version}`,
+        this.config.zaspToken,
+      );
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.recordPolicyError(msg, "remote");
+      return false;
+    }
+  }
+
   public startPolicyWatcher(): void {
-    const policyPath = resolvePolicyFilePath(this.config);
-    if (!policyPath) {
-      return;
-    }
-    if (this.policyWatcher && this.policyWatcher.filePath === policyPath) {
-      this.policyWatcher.start();
-      return;
-    }
-    this.stopPolicyWatcher();
-    const watcher = new PolicyWatcher(this, policyPath);
-    runBypassingHooks(() => {
-      try {
-        if (fs.existsSync(policyPath)) {
-          watcher.seedHash(sha256Text(fs.readFileSync(policyPath, "utf8")));
-        }
-      } catch {
-        // Watcher will retry on next poll.
-      }
-    });
-    this.policyWatcher = watcher;
-    watcher.start();
+    this.policyWatcher = createPolicyWatcherForRuntime(this, this.policyWatcher);
   }
 
   public stopPolicyWatcher(): void {
-    if (this.policyWatcher) {
-      this.policyWatcher.stop();
-      this.policyWatcher = undefined;
-    }
+    this.policyWatcher?.stop();
+    this.policyWatcher = undefined;
+  }
+
+  public startRemotePolicyPoller(): void {
+    this.remotePolicyPoller = createRemotePollerForRuntime(this, this.remotePolicyPoller);
+  }
+
+  public stopRemotePolicyPoller(): void {
+    this.remotePolicyPoller?.stop();
+    this.remotePolicyPoller = undefined;
+  }
+
+  public hasRemotePolicyPoller(): boolean {
+    return this.remotePolicyPoller !== undefined;
+  }
+
+  public reset(): void {
+    this.stopRemotePolicyPoller();
+    this.stopPolicyWatcher();
+    this.stopReporter();
+    this.protected = false;
+    this.configEtag = undefined;
+    this.policyReloadCount = 0;
+    this.policyErrorCount = 0;
+    this.reloadEnvConfig();
   }
 
   public isKillSwitched(): boolean {
@@ -429,6 +457,7 @@ export class FirewallRuntime {
   }
 
   public async shutdown(timeoutMs = 500): Promise<boolean> {
+    this.stopRemotePolicyPoller();
     this.stopPolicyWatcher();
     const rep = this.reporterInstance ?? this.ensureReporter();
     return rep.shutdown(timeoutMs);

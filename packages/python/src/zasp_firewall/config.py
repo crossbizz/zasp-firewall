@@ -10,8 +10,26 @@ from pathlib import Path
 
 VALID_MODES = {"block", "monitor", "off"}
 DEFAULT_CHECK_DEADLINE_MS = 25.0
+DEFAULT_REMOTE_POLICY_INTERVAL_S = 30.0
 
 logger = logging.getLogger("zasp_firewall")
+
+
+def _parse_bool_env(raw: str) -> bool:
+    return raw.strip().lower() in {"1", "true", "yes"}
+
+
+def _parse_remote_interval_s(raw_ms: str, raw_s: str) -> float:
+    for text, scale in ((raw_ms.strip(), 0.001), (raw_s.strip(), 1.0)):
+        if not text:
+            continue
+        try:
+            val = float(text) * scale
+        except ValueError:
+            continue
+        if val >= 0.02:
+            return val
+    return DEFAULT_REMOTE_POLICY_INTERVAL_S
 
 
 def _parse_deadline_ms(raw: str) -> float:
@@ -41,23 +59,26 @@ class AgentConfig:
     policy_file: str | None = None
     explicit_env_mode: str | None = None
     log_file: str | None = None
+    remote_policy_enabled: bool = False
+    remote_policy_interval_s: float = DEFAULT_REMOTE_POLICY_INTERVAL_S
 
     @classmethod
     def from_env(cls) -> AgentConfig:
         env_mode_raw = os.environ.get("ZASP_FIREWALL_MODE", "").strip().lower()
         explicit_env_mode = env_mode_raw if env_mode_raw in VALID_MODES else None
         mode = explicit_env_mode or "block"
-        disabled = os.environ.get("ZASP_FIREWALL_DISABLED", "").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }
+        disabled = _parse_bool_env(os.environ.get("ZASP_FIREWALL_DISABLED", ""))
         service = os.environ.get("ZASP_SERVICE", "").strip() or Path.cwd().name or "app"
         zasp_url = os.environ.get("ZASP_URL", "").strip() or None
         zasp_token = os.environ.get("ZASP_TOKEN", "").strip() or None
         check_deadline_ms = _parse_deadline_ms(os.environ.get("ZASP_CHECK_DEADLINE_MS", ""))
         policy_file = os.environ.get("ZASP_FIREWALL_POLICY_FILE", "").strip() or None
         log_file = os.environ.get("ZASP_FIREWALL_LOG_FILE", "").strip() or None
+        remote_policy_enabled = _parse_bool_env(os.environ.get("ZASP_FIREWALL_REMOTE_POLICY", ""))
+        remote_policy_interval_s = _parse_remote_interval_s(
+            os.environ.get("ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_MS", ""),
+            os.environ.get("ZASP_FIREWALL_REMOTE_POLICY_INTERVAL_SECS", ""),
+        )
         return cls(
             mode=mode,
             service=service,
@@ -69,6 +90,8 @@ class AgentConfig:
             policy_file=policy_file,
             explicit_env_mode=explicit_env_mode,
             log_file=log_file,
+            remote_policy_enabled=remote_policy_enabled,
+            remote_policy_interval_s=remote_policy_interval_s,
         )
 
     def to_core_config_json(self, version: int = 1) -> str:

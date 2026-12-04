@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import type { AgentConfig, FirewallMode } from "./config.js";
 import { runBypassingHooks } from "./context.js";
-import { resolvePolicyFilePath } from "./policy-watcher.js";
+import { PolicyWatcher, resolvePolicyFilePath, sha256Text } from "./policy-watcher.js";
+import { RemotePolicyPoller } from "./remote-policy.js";
+import type { FirewallRuntime } from "./runtime.js";
 
 export interface DerivedConfigState {
   killSwitchActive: boolean;
@@ -129,4 +131,52 @@ export function readInitialPolicyFile(
       };
     }
   });
+}
+
+export function createPolicyWatcherForRuntime(
+  runtime: FirewallRuntime,
+  current: PolicyWatcher | undefined,
+): PolicyWatcher | undefined {
+  const policyPath = resolvePolicyFilePath(runtime.config);
+  if (!policyPath) {
+    return current;
+  }
+  if (current && current.filePath === policyPath) {
+    current.start();
+    return current;
+  }
+  current?.stop();
+  const watcher = new PolicyWatcher(runtime, policyPath);
+  runBypassingHooks(() => {
+    try {
+      if (fs.existsSync(policyPath)) {
+        watcher.seedHash(sha256Text(fs.readFileSync(policyPath, "utf8")));
+      }
+    } catch {
+      // Watcher will retry on next poll.
+    }
+  });
+  watcher.start();
+  return watcher;
+}
+
+export function createRemotePollerForRuntime(
+  runtime: FirewallRuntime,
+  current: RemotePolicyPoller | undefined,
+): RemotePolicyPoller | undefined {
+  const cfg = runtime.config;
+  if (cfg.disabled || !cfg.remotePolicyEnabled || !cfg.zaspUrl || !cfg.zaspToken) {
+    return current;
+  }
+  if (current) {
+    current.start();
+    return current;
+  }
+  const poller = new RemotePolicyPoller(runtime, {
+    baseUrl: cfg.zaspUrl,
+    token: cfg.zaspToken,
+    intervalMs: cfg.remotePolicyIntervalMs,
+  });
+  poller.start();
+  return poller;
 }

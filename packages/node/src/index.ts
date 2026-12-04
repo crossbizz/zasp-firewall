@@ -76,6 +76,11 @@ import {
 import { type HeartbeatPayload } from "./heartbeat.js";
 import { type DiscoveredRoute, DiscoveryTracker } from "./discovery.js";
 import { PolicyWatcher } from "./policy-watcher.js";
+import {
+  RemotePolicyPoller,
+  type RemotePolicyPollerOptions,
+  type RemotePollResult,
+} from "./remote-policy.js";
 
 export {
   CompositeExporter,
@@ -87,6 +92,7 @@ export {
   HookCircuitBreaker,
   JsonlFileExporter,
   PolicyWatcher,
+  RemotePolicyPoller,
   WasmCoreEngine,
   attachFastifyHooks,
   buildDefaultExporter,
@@ -137,6 +143,8 @@ export type {
   HookState,
   HookStatus,
   JsonlFileExporterOptions,
+  RemotePolicyPollerOptions,
+  RemotePollResult,
   RequestContextInit,
   WireMlScoreRequest,
 };
@@ -152,6 +160,7 @@ export function protect(): void {
   runtime.reloadEnvConfig();
   installNodeModuleHooks();
   runtime.startPolicyWatcher();
+  runtime.startRemotePolicyPoller();
   runtime.startReporter();
   runtime.protected = true;
   runtime.logStartup();
