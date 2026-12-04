@@ -12,7 +12,7 @@ from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
-IMPLEMENTED_RULES = {"sql_injection", "shell_injection"}
+IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal"}
 
 
 def test_seed_corpus_has_50_valid_cases_per_classic_rule() -> None:

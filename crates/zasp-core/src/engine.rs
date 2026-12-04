@@ -318,7 +318,18 @@ impl Engine {
                     Some(matched),
                 )
             }),
-            SinkKind::Path | SinkKind::Ssrf => None,
+            SinkKind::Path => {
+                crate::detectors::path::detect_path_traversal(req.inputs, req.dialect, req.payload)
+                    .map(|matched| {
+                        (
+                            crate::detectors::path::RULE_PATH_TRAVERSAL,
+                            EventCategory::Injection,
+                            Severity::High,
+                            Some(matched),
+                        )
+                    })
+            }
+            SinkKind::Ssrf => None,
         }
     }
 }

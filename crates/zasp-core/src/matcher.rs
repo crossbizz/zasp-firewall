@@ -50,7 +50,7 @@ fn is_matchable_candidate(candidate: &str) -> bool {
         return true;
     }
     if trimmed.len() == 2 {
-        return matches!(trimmed, "';" | "'#" | "\";" | "\"#" | "`;" | "`#");
+        return matches!(trimmed, "';" | "'#" | "\";" | "\"#" | "`;" | "`#" | "..");
     }
     false
 }

@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (1 / 8 tasks completed — 12.5%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (2 / 8 tasks completed — 25.0%)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -159,6 +159,15 @@ A fresh session can resume directly from the first unfinished task below.
   - Updated `crates/zasp-core/src/matcher.rs` (POSIX shell-escaped apostrophe variants), `CheckRequest.argv`, `Engine::check_shell_argv`, `crates/zasp-py`, `crates/zasp-core-wasm`, `packages/node/src/wasm.ts`, `crates/zasp-core/examples/corpus_eval.rs`, `packages/node/src/corpus-runner.ts`, `corpus/runner.py`, and `corpus/tests/test_corpus.py`.
   - Tests in `crates/zasp-core/tests/shell_injection.rs` (`35/35` attacks blocked, `0/15` false positives) and `crates/zasp-core/tests/shell_properties.rs` (3,000+ randomized argv non-blocking and single-quote/shlex-quote never-break invariants).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=85` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`), `g1_detection` PASS, `g4_privacy` PASS, `g5_parity` PASS (`mismatches=0`). Direct corpus runs: `shell_injection` dev `35/35` (`100.0%`, `fp=0/15`), parity `checked=50 mismatches=0`.
+
+### Task 2.2 — `path_traversal`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - `crates/zasp-core/src/detectors/path.rs`: input-correlated `path_traversal` detector supporting iterative multi-layer URL decoding (including CVE-2021-41773 `.%2e` and CVE-2021-42013 `.%%32%65`), overlong UTF-8 percent sequences (`%c0%af`, `%e0%80%af`, `%c1%9c`), Unicode fullwidth/homoglyph slash & dot normalization, null-byte truncation (`\0`, `%00`), Windows separators/drive letters/UNC/device prefixes (`\\?\`, `\\.\`), Tomcat `;` path-parameter traversal (`..;`), base-directory depth simulation allowing safe internal normalization (`a/b/../c.txt`) and filename dots (`report..v2.pdf`, `..hidden_draft.md`), and pre-normalized traversal detection (`path.join`/`os.path.normpath`).
+  - Enabled `".."` matching in `crates/zasp-core/src/matcher.rs`, wired `SinkKind::Path` in `crates/zasp-core/src/engine.rs`, rebuilt PyO3 & WASM bindings, and added `path_traversal` to `IMPLEMENTED_RULES` in `corpus/tests/test_corpus.py`.
+  - Tests in `crates/zasp-core/tests/path_traversal.rs` (`35/35` attacks blocked, `0/15` false positives, plus Windows device, fullwidth Unicode, overlong UTF-8, pre-normalized, null-byte, and policy mode tests) and `crates/zasp-core/tests/path_properties.rs` (4,000+ randomized safe-filename POSIX/Windows cases + non-user-controlled paths).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=89` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`), `g1_detection` PASS, `g4_privacy` PASS, `g5_parity` PASS (`mismatches=0`). Direct corpus runs: `path_traversal` dev `35/35` (`100.0%`, `fp=0/15`), parity `checked=50 mismatches=0`.
 
 ## M0 Honesty Proofs
 
