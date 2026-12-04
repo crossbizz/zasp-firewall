@@ -124,6 +124,8 @@ pub struct ActorInfo {
     pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
 }
 
 /// AI model boundary metadata attached to LLM guardrail detection events.

@@ -131,7 +131,8 @@ def check_sink(
                 ctx.method,
                 ctx.route,
                 ctx.request_id,
-                runtime.config.zasp_token,
+                agent_id=ctx.agent_id,
+                token=runtime.config.zasp_token,
             )
             runtime.notify_reporter()
 
@@ -150,17 +151,25 @@ def _log_detection(
     method: str,
     route: str,
     request_id: str,
+    *,
+    agent_id: str | None = None,
     token: str | None = None,
 ) -> None:
-    label = "BLOCKED" if action == "block" else "MONITORED"
-    inp_desc = ""
+    from zasp_firewall.ux import capture_app_callsite, format_detection_line
+
+    inp_src: str | None = None
     if isinstance(input_source, dict):
         src = input_source.get("source", "unknown")
         path = input_source.get("path", "unknown")
-        inp_desc = f" · input {src}.{path}"
-    route_desc = f"{method} {route}".strip() or "unknown"
-    log_safe(
-        logging.WARNING,
-        f"zasp-firewall {label} {rule_id} · {route_desc}{inp_desc} · {request_id}",
-        token=token,
+        inp_src = f"{src}.{path}"
+    line = format_detection_line(
+        action=action,
+        rule_id=rule_id,
+        method=method,
+        route=route,
+        input_source=inp_src,
+        callsite=capture_app_callsite(),
+        request_id=request_id,
+        agent_id=agent_id,
     )
+    log_safe(logging.WARNING, line, token=token)

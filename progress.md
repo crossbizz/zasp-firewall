@@ -11,7 +11,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
-- **M6. Reporting and developer experience**: IN_PROGRESS (3 / 5 implementable tasks completed; Task 6.2 private sensor ingest adapter & Task 6.6 BLOCKED on owner spec / human checklist)
+- **M6. Reporting and developer experience**: IN_PROGRESS (4 / 5 implementable tasks completed; Task 6.2 private sensor ingest adapter & Task 6.6 BLOCKED on owner spec / human checklist)
 - **M7–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -527,6 +527,20 @@ A fresh session can resume directly from the first unfinished task below.
     - Exposed `"heartbeats"` list in `tools/mock_zasp/handler.py` `GET /_mock/state` and strengthened Gate 6 validation in `e2e/standalone/exporters_probe.py`.
   - Integration tests (`packages/python/tests/test_heartbeat_inventory.py`, 2 tests; `packages/node/test/heartbeat-inventory.test.mjs`, 2 tests) verifying dropped-event overflow reporting (`events_dropped >= 4`), circuit-broken hook reporting (`disabled_errors` + `reason`), unsupported driver version reporting (`unsupported_version` + `supported_range`), OpenAI/Anthropic/Bedrock + MCP inventory sanitization, periodic background delivery, zero schema violations, and zero canary/token leakage.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=252`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct `e2e/standalone/run.py`: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
+
+### Task 6.4 — Start-up line, detection line, default 403 body, `on_block`, `set_user`, `set_agent`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Shared UX formatting & blocked-response helpers in Python (`ux.py`) and Node (`ux.ts`)**:
+    - Exact start-up banner matching `docs/implementation-plan.md` §2.4: `zasp-firewall <version> active · mode=<mode> · hooks: <hooks> · zasp: not configured (findings in this log)` (or `zasp: <url-host>` when configured, never logging `ZASP_TOKEN`).
+    - Exact one-line detection log: `zasp-firewall BLOCKED|MONITORED|REDACTED <rule_id> · <METHOD> <route> · input <source> · <file>:<line> · <request_id>` (plus ` · agent <agent_id>` when present), capturing non-internal app callsite `<file>:<line>` across both classic sinks (`fail_open.py`/`fail-open.ts`) and LLM guardrails (`guardrail_scan.py`/`guardrail-scan.ts`) with zero raw payload or token content.
+    - Exact default `403` JSON body `{"error": "request_blocked", "request_id": "<id>"}` (never leaking `rule_id`) plus full `on_block` / `onBlock` customization supporting custom status, JSON body, and response headers across ALL six web middlewares (ASGI/FastAPI, WSGI/Flask, Django, Express, Fastify, Next.js App Router & Pages Router) with fail-open fallback to the default `403` if a user handler throws.
+  - **`set_user` / `setUser` & `set_agent` / `setAgent` correlation**:
+    - Added optional `agent_id` to `ActorInfo` in `crates/zasp-core/src/event.rs` (rebuilt PyO3 & WASM bindings) and wired `to_actor_json()` / `toWireActor()` so every detection event (classic + AI + MCP) includes `agent_id`.
+    - Added incoming `X-Zasp-Agent-Id` header extraction in Python (`context.py`) and Node (`context.ts`, `nextjs/handlers.ts`) and fail-open outgoing `X-Zasp-Agent-Id` header propagation on outbound HTTP requests (`network_hook.py` `HTTPConnection.request`, `hooks/fetch.ts` `globalThis.fetch`).
+  - Snapshot tests (`packages/python/tests/test_ux_snapshots.py`, 4 tests; `packages/node/test/ux-snapshots.test.mjs`, 4 tests) verifying every banner, detection line, 403 body, `on_block` header/fail-open behavior, and `set_user`/`set_agent` header propagation + event emission.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=260`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

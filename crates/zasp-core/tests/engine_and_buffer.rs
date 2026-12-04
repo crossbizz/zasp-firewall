@@ -186,6 +186,7 @@ fn event_metadata_only_never_includes_evidence_or_raw_payload() {
             user_id: Some("usr_42".to_string()),
             role: Some("guest".to_string()),
             tenant_id: None,
+            agent_id: None,
         }),
     );
 

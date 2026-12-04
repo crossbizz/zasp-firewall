@@ -10,12 +10,14 @@ import {
   checkHookCompatibility,
 } from "../hooks/compatibility.js";
 import { getRuntime } from "../runtime.js";
+import { resolveBlockedResponse } from "../ux.js";
 
 const EXPRESS_HOOKED = Symbol.for("zasp.firewall.express.hooked.v1");
 const ERROR_MW_ATTACHED = Symbol.for("zasp.firewall.express.errorMw.v1");
 
 interface ExpressResponseLike {
   headersSent?: boolean;
+  setHeader?: (name: string, value: string) => unknown;
   status: (code: number) => ExpressResponseLike;
   json: (body: unknown) => unknown;
 }
@@ -42,35 +44,20 @@ function sendBlockedResponse(
     return;
   }
   const requestId = err.requestId ?? ctx?.requestId ?? "req_unknown";
-  let status = 403;
-  let body: Record<string, unknown> = {
-    error: "request_blocked",
-    request_id: requestId,
-  };
-
-  const customHandler = getRuntime().blockHandler;
-  if (customHandler) {
-    try {
-      const result = customHandler({
-        requestId,
-        route: ctx?.resolvedRoute() ?? "",
-        method: ctx?.method ?? "",
-      });
-      if (result && typeof result === "object" && !Array.isArray(result)) {
-        const obj = result as Record<string, unknown>;
-        if (typeof obj.status === "number" && obj.body && typeof obj.body === "object") {
-          status = obj.status;
-          body = obj.body as Record<string, unknown>;
-        } else {
-          body = obj;
-        }
+  const resolved = resolveBlockedResponse(
+    requestId,
+    ctx?.resolvedRoute() ?? "",
+    ctx?.method ?? "",
+    getRuntime().blockHandler,
+  );
+  if (typeof res.setHeader === "function") {
+    for (const [k, v] of Object.entries(resolved.headers)) {
+      if (k.toLowerCase() !== "content-type") {
+        res.setHeader(k, v);
       }
-    } catch {
-      // Fall back to default 403 payload if user handler fails.
     }
   }
-
-  res.status(status).json(body);
+  res.status(resolved.status).json(resolved.body);
 }
 
 export function zaspExpressMiddleware() {

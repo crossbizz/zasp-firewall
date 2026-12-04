@@ -448,25 +448,23 @@ class FirewallRuntime:
             reporter.stop(flush=flush)
 
     def log_startup(self) -> None:
-        hooks_str = ", ".join(self.active_hooks) if self.active_hooks else "none"
+        from zasp_firewall.ux import format_startup_line
+
         unsupported = [
             f"{h['package']}@{h['version']}"
             for h in self.get_hook_statuses()
             if h["state"] == "unsupported_version"
         ]
-        unsupported_suffix = f" · unsupported: {', '.join(unsupported)}" if unsupported else ""
-        zasp_status = (
-            "configured"
-            if (self.config.zasp_url and self.config.zasp_token)
-            else "not configured (findings in this log)"
-        )
         mode_str = "off" if self.is_kill_switched() else self.effective_mode
-        log_safe(
-            logging.INFO,
-            f"zasp-firewall 0.1.0 active · mode={mode_str} · "
-            f"hooks: {hooks_str}{unsupported_suffix} · zasp: {zasp_status}",
-            token=self.config.zasp_token,
+        line = format_startup_line(
+            version="0.1.0",
+            mode=mode_str,
+            hooks=self.active_hooks,
+            zasp_url=self.config.zasp_url,
+            zasp_token=self.config.zasp_token,
+            unsupported=unsupported,
         )
+        log_safe(logging.INFO, line, token=self.config.zasp_token)
 
 
 _RUNTIME = FirewallRuntime()

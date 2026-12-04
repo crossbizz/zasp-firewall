@@ -8,6 +8,7 @@ import {
 import { FirewallBlockedError } from "./errors.js";
 import { getFaultInjector, isFirewallBlockedError } from "./fail-open.js";
 import { getRuntime } from "./runtime.js";
+import { captureAppCallsite, formatDetectionLine } from "./ux.js";
 import type { CoreVerdict, StreamChunkResult, WasmStreamScanner } from "./wasm.js";
 
 export type GuardrailDirection = "input" | "output" | "tool_result";
@@ -97,16 +98,32 @@ export function scanText(params: ScanTextParams): ScanTextOutcome {
 
   runtime.recordHookSuccess(params.sinkPackage);
   const ruleId = verdict.rule_id ?? "unknown";
+  runtime.stats.recordSinkCheck({
+    sinkKind: "llm",
+    checked: true,
+    detected:
+      verdict.action === "block" ||
+      verdict.action === "redact" ||
+      verdict.action === "monitor",
+    blocked: verdict.action === "block",
+    latencyUs: elapsedMs * 1000,
+  });
   if (
     verdict.action === "block" ||
     verdict.action === "redact" ||
     verdict.action === "monitor"
   ) {
-    logSafe(
-      "warn",
-      `zasp-firewall ${verdict.action.toUpperCase()} ${ruleId} · llm:${params.provider ?? params.sinkPackage} (${params.direction}) · ${requestId}`,
-      runtime.config.zaspToken,
-    );
+    const line = formatDetectionLine({
+      action: verdict.action,
+      ruleId,
+      method: ctx?.method,
+      route: ctx?.resolvedRoute() || `llm:${params.provider ?? params.sinkPackage}`,
+      inputSource: `llm.${params.direction}`,
+      callsite: captureAppCallsite(),
+      requestId,
+      agentId: ctx?.agentId,
+    });
+    logSafe("warn", line, runtime.config.zaspToken);
     runtime.notifyReporter();
   }
 

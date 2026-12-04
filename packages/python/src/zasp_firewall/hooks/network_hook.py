@@ -171,6 +171,26 @@ def _install_http_redirect_hooks() -> None:
                 payload=full_url,
                 dialect="http",
             )
+        if ctx is not None and ctx.agent_id:
+            try:
+                args_list = list(args)
+                if len(args_list) >= 2 and isinstance(args_list[1], dict):
+                    hdrs = dict(args_list[1])
+                    if not any(k.lower() == "x-zasp-agent-id" for k in hdrs):
+                        hdrs["X-Zasp-Agent-Id"] = ctx.agent_id
+                    args_list[1] = hdrs
+                    args = tuple(args_list)
+                elif "headers" in kwargs and isinstance(kwargs["headers"], dict):
+                    hdrs = dict(kwargs["headers"])
+                    if not any(k.lower() == "x-zasp-agent-id" for k in hdrs):
+                        hdrs["X-Zasp-Agent-Id"] = ctx.agent_id
+                    kwargs = dict(kwargs)
+                    kwargs["headers"] = hdrs
+                elif len(args_list) < 2:
+                    kwargs = dict(kwargs)
+                    kwargs["headers"] = {"X-Zasp-Agent-Id": ctx.agent_id}
+            except Exception:
+                pass
         target = getattr(http.client.HTTPConnection, "_zasp_orig_request", orig_request)
         return target(self, method, url, *args, **kwargs)
 

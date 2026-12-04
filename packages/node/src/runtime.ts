@@ -32,6 +32,7 @@ import {
   sha256Text,
 } from "./policy-watcher.js";
 import { EventReporter } from "./reporter.js";
+import { formatStartupLine } from "./ux.js";
 import { type CoreEventBatch, WasmCoreEngine } from "./wasm.js";
 
 export type BlockHandler = (context: {
@@ -448,28 +449,24 @@ export class FirewallRuntime {
   }
 
   public logStartup(): void {
-    const hooks = this.activeHooks.length > 0 ? this.activeHooks.join(", ") : "none";
     const statuses = this.getHookStatuses();
     const unsupported = statuses
       .filter((h) => h.state === "unsupported_version")
       .map((h) => `${h.package}@${h.version}`);
-    const unsupportedSuffix =
-      unsupported.length > 0 ? ` · unsupported: ${unsupported.join(", ")}` : "";
     const bypassed = statuses
       .filter((h) => h.state === "bypassed")
       .map((h) => `${h.package}@${h.version}`);
-    const bypassedSuffix =
-      bypassed.length > 0 ? ` · bypassed: ${bypassed.join(", ")}` : "";
-    const zasp =
-      this.config.zaspUrl && this.config.zaspToken
-        ? "configured"
-        : "not configured (findings in this log)";
     const modeStr = this.isKillSwitched() ? "off" : this.effectiveMode;
-    logSafe(
-      "info",
-      `zasp-firewall 0.1.0 active · mode=${modeStr} · hooks: ${hooks}${unsupportedSuffix}${bypassedSuffix} · zasp: ${zasp}`,
-      this.config.zaspToken,
-    );
+    const line = formatStartupLine({
+      version: "0.1.0",
+      mode: modeStr,
+      hooks: this.activeHooks,
+      zaspUrl: this.config.zaspUrl,
+      zaspToken: this.config.zaspToken,
+      unsupported,
+      bypassed,
+    });
+    logSafe("info", line, this.config.zaspToken);
   }
 }
 

@@ -11,6 +11,7 @@ import {
   checkHookCompatibility,
 } from "../hooks/compatibility.js";
 import { getRuntime } from "../runtime.js";
+import { resolveBlockedResponse } from "../ux.js";
 
 const FASTIFY_INSTANCE_HOOKED = Symbol.for("zasp.firewall.fastify.instance.v1");
 const FASTIFY_FACTORY_HOOKED = Symbol.for("zasp.firewall.fastify.factory.v1");
@@ -18,6 +19,7 @@ const FASTIFY_CHANNEL_SUBSCRIBED = Symbol.for("zasp.firewall.fastify.channel.v1"
 
 interface FastifyReplyLike {
   sent?: boolean;
+  header?: (name: string, value: string) => FastifyReplyLike;
   code: (statusCode: number) => FastifyReplyLike;
   send: (payload: unknown) => unknown;
 }
@@ -42,41 +44,6 @@ interface FastifyInstanceLike {
   [FASTIFY_INSTANCE_HOOKED]?: boolean;
 }
 
-function buildBlockedReply(
-  err: { requestId?: string },
-  ctx: RequestContext | undefined,
-): { status: number; body: Record<string, unknown> } {
-  const requestId = err.requestId ?? ctx?.requestId ?? "req_unknown";
-  let status = 403;
-  let body: Record<string, unknown> = {
-    error: "request_blocked",
-    request_id: requestId,
-  };
-
-  const customHandler = getRuntime().blockHandler;
-  if (customHandler) {
-    try {
-      const result = customHandler({
-        requestId,
-        route: ctx?.resolvedRoute() ?? "",
-        method: ctx?.method ?? "",
-      });
-      if (result && typeof result === "object" && !Array.isArray(result)) {
-        const obj = result as Record<string, unknown>;
-        if (typeof obj.status === "number" && obj.body && typeof obj.body === "object") {
-          status = obj.status;
-          body = obj.body as Record<string, unknown>;
-        } else {
-          body = obj;
-        }
-      }
-    } catch {
-      // Fall back to default 403 response if user onBlock fails.
-    }
-  }
-  return { status, body };
-}
-
 function wrapErrorHandler(fallback?: FastifyErrorHandler): FastifyErrorHandler {
   return function zaspFastifyErrorHandler(
     this: unknown,
@@ -85,8 +52,22 @@ function wrapErrorHandler(fallback?: FastifyErrorHandler): FastifyErrorHandler {
     reply: FastifyReplyLike,
   ): unknown {
     if (isFirewallBlockedError(error)) {
-      const { status, body } = buildBlockedReply(error, getRequestContext());
-      return reply.code(status).send(body);
+      const ctx = getRequestContext();
+      const requestId = error.requestId ?? ctx?.requestId ?? "req_unknown";
+      const resolved = resolveBlockedResponse(
+        requestId,
+        ctx?.resolvedRoute() ?? "",
+        ctx?.method ?? "",
+        getRuntime().blockHandler,
+      );
+      if (typeof reply.header === "function") {
+        for (const [k, v] of Object.entries(resolved.headers)) {
+          if (k.toLowerCase() !== "content-type") {
+            reply.header(k, v);
+          }
+        }
+      }
+      return reply.code(resolved.status).send(resolved.body);
     }
     if (typeof fallback === "function") {
       return fallback.call(this, error, request, reply);

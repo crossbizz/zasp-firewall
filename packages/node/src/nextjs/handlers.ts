@@ -7,6 +7,7 @@ import { isFirewallBlockedError } from "../fail-open.js";
 import { checkHookCompatibility } from "../hooks/compatibility.js";
 import { protect } from "../index.js";
 import { getRuntime } from "../runtime.js";
+import { resolveBlockedResponse } from "../ux.js";
 import type { WireInput } from "../wasm.js";
 import {
   type DetectNextBypassOptions,
@@ -66,6 +67,7 @@ export interface WithZaspPagesApiOptions {
 interface BlockedResponsePayload {
   status: number;
   body: Record<string, unknown>;
+  headers: Record<string, string>;
 }
 
 function buildBlockedPayload(
@@ -73,34 +75,12 @@ function buildBlockedPayload(
   route: string,
   method: string,
 ): BlockedResponsePayload {
-  let status = 403;
-  let body: Record<string, unknown> = {
-    error: "request_blocked",
-    request_id: requestId,
-  };
-
-  const customHandler = getRuntime().blockHandler;
-  if (customHandler) {
-    try {
-      const result = customHandler({ requestId, route, method });
-      if (result && typeof result === "object" && !Array.isArray(result)) {
-        const obj = result as Record<string, unknown>;
-        if (
-          typeof obj.status === "number" &&
-          obj.body &&
-          typeof obj.body === "object"
-        ) {
-          status = obj.status;
-          body = obj.body as Record<string, unknown>;
-        } else {
-          body = obj;
-        }
-      }
-    } catch {
-      // Fall back to default 403 payload if user onBlock handler throws.
-    }
-  }
-  return { status, body };
+  return resolveBlockedResponse(
+    requestId,
+    route,
+    method,
+    getRuntime().blockHandler,
+  );
 }
 
 function createInputCollector(): {
@@ -192,6 +172,7 @@ async function extractWebRequestContext(
 
   let clientIp: string | undefined;
   let userAgent: string | undefined;
+  let agentId: string | undefined;
   let contentType = "";
   try {
     request.headers.forEach((rawVal, rawKey) => {
@@ -200,6 +181,12 @@ async function extractWebRequestContext(
         contentType = rawVal.toLowerCase();
       } else if (key === "user-agent") {
         userAgent = rawVal;
+      } else if (key === "x-zasp-agent-id") {
+        const cleaned = rawVal.trim();
+        if (cleaned) {
+          agentId = cleaned;
+        }
+        return;
       } else if (key === "x-forwarded-for" && !clientIp) {
         clientIp = rawVal.split(",")[0]?.trim();
       } else if (key === "x-real-ip" && !clientIp) {
@@ -251,13 +238,17 @@ async function extractWebRequestContext(
     }
   }
 
-  return new RequestContext({
+  const ctx = new RequestContext({
     method,
     route: pathname,
     clientIp,
     userAgent,
     inputs: collector.inputs,
   });
+  if (agentId) {
+    ctx.agentId = agentId;
+  }
+  return ctx;
 }
 
 /**
@@ -291,14 +282,17 @@ export function withZaspRoute<
     } catch (err) {
       if (isFirewallBlockedError(err)) {
         const requestId = err.requestId ?? ctx.requestId;
-        const { status, body } = buildBlockedPayload(
+        const { status, body, headers } = buildBlockedPayload(
           requestId,
           ctx.resolvedRoute(),
           ctx.method,
         );
         return new Response(JSON.stringify(body), {
           status,
-          headers: { "content-type": "application/json; charset=utf-8" },
+          headers: {
+            ...headers,
+            "content-type": "application/json; charset=utf-8",
+          },
         });
       }
       throw err;
@@ -314,11 +308,16 @@ function sendPagesBlockedResponse(
   if (res.headersSent) {
     return;
   }
-  const { status, body } = buildBlockedPayload(
+  const { status, body, headers } = buildBlockedPayload(
     requestId,
     ctx.resolvedRoute(),
     ctx.method,
   );
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() !== "content-type") {
+      res.setHeader?.(k, v);
+    }
+  }
   if (typeof res.status === "function" && typeof res.json === "function") {
     const nextRes = res.status(status);
     if (typeof nextRes.json === "function") {

@@ -25,26 +25,18 @@ WSGIApp = Callable[[dict[str, Any], StartResponse], Iterable[bytes]]
 def build_blocked_response_parts(
     exc: FirewallBlockedError,
     ctx: RequestContext,
-) -> tuple[int, bytes]:
-    """Build `(status_code, json_bytes)` honoring `on_block` without ever leaking `rule_id`."""
+) -> tuple[int, bytes, dict[str, str]]:
+    """Build `(status_code, json_bytes, extra_headers)` honoring `on_block`."""
+    from zasp_firewall.ux import resolve_blocked_response
+
     request_id = exc.request_id or ctx.request_id
-    status = 403
-    body_obj: dict[str, Any] = {"error": "request_blocked", "request_id": request_id}
-
-    handler = get_runtime().block_handler
-    if handler is not None:
-        try:
-            custom = handler({"request_id": request_id, "route": ctx.route, "method": ctx.method})
-            if isinstance(custom, dict):
-                body_obj = custom
-            elif isinstance(custom, tuple) and len(custom) == 2:
-                status = int(custom[0])
-                if isinstance(custom[1], dict):
-                    body_obj = custom[1]
-        except Exception:
-            pass
-
-    return status, json.dumps(body_obj).encode("utf-8")
+    status, body_obj, extra_headers = resolve_blocked_response(
+        request_id=request_id,
+        route=ctx.route,
+        method=ctx.method,
+        handler=get_runtime().block_handler,
+    )
+    return status, json.dumps(body_obj).encode("utf-8"), extra_headers
 
 
 def build_context_from_wsgi_environ(environ: dict[str, Any]) -> RequestContext:
@@ -124,15 +116,16 @@ class ZaspWSGIFirewallMiddleware:
         except FirewallBlockedError as exc:
             if response_started:
                 return [b""]
-            status_code, body_bytes = build_blocked_response_parts(exc, ctx)
+            status_code, body_bytes, extra_headers = build_blocked_response_parts(exc, ctx)
             status_text = f"{status_code} Forbidden" if status_code == 403 else str(status_code)
-            start_response(
-                status_text,
-                [
-                    ("Content-Type", "application/json"),
-                    ("Content-Length", str(len(body_bytes))),
-                ],
-            )
+            resp_headers = [
+                ("Content-Type", "application/json"),
+                ("Content-Length", str(len(body_bytes))),
+            ]
+            for hk, hv in extra_headers.items():
+                if hk.lower() not in {"content-type", "content-length"}:
+                    resp_headers.append((hk, hv))
+            start_response(status_text, resp_headers)
             return [body_bytes]
         finally:
             reset_request_context(token)
