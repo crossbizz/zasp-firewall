@@ -78,6 +78,7 @@ interface MutableSinkBucket {
   detected: number;
   blocked: number;
   latencies: number[];
+  latencyCursor: number;
 }
 
 function percentile(sorted: number[], pct: number): number {
@@ -108,10 +109,26 @@ export class SinkStatsTracker {
     blocked?: boolean;
     latencyUs?: number;
   }): void {
-    const kind = (params.sinkKind || "unknown").trim().toLowerCase();
+    const rawKind = params.sinkKind;
+    const kind =
+      rawKind === "sql" ||
+      rawKind === "shell" ||
+      rawKind === "path" ||
+      rawKind === "ssrf" ||
+      rawKind === "llm" ||
+      rawKind === "mcp"
+        ? rawKind
+        : (rawKind || "unknown").trim().toLowerCase();
     let bucket = this.sinks.get(kind);
     if (!bucket) {
-      bucket = { calls: 0, checked: 0, detected: 0, blocked: 0, latencies: [] };
+      bucket = {
+        calls: 0,
+        checked: 0,
+        detected: 0,
+        blocked: 0,
+        latencies: [],
+        latencyCursor: 0,
+      };
       this.sinks.set(kind, bucket);
     }
     bucket.calls += 1;
@@ -125,10 +142,12 @@ export class SinkStatsTracker {
       bucket.blocked += 1;
     }
     if (typeof params.latencyUs === "number" && params.latencyUs >= 0) {
-      if (bucket.latencies.length >= MAX_LATENCY_SAMPLES_PER_SINK) {
-        bucket.latencies.shift();
+      if (bucket.latencies.length < MAX_LATENCY_SAMPLES_PER_SINK) {
+        bucket.latencies.push(params.latencyUs);
+      } else {
+        bucket.latencies[bucket.latencyCursor] = params.latencyUs;
+        bucket.latencyCursor = (bucket.latencyCursor + 1) % MAX_LATENCY_SAMPLES_PER_SINK;
       }
-      bucket.latencies.push(params.latencyUs);
     }
   }
 
