@@ -1,6 +1,7 @@
 //! Local `zasp-firewall.toml` policy parser and strict validator (zero I/O, panic-free).
 
 mod helpers;
+mod ingress;
 mod mcp;
 
 use crate::config::{
@@ -11,6 +12,7 @@ use helpers::{
     as_array, as_bool, as_f64, as_int, as_str, as_table, non_empty_str, parse_firewall_mode,
     parse_rule_mode, parse_rule_policy_table,
 };
+use ingress::apply_ingress_section;
 use mcp::apply_mcp_section;
 use std::fmt;
 
@@ -72,6 +74,9 @@ pub fn parse_policy_toml_with_fallback_mode(
                 | "exceptions"
                 | "overrides"
                 | "mcp"
+                | "ingress"
+                | "access"
+                | "blocked"
                 | "reporting"
                 | "limits"
         ) {
@@ -107,6 +112,15 @@ pub fn parse_policy_toml_with_fallback_mode(
     }
     if let Some(val) = root.get("mcp") {
         apply_mcp_section(&mut cfg, as_table(val, "[mcp]")?)?;
+    }
+    if let Some(val) = root.get("ingress") {
+        apply_ingress_section(&mut cfg, as_table(val, "[ingress]")?, "ingress")?;
+    }
+    if let Some(val) = root.get("access") {
+        apply_ingress_section(&mut cfg, as_table(val, "[access]")?, "access")?;
+    }
+    if let Some(val) = root.get("blocked") {
+        apply_ingress_section(&mut cfg, as_table(val, "[blocked]")?, "blocked")?;
     }
     if let Some(val) = root.get("reporting") {
         apply_reporting_section(&mut cfg, as_table(val, "[reporting]")?)?;

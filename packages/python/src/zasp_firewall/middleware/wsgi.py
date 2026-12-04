@@ -112,6 +112,9 @@ class ZaspWSGIFirewallMiddleware:
         get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
+            from zasp_firewall.ingress import check_ingress_access
+
+            check_ingress_access(ctx, "flask")
             return self.app(environ, _tracking_start_response)
         except FirewallBlockedError as exc:
             if response_started:

@@ -63,6 +63,9 @@ class ZaspASGIFirewallMiddleware:
         get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
+            from zasp_firewall.ingress import check_ingress_access
+
+            check_ingress_access(ctx, "fastapi")
             await self.app(scope, replay_receive, tracking_send)
         except FirewallBlockedError as exc:
             if response_started:

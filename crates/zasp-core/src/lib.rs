@@ -13,6 +13,7 @@ pub mod engine;
 pub mod event;
 pub mod guardrails;
 pub mod hash;
+pub mod ingress;
 pub mod input;
 pub mod ip_classify;
 pub mod matcher;
@@ -31,6 +32,9 @@ pub use event::{
     AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo,
 };
 pub use guardrails::{ScanDirection, ScanTextRequest, StreamChunkResult, StreamScanner};
+pub use ingress::{
+    IngressCheckRequest, IngressConfig, RULE_BLOCKED_BOT, RULE_BLOCKED_IP, RULE_BLOCKED_USER,
+};
 pub use input::{InputEntry, InputSet, InputSource};
 pub use mcp::{
     McpConfig, McpEvaluationOutcome, McpListToolsOutcome, McpToolListDecision, McpToolListItem,

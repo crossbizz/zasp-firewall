@@ -229,6 +229,7 @@ pub enum ConfigError {
     InvalidHeartbeatInterval,
     InvalidPayloadScanBudget,
     InvalidMlThreshold,
+    InvalidIngressPolicy(String),
 }
 
 impl fmt::Display for ConfigError {
@@ -242,6 +243,7 @@ impl fmt::Display for ConfigError {
             Self::InvalidMlThreshold => {
                 write!(f, "ml_injection_threshold_bps must be in 1..=10000")
             }
+            Self::InvalidIngressPolicy(msg) => write!(f, "invalid ingress policy: {msg}"),
         }
     }
 }
@@ -267,6 +269,10 @@ pub struct Config {
     pub overrides: Vec<PolicyOverride>,
     #[serde(default)]
     pub mcp: crate::mcp::McpConfig,
+    #[serde(default)]
+    pub ingress: crate::ingress::IngressConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<crate::ingress::LegacyBlockedConfig>,
     #[serde(default)]
     pub reporting: ReportingConfig,
     #[serde(default = "default_buffer_capacity")]
@@ -316,6 +322,8 @@ impl Default for Config {
             rules,
             overrides: Vec::new(),
             mcp: crate::mcp::McpConfig::default(),
+            ingress: crate::ingress::IngressConfig::default(),
+            blocked: None,
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
             check_deadline_ms: DEFAULT_CHECK_DEADLINE_MS,
@@ -329,8 +337,11 @@ impl Default for Config {
 impl Config {
     /// Parse and validate a `zasp.firewall.config/v1` JSON document.
     pub fn from_json(raw: &str) -> Result<Self, ConfigError> {
-        let cfg: Self =
+        let mut cfg: Self =
             serde_json::from_str(raw).map_err(|err| ConfigError::InvalidJson(err.to_string()))?;
+        if let Some(legacy) = cfg.blocked.take() {
+            cfg.ingress.merge_legacy_blocked(&legacy);
+        }
         cfg.validate()?;
         Ok(cfg)
     }
@@ -352,6 +363,9 @@ impl Config {
         if self.ml_injection_threshold_bps == 0 || self.ml_injection_threshold_bps > 10_000 {
             return Err(ConfigError::InvalidMlThreshold);
         }
+        self.ingress
+            .validate()
+            .map_err(ConfigError::InvalidIngressPolicy)?;
         Ok(())
     }
 

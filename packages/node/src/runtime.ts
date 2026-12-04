@@ -75,6 +75,7 @@ export class FirewallRuntime {
   public policyLastError: string | undefined;
   public policyErrorCount = 0;
   public policyReloadCount = 0;
+  public hasIngressRules = false;
   public reportingFilePath: string | undefined = this.config.logFile;
   public heartbeatSeconds = 60;
   private killSwitchActive = this.config.disabled || this.config.mode === "off";
@@ -110,6 +111,7 @@ export class FirewallRuntime {
     this.effectiveMode = this.killSwitchActive ? "off" : this.config.mode;
     this.policySource = "defaults";
     this.policyLastError = undefined;
+    this.hasIngressRules = false;
     this.reportingFilePath = this.config.logFile;
     this.heartbeatSeconds = 60;
     this.cachedExporterKey = "";
@@ -129,6 +131,7 @@ export class FirewallRuntime {
     const derived = deriveStateFromConfigObject(parsed, this.config);
     this.killSwitchActive = derived.killSwitchActive;
     this.effectiveMode = derived.effectiveMode;
+    this.hasIngressRules = derived.hasIngressRules;
     if (derived.checkDeadlineMs !== undefined) {
       this.checkDeadlineMs = derived.checkDeadlineMs;
     }

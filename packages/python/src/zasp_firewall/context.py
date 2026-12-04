@@ -51,6 +51,7 @@ class RequestContext:
     method: str = ""
     route: str = ""
     client_ip: str | None = None
+    forwarded_for: str | None = None
     user_agent: str | None = None
     user_id: str | None = None
     user_role: str | None = None
@@ -124,6 +125,10 @@ class RequestContext:
             val = raw_v.decode("latin1")
             if key == "user-agent":
                 self.user_agent = val
+                continue
+            if key == "x-forwarded-for":
+                self.forwarded_for = val
+                self.add_input("header", key, val)
                 continue
             if key == "x-zasp-agent-id":
                 cleaned = val.strip()

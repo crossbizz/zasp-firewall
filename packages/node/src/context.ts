@@ -50,6 +50,7 @@ export interface RequestContextInit {
   method?: string;
   route?: string;
   clientIp?: string;
+  forwardedFor?: string;
   userAgent?: string;
   inputs?: WireInput[];
   req?: IncomingRequestLike;
@@ -60,6 +61,7 @@ export class RequestContext {
   public method: string;
   public route: string;
   public clientIp: string | undefined;
+  public forwardedFor: string | undefined;
   public userAgent: string | undefined;
   public userId: string | undefined;
   public userRole: string | undefined;
@@ -75,9 +77,11 @@ export class RequestContext {
     this.route = init.route ?? extractRoute(init.req) ?? "";
     this.clientIp =
       init.clientIp ??
-      init.req?.ip ??
       init.req?.socket?.remoteAddress ??
-      init.req?.raw?.socket?.remoteAddress;
+      init.req?.raw?.socket?.remoteAddress ??
+      init.req?.ip;
+    const rawXff = init.forwardedFor ?? init.req?.headers?.["x-forwarded-for"];
+    this.forwardedFor = Array.isArray(rawXff) ? rawXff.join(", ") : rawXff;
     const ua = init.userAgent ?? init.req?.headers?.["user-agent"];
     this.userAgent = Array.isArray(ua) ? ua[0] : ua;
     const rawAgent = init.req?.headers?.["x-zasp-agent-id"];

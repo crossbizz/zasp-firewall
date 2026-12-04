@@ -124,6 +124,21 @@ export interface McpListToolsOutcome {
   decisions: McpToolListDecision[];
 }
 
+export interface WireIngressCheckRequest {
+  client_ip?: string;
+  forwarded_for?: string;
+  user_agent?: string;
+  user_id?: string;
+  route?: string;
+  method?: string;
+  service?: string;
+  sink_package?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
 export interface CoreVerdict {
   action: "allow" | "monitor" | "redact" | "block";
   rule_id?: string;

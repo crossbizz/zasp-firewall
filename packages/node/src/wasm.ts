@@ -8,6 +8,7 @@ import type {
   McpListToolsOutcome,
   StreamChunkResult,
   WireCheckRequest,
+  WireIngressCheckRequest,
   WireMcpToolListRequest,
   WireMcpToolRequest,
   WireMlScoreRequest,
@@ -22,6 +23,7 @@ export type {
   StreamChunkResult,
   WireActorInfo,
   WireCheckRequest,
+  WireIngressCheckRequest,
   WireInput,
   WireMcpToolListItem,
   WireMcpToolListRequest,
@@ -63,6 +65,8 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_authorize_mcp_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_eval_mcp_list_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_eval_ml_score_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_has_ingress_rules(handle: number): number;
+  zasp_engine_check_ingress_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
   zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
   zasp_stream_finish(streamHandle: number): number;
@@ -431,6 +435,24 @@ export class WasmCoreEngine {
     withUtf8Buffer(this.exp, serialized, (ptr, len) =>
       this.exp.zasp_engine_eval_ml_score_json(this.handle, ptr, len),
     );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as CoreVerdict;
+  }
+
+  public hasIngressRules(): boolean {
+    this.ensureOpen();
+    return this.exp.zasp_engine_has_ingress_rules(this.handle) !== 0;
+  }
+
+  public checkIngress(request: WireIngressCheckRequest): CoreVerdict {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    const rc = withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_check_ingress_json(this.handle, ptr, len),
+    );
+    if (rc === 0 || rc < 0) {
+      return ALLOW_VERDICT;
+    }
     const raw = readLastResult(this.exp);
     return JSON.parse(raw) as CoreVerdict;
   }

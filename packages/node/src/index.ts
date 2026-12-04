@@ -9,6 +9,7 @@ import {
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { type FaultInjector, setFaultInjector } from "./fail-open.js";
+import { checkIngressAccess } from "./ingress/access.js";
 import { hookAnthropicModule } from "./hooks/anthropic.js";
 import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
@@ -152,6 +153,7 @@ export function setUser(id: string, role?: string): void {
   if (ctx) {
     ctx.userId = String(id);
     ctx.userRole = role !== undefined ? String(role) : undefined;
+    checkIngressAccess(ctx, "ingress", { userOnly: true });
   }
 }
 

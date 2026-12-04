@@ -3,6 +3,7 @@
 //! Type conversion and handle management ONLY; zero detection logic lives here.
 
 mod fast_bin;
+mod ingress;
 mod mcp;
 mod ml;
 mod policy;

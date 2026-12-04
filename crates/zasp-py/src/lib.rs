@@ -1,5 +1,6 @@
 //! Thin PyO3 bindings for `zasp-core` (type conversion only; zero detection logic).
 
+mod ingress;
 mod mcp;
 mod ml;
 
@@ -326,6 +327,14 @@ impl PyEngine {
 
     fn evaluate_ml_score_json(&self, request_json: &str) -> PyResult<String> {
         run_guarded(|| ml::evaluate_ml_score_json(&self.inner, request_json))
+    }
+
+    fn has_ingress_rules(&self) -> PyResult<bool> {
+        run_guarded(|| Ok(self.inner.has_ingress_rules()))
+    }
+
+    fn check_ingress_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| ingress::check_ingress_json(&self.inner, request_json))
     }
 
     fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {

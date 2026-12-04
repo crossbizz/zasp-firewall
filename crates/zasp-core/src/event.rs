@@ -22,6 +22,7 @@ pub enum EventCategory {
     PromptInjection,
     SensitiveData,
     Mcp,
+    Ingress,
 }
 
 /// Severity level enum matching `spec/events.v1.schema.json`.

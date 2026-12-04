@@ -11,6 +11,7 @@ import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
 } from "../hooks/compatibility.js";
+import { checkIngressAccess } from "../ingress/access.js";
 import {
   ZASP_BODY_PP_CHECKED,
   checkParsedObjectPrototypePollution,
@@ -102,6 +103,7 @@ export function attachFastifyHooks(instance: unknown): void {
     getRuntime().stats.recordRequest();
     runWithContext(ctx, () => {
       try {
+        checkIngressAccess(ctx, "fastify");
         checkRequestQueryPrototypePollution(ctx, "fastify", request.url);
       } catch (err) {
         if (isFirewallBlockedError(err)) {

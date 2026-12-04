@@ -42,6 +42,9 @@ def hook_django_base_handler(module: types.ModuleType) -> None:
             ctx = build_context_from_django_request(request)
             token = set_request_context(ctx)
             try:
+                from zasp_firewall.ingress import check_ingress_access
+
+                check_ingress_access(ctx, "django")
                 return target(self, request)
             except FirewallBlockedError as exc:
                 return make_django_blocked_response(exc, ctx)
@@ -62,6 +65,9 @@ def hook_django_base_handler(module: types.ModuleType) -> None:
             ctx = build_context_from_django_request(request)
             token = set_request_context(ctx)
             try:
+                from zasp_firewall.ingress import check_ingress_access
+
+                check_ingress_access(ctx, "django")
                 return await target(self, request)
             except FirewallBlockedError as exc:
                 return make_django_blocked_response(exc, ctx)

@@ -43,6 +43,7 @@ class FirewallRuntime:
         self.policy_last_error: str | None = None
         self.policy_error_count: int = 0
         self.policy_reload_count: int = 0
+        self.has_ingress_rules: bool = False
         self.reporting_file_path: str | None = self.config.log_file
         self.heartbeat_seconds: int = 60
         self._engine: Any = None
@@ -103,6 +104,7 @@ class FirewallRuntime:
         self.effective_mode = "off" if self._kill_switch_active else self.config.mode
         self.policy_source = "defaults"
         self.policy_last_error = None
+        self.has_ingress_rules = False
         self.reporting_file_path = self.config.log_file
         self.heartbeat_seconds = 60
         base_json = self.config.to_core_config_json()
@@ -152,6 +154,10 @@ class FirewallRuntime:
             self.reporting_file_path = (
                 str(fp) if isinstance(fp, str) and fp.strip() else self.config.log_file
             )
+        eng = self._engine
+        self.has_ingress_rules = bool(
+            eng is not None and hasattr(eng, "has_ingress_rules") and eng.has_ingress_rules()
+        )
 
     def swap_config_json(self, raw_json: str) -> int:
         """Validate and atomically swap a `config.v1` JSON bundle; rejects invalid configs."""

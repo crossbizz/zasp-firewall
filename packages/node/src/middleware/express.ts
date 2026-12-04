@@ -9,6 +9,7 @@ import {
   type HookCompatCheckOptions,
   checkHookCompatibility,
 } from "../hooks/compatibility.js";
+import { checkIngressAccess } from "../ingress/access.js";
 import {
   ZASP_BODY_PP_CHECKED,
   checkParsedObjectPrototypePollution,
@@ -135,6 +136,7 @@ export function zaspExpressMiddleware() {
     getRuntime().stats.recordRequest();
     runWithContext(ctx, () => {
       try {
+        checkIngressAccess(ctx, "express");
         checkRequestQueryPrototypePollution(ctx, "express", req.url);
         if (
           req.body !== undefined &&
@@ -294,6 +296,7 @@ export function hookExpressModule(
 
     return runWithContext(ctx, () => {
       try {
+        checkIngressAccess(ctx, "express");
         checkRequestQueryPrototypePollution(ctx, "express", req.url);
         if (
           req.body !== undefined &&

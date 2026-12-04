@@ -6,6 +6,7 @@ import {
 import { isFirewallBlockedError } from "../fail-open.js";
 import { checkHookCompatibility } from "../hooks/compatibility.js";
 import { protect } from "../index.js";
+import { checkIngressAccess } from "../ingress/access.js";
 import {
   checkParsedObjectPrototypePollution,
   checkRawBodyPrototypePollution,
@@ -183,6 +184,7 @@ async function extractWebRequestContext(
   }
 
   let clientIp: string | undefined;
+  let forwardedFor: string | undefined;
   let userAgent: string | undefined;
   let agentId: string | undefined;
   let contentType = "";
@@ -199,8 +201,11 @@ async function extractWebRequestContext(
           agentId = cleaned;
         }
         return;
-      } else if (key === "x-forwarded-for" && !clientIp) {
-        clientIp = rawVal.split(",")[0]?.trim();
+      } else if (key === "x-forwarded-for") {
+        forwardedFor = rawVal;
+        if (!clientIp) {
+          clientIp = rawVal.split(",")[0]?.trim();
+        }
       } else if (key === "x-real-ip" && !clientIp) {
         clientIp = rawVal.trim();
       }
@@ -256,6 +261,7 @@ async function extractWebRequestContext(
     method,
     route: pathname,
     clientIp,
+    forwardedFor,
     userAgent,
     inputs: collector.inputs,
   });
@@ -304,6 +310,7 @@ export function withZaspRoute<
     getRuntime().stats.recordRequest();
     try {
       return await runWithContext(ctx, () => {
+        checkIngressAccess(ctx, "next");
         checkRequestQueryPrototypePollution(ctx, "next", rawUrl);
         if (rawBody) {
           checkRawBodyPrototypePollution(ctx, "next", contentType, rawBody);
@@ -383,6 +390,7 @@ export function withZaspPagesApi<
     getRuntime().stats.recordRequest();
     try {
       return await runWithContext(ctx, () => {
+        checkIngressAccess(ctx, "next");
         checkRequestQueryPrototypePollution(ctx, "next", req.url);
         if (req.body !== undefined) {
           checkParsedObjectPrototypePollution(ctx, "next", req.body, "body");

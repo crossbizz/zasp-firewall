@@ -6,6 +6,7 @@ import { resolvePolicyFilePath } from "./policy-watcher.js";
 export interface DerivedConfigState {
   killSwitchActive: boolean;
   effectiveMode: FirewallMode;
+  hasIngressRules: boolean;
   checkDeadlineMs?: number;
   heartbeatSeconds?: number;
   reportingFilePath?: string;
@@ -41,9 +42,31 @@ export function deriveStateFromConfigObject(
     effectiveMode = defaultMode;
   }
 
+  let hasIngressRules = false;
+  if (!killSwitchActive) {
+    const ing = parsed.ingress;
+    if (ing && typeof ing === "object" && !Array.isArray(ing)) {
+      const obj = ing as Record<string, unknown>;
+      hasIngressRules =
+        (Array.isArray(obj.blocked_users) && obj.blocked_users.length > 0) ||
+        (Array.isArray(obj.blocked_ips) && obj.blocked_ips.length > 0) ||
+        (Array.isArray(obj.blocked_bots) && obj.blocked_bots.length > 0) ||
+        obj.block_known_scanners === true;
+    }
+    const blk = parsed.blocked;
+    if (!hasIngressRules && blk && typeof blk === "object" && !Array.isArray(blk)) {
+      const obj = blk as Record<string, unknown>;
+      hasIngressRules =
+        (Array.isArray(obj.user_ids) && obj.user_ids.length > 0) ||
+        (Array.isArray(obj.ip_cidrs) && obj.ip_cidrs.length > 0) ||
+        (Array.isArray(obj.bots) && obj.bots.length > 0);
+    }
+  }
+
   const out: DerivedConfigState = {
     killSwitchActive,
     effectiveMode,
+    hasIngressRules,
   };
   if (typeof parsed.check_deadline_ms === "number" && Number.isFinite(parsed.check_deadline_ms)) {
     out.checkDeadlineMs = Math.max(0, parsed.check_deadline_ms);

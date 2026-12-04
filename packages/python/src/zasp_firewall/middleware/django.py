@@ -103,6 +103,9 @@ class ZaspDjangoFirewallMiddleware:
         get_runtime().stats.record_request()
         token = set_request_context(ctx)
         try:
+            from zasp_firewall.ingress import check_ingress_access
+
+            check_ingress_access(ctx, "django")
             return self.get_response(request)
         except FirewallBlockedError as exc:
             return make_django_blocked_response(exc, ctx)
