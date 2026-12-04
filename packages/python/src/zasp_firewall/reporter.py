@@ -23,6 +23,7 @@ DEFAULT_TIMEOUT_S = 5.0
 DEFAULT_BASE_BACKOFF_S = 0.25
 DEFAULT_MAX_BACKOFF_S = 30.0
 DEFAULT_MAX_PENDING_BATCHES = 10
+DEFAULT_SHUTDOWN_TIMEOUT_S = 0.5
 
 
 def _env_flush_interval_s(default_s: float) -> float:
@@ -102,8 +103,9 @@ class EventReporter:
     def dropped_events(self) -> int:
         return self._dropped_events
 
-    def _active_exporter(self) -> Exporter | None:
-        return self._runtime.get_exporter(timeout_s=self._timeout_s)
+    def _active_exporter(self, *, timeout_s: float | None = None) -> Exporter | None:
+        effective_timeout = self._timeout_s if timeout_s is None else max(0.05, timeout_s)
+        return self._runtime.get_exporter(timeout_s=effective_timeout)
 
     def is_configured(self) -> bool:
         return self._active_exporter() is not None
@@ -131,26 +133,56 @@ class EventReporter:
                 self._atexit_registered = True
 
     def _atexit_stop(self) -> None:
-        self.stop(flush=False)
+        self.stop(flush=True, timeout_s=DEFAULT_SHUTDOWN_TIMEOUT_S)
 
     def notify(self) -> None:
         """Non-blocking wake signal safe to call from the request hot path."""
         self._wake.set()
 
-    def stop(self, *, flush: bool = False) -> None:
-        if flush and self.is_configured():
-            self.flush_once()
+    def stop(
+        self,
+        *,
+        flush: bool = False,
+        timeout_s: float = DEFAULT_SHUTDOWN_TIMEOUT_S,
+    ) -> None:
+        budget_s = max(0.02, min(float(timeout_s), 30.0))
+        deadline = time.monotonic() + budget_s
         self._stop.set()
         self._wake.set()
+
+        if flush and self.is_configured():
+            flush_margin = min(0.04, budget_s * 0.15)
+            flush_budget = max(0.02, deadline - time.monotonic() - flush_margin)
+            flush_thread = threading.Thread(
+                target=self._safe_flush_for_shutdown,
+                args=(flush_budget,),
+                name="zasp-firewall-shutdown-flush",
+                daemon=True,
+            )
+            flush_thread.start()
+            flush_thread.join(timeout=flush_budget)
+
         thread = self._thread
-        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
-            thread.join(timeout=1.5)
+        remaining = max(0.0, deadline - time.monotonic() - 0.01)
+        if (
+            thread is not None
+            and thread.is_alive()
+            and thread is not threading.current_thread()
+            and remaining > 0.0
+        ):
+            thread.join(timeout=remaining)
         with self._lock:
             self._thread = None
 
-    def flush_once(self) -> bool:
+    def _safe_flush_for_shutdown(self, timeout_s: float) -> None:
+        try:
+            self.flush_once(timeout_s=timeout_s)
+        except Exception:
+            return
+
+    def flush_once(self, *, timeout_s: float | None = None) -> bool:
         """Drain available batches and ship via active exporter."""
-        exporter = self._active_exporter()
+        exporter = self._active_exporter(timeout_s=timeout_s)
         if exporter is None:
             return False
         sent_any = False

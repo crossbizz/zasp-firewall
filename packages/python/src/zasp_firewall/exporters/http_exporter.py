@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+import os
 import urllib.error
 import urllib.request
 from typing import Any
@@ -24,6 +25,16 @@ def parse_retry_after(header_val: str | None, max_backoff_s: float) -> float | N
     except ValueError:
         return None
     return max(0.0, min(seconds, max_backoff_s))
+
+
+def _env_only_proxies() -> dict[str, str]:
+    """Read HTTP/HTTPS proxy settings from env only (avoids macOS `_scproxy` fork crashes)."""
+    proxies: dict[str, str] = {}
+    for scheme in ("http", "https"):
+        val = os.environ.get(f"{scheme}_proxy") or os.environ.get(f"{scheme.upper()}_PROXY")
+        if val:
+            proxies[scheme] = val
+    return proxies
 
 
 class FirewallHttpExporter:
@@ -73,8 +84,9 @@ class FirewallHttpExporter:
                 "User-Agent": self._user_agent,
             },
         )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler(_env_only_proxies()))
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout_s) as resp:
+            with opener.open(req, timeout=self._timeout_s) as resp:
                 if 200 <= resp.status < 300:
                     return ExportResult(status="ok", http_status=resp.status)
                 return ExportResult(status="retry", http_status=resp.status)

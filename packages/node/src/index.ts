@@ -176,3 +176,7 @@ export function onBlock(handler: BlockHandler | undefined): void {
 export function getBlockHandler(): BlockHandler | undefined {
   return getRuntime().blockHandler;
 }
+
+export async function shutdown(timeoutMs = 500): Promise<boolean> {
+  return getRuntime().shutdown(timeoutMs);
+}

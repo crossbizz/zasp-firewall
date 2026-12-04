@@ -12,7 +12,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7. Hardening and release**: IN_PROGRESS (2 / 6 tasks completed)
+- **M7. Hardening and release**: IN_PROGRESS (3 / 6 tasks completed)
 - **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -601,6 +601,21 @@ A fresh session can resume directly from the first unfinished task below.
   - Added compatibility verification test suite `tools/tests/test_compat_matrix.py` (4 tests, zero external deps) validating `.github/workflows/compat-matrix.yml` structure, triggers, every required runtime version (`3.10`–`3.13`, `18`–`24`), two-major framework/driver tracks, direct cross-check against Python & Node `HOOK_COMPATIBILITY_TABLE`, and local runtime verification (`Python 3.13.9`, `Node v22.23.1`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=285`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
+### Task 7.3 — Soak: 24 hours with 1% attack traffic; prefork, reload and shutdown tests
+- **Status**: COMPLETED (soak harness, 60s local soak, prefork/reload/shutdown tests green; full 24-hour continuous soak window recorded under `## Blocked` #7)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Bounded `<= 500 ms` shutdown flush & prefork hardening**:
+    - Python (`packages/python/src/zasp_firewall/{reporter,runtime,api,__init__}.py`, `exporters/http_exporter.py`): Added `zasp_firewall.shutdown(timeout_ms=500.0)` and updated `atexit` to flush pending events with a strict `<= 500 ms` deadline (bounds exporter timeout and flush/thread join so stalled servers never block exit). Hardened `_reset_after_fork()` with distinct child `instance_id`, fresh exporter cache, and clean buffer reset, and switched `FirewallHttpExporter` to `ProxyHandler(_env_only_proxies())` to eliminate macOS `_scproxy` CoreFoundation `SIGABRT` crashes after `os.fork()`.
+    - Node (`packages/node/src/{reporter,runtime,index}.ts`): Added `await shutdown(timeoutMs = 500)` stopping the policy watcher + reporter timer and racing a timeout-bounded flush against an `.unref()`-ed deadline timer so shutdown flushes all pending events when healthy and strictly completes in `<= 500 ms` when Zasp hangs.
+  - **Lifecycle test suites (`packages/python/tests/test_lifecycle_soak.py`, 5 tests; `packages/node/test/lifecycle-soak.test.mjs`, 3 tests)**: Verified real `os.fork()` prefork workers (3 workers blocking attacks, allowing benign traffic, flushing events with distinct `instance_id`s and zero deadlocks), live policy reloads (`block` ↔ `monitor` ↔ invalid TOML) under concurrent traffic, Python `atexit` flush on interpreter exit, and bounded `<= 500 ms` shutdown under both healthy and hanging TCP servers.
+  - **24-hour soak harness (`bench/soak.py`, default `--duration 86400`)**: Drives 99% benign + 1% attack traffic against protected Python FastAPI and Node Express apps connected to `MockZaspServer`, periodically sampling RSS MB, thread count, and open file descriptors.
+  - **60-second local soak result (`python bench/soak.py --duration 60 --sample-interval 10`)**: `passed=true`, `12,525` requests per app (`25,050` total, `208.7 req/s` per app):
+    - Python: `12,400` benign `200`, `0` errors, `125/125` attacks blocked (`403`), RSS `69.58 -> 80.39 MB` (`+10.81 MB`), threads `2 -> 2` (`0` delta), FDs `52 -> 52` (`0` delta), shutdown `178.03 ms`.
+    - Node: `12,400` benign `200`, `0` errors, `125/125` attacks blocked (`403`), RSS `101.86 -> 114.92 MB` (`+13.06 MB`), threads `8 -> 8` (`0` delta), FDs `20 -> 20` (`0` delta), shutdown `8.22 ms`.
+    - MockZaspServer: `250/250` attack events delivered, `26` heartbeats, `0` schema violations, `0` canary hits.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=293`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:
@@ -651,3 +666,4 @@ Items requiring a human reviewer or external resources (recorded per `AGENTS.md`
    - **Cross-language parity**: `max_score_diff = 0.0`, `verdict_mismatches = 0`.
    - Reviewer action needed: confirm target detection-rate / FPR pass marks for held-out paraphrased prompt-injection evaluation (e.g., recall `>= 0.85`, FPR `<= 0.05`) if they should be added to `evals/thresholds.json` under an approved change.
 6. **Live remote nightly compatibility matrix execution (Task 7.2)**: `.github/workflows/compat-matrix.yml` and `tools/tests/test_compat_matrix.py` are implemented and verified locally against installed runtimes (`Python 3.13.9`, `Node v22.23.1`), while executing the full cross-runtime matrix (`Python 3.10–3.12`, `Node 18/20/24`) requires running the workflow on GitHub Actions once merged or dispatched remotely.
+7. **Full 24-hour continuous soak window (Task 7.3)**: `bench/soak.py` (default `--duration 86400`, 1% attack traffic, RSS/thread/FD drift checks) passed a 60-second local soak (`25,050` requests, `0` errors, `0` thread/FD growth, `250/250` attack events delivered) along with automated prefork, live reload, and bounded `<= 500 ms` shutdown tests; running the full 24-hour wall-clock continuous soak requires a dedicated 24-hour CI/soak runner window.
