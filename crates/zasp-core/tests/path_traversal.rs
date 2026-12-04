@@ -211,6 +211,7 @@ fn path_traversal_edge_cases_windows_unicode_prenormalized_and_policy() {
         dialect: Some("posix"),
         payload: "/var/www/uploads/../../etc/passwd",
         argv: None,
+        resolved_ips: None,
         service: Some("files-api"),
         request: None,
         actor: None,

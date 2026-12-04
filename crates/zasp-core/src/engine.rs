@@ -52,6 +52,7 @@ pub struct CheckRequest<'a> {
     pub dialect: Option<&'a str>,
     pub payload: &'a str,
     pub argv: Option<&'a [String]>,
+    pub resolved_ips: Option<&'a [String]>,
     pub service: Option<&'a str>,
     pub request: Option<RequestInfo>,
     pub actor: Option<ActorInfo>,
@@ -181,6 +182,7 @@ impl Engine {
             dialect,
             payload,
             argv: None,
+            resolved_ips: None,
             service: None,
             request: None,
             actor: None,
@@ -211,6 +213,41 @@ impl Engine {
             dialect: Some("argv"),
             payload: effective_payload,
             argv: Some(argv),
+            resolved_ips: None,
+            service: None,
+            request: None,
+            actor: None,
+            event_id: None,
+            timestamp: None,
+        };
+        self.check_request(&req)
+    }
+
+    /// Convenience helper for SSRF checks with optional connect-time resolved IPs.
+    pub fn check_ssrf(
+        &self,
+        inputs: &[&str],
+        dialect: Option<&str>,
+        payload: &str,
+        resolved_ips: &[String],
+    ) -> Verdict {
+        if inputs.is_empty() || payload.is_empty() {
+            return Verdict::allow();
+        }
+        let input_set = InputSet::from_raw_values(inputs.iter().copied());
+        let req = CheckRequest {
+            inputs: &input_set,
+            sink_kind: SinkKind::Ssrf,
+            sink_package: "ssrf",
+            sink_operation: "connect",
+            dialect,
+            payload,
+            argv: None,
+            resolved_ips: if resolved_ips.is_empty() {
+                None
+            } else {
+                Some(resolved_ips)
+            },
             service: None,
             request: None,
             actor: None,
@@ -323,13 +360,26 @@ impl Engine {
                     .map(|matched| {
                         (
                             crate::detectors::path::RULE_PATH_TRAVERSAL,
-                            EventCategory::Injection,
+                            EventCategory::PathTraversal,
                             Severity::High,
                             Some(matched),
                         )
                     })
             }
-            SinkKind::Ssrf => None,
+            SinkKind::Ssrf => crate::detectors::ssrf::detect_ssrf(
+                req.inputs,
+                req.dialect,
+                req.payload,
+                req.resolved_ips,
+            )
+            .map(|matched| {
+                (
+                    crate::detectors::ssrf::RULE_SSRF,
+                    EventCategory::Ssrf,
+                    Severity::High,
+                    Some(matched),
+                )
+            }),
         }
     }
 }

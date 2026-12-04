@@ -65,7 +65,7 @@ impl PyEngine {
         run_guarded(|| Ok(self.inner.config().version))
     }
 
-    #[pyo3(signature = (inputs, sink_kind, payload, dialect=None, argv=None))]
+    #[pyo3(signature = (inputs, sink_kind, payload, dialect=None, argv=None, resolved_ips=None))]
     fn check_raw(
         &self,
         inputs: Vec<String>,
@@ -73,18 +73,22 @@ impl PyEngine {
         payload: &str,
         dialect: Option<&str>,
         argv: Option<Vec<String>>,
+        resolved_ips: Option<Vec<String>>,
     ) -> PyResult<(String, Option<String>, Option<String>)> {
         run_guarded(|| {
             let Some(kind) = SinkKind::parse(sink_kind) else {
                 return Ok(("allow".to_string(), None, None));
             };
             let refs: Vec<&str> = inputs.iter().map(String::as_str).collect();
-            let verdict = if let Some(args) = &argv {
-                if kind == SinkKind::Shell {
+            let verdict = if kind == SinkKind::Shell {
+                if let Some(args) = &argv {
                     self.inner.check_shell_argv(&refs, args, payload)
                 } else {
                     self.inner.check(&refs, kind, dialect, payload)
                 }
+            } else if kind == SinkKind::Ssrf {
+                let ips = resolved_ips.unwrap_or_default();
+                self.inner.check_ssrf(&refs, dialect, payload, &ips)
             } else {
                 self.inner.check(&refs, kind, dialect, payload)
             };
@@ -109,7 +113,8 @@ impl PyEngine {
         actor_json=None,
         event_id=None,
         timestamp=None,
-        argv=None
+        argv=None,
+        resolved_ips=None
     ))]
     fn check_sink_json(
         &self,
@@ -125,6 +130,7 @@ impl PyEngine {
         event_id: Option<&str>,
         timestamp: Option<&str>,
         argv: Option<Vec<String>>,
+        resolved_ips: Option<Vec<String>>,
     ) -> PyResult<String> {
         run_guarded(|| {
             let Some(kind) = SinkKind::parse(sink_kind) else {
@@ -149,6 +155,7 @@ impl PyEngine {
                 dialect,
                 payload,
                 argv: argv.as_deref(),
+                resolved_ips: resolved_ips.as_deref(),
                 service,
                 request,
                 actor,

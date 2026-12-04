@@ -221,6 +221,7 @@ fn dialect_specific_edge_cases_and_policy_modes() {
         dialect: Some("postgres"),
         payload: "SELECT * FROM users WHERE name = '' OR 1=1 --'",
         argv: None,
+        resolved_ips: None,
         service: Some("orders-api"),
         request: Some(zasp_core::event::RequestInfo {
             id: Some("req_1".to_string()),

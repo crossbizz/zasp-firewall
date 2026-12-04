@@ -28,12 +28,20 @@ def _python_core_evaluator() -> Evaluator:
 
     def _eval(case: dict[str, Any]) -> VerdictTuple:
         argv = case.get("argv")
+        ips: list[str] = []
+        if isinstance(case.get("resolved_ips"), list):
+            ips.extend(str(ip) for ip in case["resolved_ips"] if ip)
+        if case.get("resolved_ip"):
+            single = str(case["resolved_ip"])
+            if single not in ips:
+                ips.append(single)
         action, rule, redacted = engine.check_raw(
             list(case.get("inputs", [])),
             str(case.get("sink", "")),
             str(case.get("payload", "")),
             case.get("dialect"),
             list(argv) if isinstance(argv, list) else None,
+            ips if ips else None,
         )
         return str(action), rule, redacted
 

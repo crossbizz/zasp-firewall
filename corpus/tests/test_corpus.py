@@ -12,7 +12,7 @@ from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
-IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal"}
+IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal", "ssrf"}
 
 
 def test_seed_corpus_has_50_valid_cases_per_classic_rule() -> None:
@@ -164,7 +164,7 @@ def test_heldout_mode_produces_totals_only_report_and_supports_all_json_layouts(
         },
         "ssrf": {
             "attacks_total": 1,
-            "attacks_blocked": 0,
+            "attacks_blocked": 1,
             "benign_total": 0,
             "benign_blocked": 0,
         },

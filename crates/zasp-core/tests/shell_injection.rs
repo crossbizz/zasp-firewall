@@ -195,6 +195,7 @@ fn shell_dialect_and_argv_edge_cases() {
         dialect: Some("sh"),
         payload: "ping -c 1 127.0.0.1; id",
         argv: None,
+        resolved_ips: None,
         service: Some("ops-api"),
         request: None,
         actor: None,

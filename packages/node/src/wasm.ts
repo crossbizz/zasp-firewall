@@ -31,6 +31,8 @@ export interface WireCheckRequest {
   dialect?: string;
   payload: string;
   argv?: string[];
+  resolved_ip?: string;
+  resolved_ips?: string[];
   service?: string;
   request?: WireRequestInfo;
   actor?: WireActorInfo;

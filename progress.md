@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (2 / 8 tasks completed — 25.0%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (3 / 8 tasks completed — 37.5%)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -168,6 +168,16 @@ A fresh session can resume directly from the first unfinished task below.
   - Enabled `".."` matching in `crates/zasp-core/src/matcher.rs`, wired `SinkKind::Path` in `crates/zasp-core/src/engine.rs`, rebuilt PyO3 & WASM bindings, and added `path_traversal` to `IMPLEMENTED_RULES` in `corpus/tests/test_corpus.py`.
   - Tests in `crates/zasp-core/tests/path_traversal.rs` (`35/35` attacks blocked, `0/15` false positives, plus Windows device, fullwidth Unicode, overlong UTF-8, pre-normalized, null-byte, and policy mode tests) and `crates/zasp-core/tests/path_properties.rs` (4,000+ randomized safe-filename POSIX/Windows cases + non-user-controlled paths).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=89` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`), `g1_detection` PASS, `g4_privacy` PASS, `g5_parity` PASS (`mismatches=0`). Direct corpus runs: `path_traversal` dev `35/35` (`100.0%`, `fp=0/15`), parity `checked=50 mismatches=0`.
+
+### Task 2.3 — `ssrf` with IP classification, checked at connect
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - `crates/zasp-core/src/ip_classify.rs`: pure-Rust RFC IPv4/IPv6 parser & classifier (zero `std::net`, zero I/O, zero panics) supporting decimal (`2130706433`), hex (`0x7f000001`), octal (`0177.0.0.1`), shorthand (`127.1`), compressed/expanded IPv6, IPv4-mapped/compatible/translated IPv6 (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`), NAT64 (`64:ff9b::`), 6to4 (`2002::/16`), Teredo (`2001:0000::/32`), loopback, RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), link-local/IMDS (`169.254/16`, `fe80::/10`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.azure.com`, `instance-data`), CGNAT (`100.64/10`), unspecified, multicast/reserved, and `.localhost`/`.local`/`.internal`/`.svc` hostnames.
+  - `crates/zasp-core/src/detectors/ssrf.rs`: input-correlated `ssrf` detector checking dangerous schemes (`file://`, `gopher://`, `dict://`, `ftp://`, `ldap://`), userinfo `@` confusion, target host, connect-time `resolved_ips` (catching DNS rebinding), and HTTP redirects to private/internal targets while allowing public URLs and non-user-controlled or query-only internal calls.
+  - Wired `CheckRequest.resolved_ips` and `Engine::check_ssrf` through `crates/zasp-py`, `crates/zasp-core-wasm`, `packages/node/src/wasm.ts`, `crates/zasp-core/examples/corpus_eval.rs`, `packages/node/src/corpus-runner.ts`, `corpus/runner.py`, and `corpus/tests/test_corpus.py` (all 4 classic rules active).
+  - Tests in `crates/zasp-core/tests/ssrf.rs` (`35/35` attacks blocked, `0/15` false positives, plus obfuscation/IPv6/NAT64/6to4/Teredo/dangerous-scheme/multi-IP/monitor-mode checks) and `crates/zasp-core/tests/ssrf_properties.rs` (4,000+ randomized public IPv4/IPv6 URLs + non-user-controlled internal URLs).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=93` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`), `g1_detection` PASS, `g4_privacy` PASS, `g5_parity` PASS (`mismatches=0`). Direct corpus runs across all 4 classic rules: `sql_injection` `35/35` (`fp=0/15`), `shell_injection` `35/35` (`fp=0/15`), `path_traversal` `35/35` (`fp=0/15`), `ssrf` `35/35` (`fp=0/15`), parity `checked=200 mismatches=0`.
 
 ## M0 Honesty Proofs
 
