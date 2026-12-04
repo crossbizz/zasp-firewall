@@ -54,6 +54,7 @@ Not found in the published definition: any ingest, heartbeat or configuration en
       "policy_version": 14,
       "sink": { "kind": "sql", "package": "psycopg2", "operation": "cursor.execute", "dialect": "postgres" },
       "input": { "source": "body", "path": "filters.name" },
+      "payload": { "bytes": 212, "sha256": "9f2c…" },
       "evidence": { "snippet": "… WHERE name = '[INPUT]' OR 1=1 --", "truncated": false },
       "request": {
         "id": "req_98234", "method": "POST", "route": "/api/v1/orders/search",
@@ -68,7 +69,7 @@ Not found in the published definition: any ingest, heartbeat or configuration en
 }
 ```
 
-`evidence`, `actor`, `ai`, `mcp` and `stack` are optional. `action` is one of `block`, `redact`, `monitor`. `category` is one of `injection`, `ssrf`, `path_traversal`, `prompt_injection`, `sensitive_data`, `mcp`.
+`evidence`, `actor`, `ai`, `mcp` and `stack` are optional. `payload` (size and SHA-256 of the whole inspected payload) follows the convention of Zasp's gateway records; `evidence` is sent only when the sensor `mode` is `full`. `action` is one of `block`, `redact`, `monitor`. `category` is one of `injection`, `ssrf`, `path_traversal`, `prompt_injection`, `sensitive_data`, `mcp`.
 
 ### P0-3. Heartbeat
 
@@ -139,6 +140,28 @@ The `host` block lets Zasp attach the instance to an existing Runtime and Agent 
 ```
 
 `mode` is one of `block`, `redact`, `monitor`, `off`. A rule that is not named uses `default_mode`.
+
+### P0-4b. Inventory
+
+`POST /api/v1/firewall/inventory`, every 5 minutes, changes only.
+
+- LLM providers and models seen, MCP servers seen (for a stdio server the command's base name, never its arguments; for a remote server its host) and their tool names.
+- **Required**: these merge into the existing inventory of models, MCP servers and tools, so a local stdio MCP server that agentless discovery cannot see appears in the MCP registry for a decision.
+
+```json
+{
+  "schema": "zasp.firewall.inventory/v1",
+  "instance_id": "8c1f5b6e-…",
+  "service": "checkout-agent-api",
+  "agent_id": "checkout-agent",
+  "models": [ { "provider": "openai", "model": "gpt-4.1" } ],
+  "mcp_servers": [ { "identity": "shell-mcp", "transport": "stdio", "tools": ["exec_shell", "read_file"] } ]
+}
+```
+
+### Bridge mode before P0-4 ships
+
+Until `GET /api/v1/firewall/config` exists, the agent can read `GET /api/v1/guardrails/policy`, `/policies`, `/gateway/policy` and `/mcp-registry` directly. This needs a product API token with `view`, which reads more than a sensor should, so it is a bridge and not the target design. Nothing has to be built for it.
 
 ### P0-5. Projection into existing Zasp objects
 

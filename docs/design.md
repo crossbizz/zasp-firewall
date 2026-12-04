@@ -1,7 +1,7 @@
 # Zasp In-App Firewall: Technical Design, Tasks, Tests and Success Criteria
 
 Status: proposal for review. Supersedes PRD v1.2 where the two differ (differences are listed in section 2).
-Companion document: [zasp-platform-api-requirements.md](./zasp-platform-api-requirements.md) (what the Zasp platform has to build).
+Companion documents: [implementation-plan.md](./implementation-plan.md) (tasks, tests, evaluation loop and end-user experience; it wins where the two differ) and [zasp-platform-api-requirements.md](./zasp-platform-api-requirements.md) (what the Zasp platform has to build).
 
 ## 1. Recommendation in brief
 
@@ -170,7 +170,8 @@ Rule identifiers for PII, secrets and injection are exactly those of Zasp's guar
 - **Heartbeat**: every 60 s. Instance identity, agent version, hooked packages, per-sink call and detection counts, check latency histogram, dropped events, disabled hooks.
 - **Config**: `GET /api/v1/firewall/config` with `If-None-Match`, every 30 s. The bundle is validated and compiled off the request thread, then swapped atomically. An invalid bundle is rejected and the previous one kept.
 - **Start-up without Zasp**: built-in defaults in monitor mode. Blocking requires either a fetched config or `ZASP_FIREWALL_MODE=block`.
-- **Privacy**: evidence is produced by the core as a rule identifier, the sink, the input's source path (for example `body.user.name`), and a snippet of at most 128 characters with the matched secret or PII masked. Query text and prompts are never sent in `metadata_only` mode.
+- **Privacy**: by default an event carries the rule identifier, the sink, the input's source path (for example `body.user.name`), and the size and SHA-256 digest of the whole payload, which is what Zasp's gateway records hold. A masked snippet of at most 128 characters is sent only in `full` mode. A digest is never taken of a matched value alone, since a short value such as an SSN could be recovered from it.
+- **Bridge mode**: if the config endpoint returns 404, the agent builds its config from Zasp's existing guardrail policy, runtime policies, gateway policy and MCP registry endpoints.
 
 Schemas are in the companion document and will be checked in under `spec/`.
 
