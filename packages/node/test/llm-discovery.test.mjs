@@ -18,8 +18,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 function findPython() {
-  const venvPy = path.join(REPO_ROOT, ".venv", "bin", "python");
-  return fs.existsSync(venvPy) ? venvPy : "python3";
+  for (const candidate of [
+    path.join(REPO_ROOT, ".venv", "bin", "python"),
+    path.join(REPO_ROOT, ".venv", "Scripts", "python.exe"),
+  ]) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 }
 
 async function startMockZasp(token) {
