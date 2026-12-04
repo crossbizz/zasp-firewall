@@ -55,7 +55,7 @@ def run_gate(
                 enabled=True,
                 passed=False,
                 worst_cases=["bench:failed"],
-                details=[res.combined[:300] or "benchmark runner failed"],
+                details=[res.combined[-600:] or "benchmark runner failed"],
             )
         measured = json.loads(out_file.read_text(encoding="utf-8"))
 
