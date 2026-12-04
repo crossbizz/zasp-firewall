@@ -2,63 +2,15 @@
 
 use crate::config::{Config, ConfigError, RuleMode};
 use crate::event::{
-    ActorInfo, Event, EventBatch, EventBuffer, EventCategory, InputRef, RequestInfo, Severity,
-    SinkInfo, MAX_EVENTS_PER_BATCH,
+    AiInfo, Event, EventBatch, EventBuffer, EventCategory, InputRef, Severity, SinkInfo,
+    MAX_EVENTS_PER_BATCH,
 };
+use crate::guardrails::{scan_guardrails, ScanDirection, ScanTextRequest};
 use crate::input::InputSet;
+pub use crate::sink::{CheckRequest, SinkKind};
 use crate::verdict::{Action, InputMatchRef, Verdict};
-use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-
-/// Sink category evaluated by classic input-correlated detectors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SinkKind {
-    Sql,
-    Shell,
-    Path,
-    Ssrf,
-}
-
-impl SinkKind {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Sql => "sql",
-            Self::Shell => "shell",
-            Self::Path => "path",
-            Self::Ssrf => "ssrf",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "sql" => Some(Self::Sql),
-            "shell" => Some(Self::Shell),
-            "path" => Some(Self::Path),
-            "ssrf" => Some(Self::Ssrf),
-            _ => None,
-        }
-    }
-}
-
-/// Contextual request parameters passed into `Engine::check_request`.
-#[derive(Debug, Clone)]
-pub struct CheckRequest<'a> {
-    pub inputs: &'a InputSet,
-    pub sink_kind: SinkKind,
-    pub sink_package: &'a str,
-    pub sink_operation: &'a str,
-    pub dialect: Option<&'a str>,
-    pub payload: &'a str,
-    pub argv: Option<&'a [String]>,
-    pub resolved_ips: Option<&'a [String]>,
-    pub service: Option<&'a str>,
-    pub request: Option<RequestInfo>,
-    pub actor: Option<ActorInfo>,
-    pub event_id: Option<&'a str>,
-    pub timestamp: Option<&'a str>,
-}
 
 /// Core detection engine. Thread-safe, WASM-safe, zero I/O, zero panics.
 #[derive(Debug)]
@@ -170,6 +122,10 @@ impl Engine {
         dialect: Option<&str>,
         payload: &str,
     ) -> Verdict {
+        if sink_kind == SinkKind::Llm {
+            let direction = ScanDirection::parse(dialect.unwrap_or("input"));
+            return self.scan_guardrails(direction, payload);
+        }
         if inputs.is_empty() || payload.is_empty() {
             return Verdict::allow();
         }
@@ -190,6 +146,107 @@ impl Engine {
             timestamp: None,
         };
         self.check_request(&req)
+    }
+
+    /// Convenience helper for scanning text crossing an LLM boundary.
+    pub fn scan_guardrails(&self, direction: ScanDirection, text: &str) -> Verdict {
+        let req = ScanTextRequest {
+            direction,
+            text,
+            sink_package: "llm",
+            sink_operation: "scan_text",
+            provider: None,
+            model: None,
+            agent_id: None,
+            service: None,
+            request: None,
+            actor: None,
+            event_id: None,
+            timestamp: None,
+        };
+        self.scan_text(&req)
+    }
+
+    /// Contextual LLM guardrail scan evaluating all 11 Zasp rules and buffering metadata-only events.
+    pub fn scan_text(&self, req: &ScanTextRequest<'_>) -> Verdict {
+        if req.text.is_empty() {
+            return Verdict::allow();
+        }
+        let cfg = self.config();
+        if cfg.is_kill_switched() || req.text.len() > cfg.max_payload_scan_bytes {
+            return Verdict::allow();
+        }
+
+        let route = req.request.as_ref().and_then(|r| r.route.as_deref());
+        let role = req.actor.as_ref().and_then(|a| a.role.as_deref());
+        let outcome = scan_guardrails(
+            &cfg,
+            req.direction,
+            req.text,
+            route,
+            req.service,
+            role,
+            Some(req.sink_package),
+        );
+
+        if outcome.verdict.action == Action::Allow {
+            return outcome.verdict;
+        }
+
+        let event_id = match req.event_id {
+            Some(id) if !id.is_empty() => id.to_string(),
+            _ => {
+                let seq = self.event_seq.fetch_add(1, Ordering::Relaxed);
+                format!("evt-{seq:016x}")
+            }
+        };
+        let at = req
+            .timestamp
+            .filter(|t| !t.is_empty())
+            .unwrap_or("1970-01-01T00:00:00Z")
+            .to_string();
+        let rule_id = outcome
+            .verdict
+            .rule_id
+            .clone()
+            .unwrap_or_else(|| "guardrail".to_string());
+        let category = outcome.category.unwrap_or(EventCategory::SensitiveData);
+        let severity = outcome.severity.unwrap_or(Severity::High);
+        let ai_info = Some(AiInfo {
+            provider: req.provider.map(str::to_string),
+            model: req.model.map(str::to_string),
+            direction: Some(req.direction.as_str().to_string()),
+            agent_id: req.agent_id.map(str::to_string),
+        });
+
+        let event = Event::from_detection_with_ai(
+            event_id,
+            at,
+            rule_id,
+            category,
+            severity,
+            outcome.verdict.action,
+            cfg.version,
+            SinkInfo::new(
+                "llm",
+                req.sink_package,
+                req.sink_operation,
+                Some(req.direction.as_str()),
+            ),
+            None,
+            req.text,
+            cfg.reporting.mode,
+            req.request.clone(),
+            req.actor.clone(),
+            ai_info,
+        );
+        self.record_event(event);
+        outcome.verdict
+    }
+
+    /// Create a stateful streaming guardrail scanner backed by the current engine policy.
+    pub fn new_stream_scanner(&self, direction: ScanDirection) -> crate::guardrails::StreamScanner {
+        crate::guardrails::StreamScanner::new(self.config(), direction)
     }
 
     /// Convenience helper for argument-vector shell execution checks without a shell.
@@ -259,6 +316,23 @@ impl Engine {
 
     /// Full contextual sink check that evaluates policy and buffers events on detection.
     pub fn check_request(&self, req: &CheckRequest<'_>) -> Verdict {
+        if req.sink_kind == SinkKind::Llm {
+            let scan_req = ScanTextRequest {
+                direction: ScanDirection::parse(req.dialect.unwrap_or("input")),
+                text: req.payload,
+                sink_package: req.sink_package,
+                sink_operation: req.sink_operation,
+                provider: None,
+                model: None,
+                agent_id: None,
+                service: req.service,
+                request: req.request.clone(),
+                actor: req.actor.clone(),
+                event_id: req.event_id,
+                timestamp: req.timestamp,
+            };
+            return self.scan_text(&scan_req);
+        }
         if req.inputs.is_empty() || req.payload.is_empty() {
             return Verdict::allow();
         }
@@ -380,6 +454,7 @@ impl Engine {
                     Some(matched),
                 )
             }),
+            SinkKind::Llm => None,
         }
     }
 }

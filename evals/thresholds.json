@@ -13,7 +13,7 @@
       "shell_injection": { "enabled": true },
       "path_traversal": { "enabled": true },
       "ssrf": { "enabled": true },
-      "guardrails": { "enabled": false },
+      "guardrails": { "enabled": true },
       "mcp": { "enabled": false },
       "nosql_injection": { "enabled": false },
       "prototype_pollution": { "enabled": false },

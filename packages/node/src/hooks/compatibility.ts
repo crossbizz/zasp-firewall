@@ -15,7 +15,7 @@ export interface VersionRange {
 
 export interface HookCompatibility {
   package: string;
-  kind: "sql" | "shell" | "path" | "ssrf" | "middleware";
+  kind: "sql" | "shell" | "path" | "ssrf" | "middleware" | "llm";
   versionRange: VersionRange;
   builtin?: boolean;
 }
@@ -151,6 +151,24 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=4.0.0,<6.0.0",
     },
   },
+  openai: {
+    package: "openai",
+    kind: "llm",
+    versionRange: {
+      minInclusive: [4, 0, 0],
+      maxExclusive: [9, 0, 0],
+      spec: ">=4.0.0,<9.0.0",
+    },
+  },
+  "@anthropic-ai/sdk": {
+    package: "@anthropic-ai/sdk",
+    kind: "llm",
+    versionRange: {
+      minInclusive: [0, 20, 0],
+      maxExclusive: [3, 0, 0],
+      spec: ">=0.20.0,<3.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(
@@ -188,10 +206,16 @@ function readPackageJsonVersionViaResolve(pkgName: string): string | undefined {
   return runBypassingHooks(() => {
     try {
       const req = createRequire(import.meta.url);
-      const pkgJson = req(`${pkgName}/package.json`) as { version?: unknown };
-      if (typeof pkgJson?.version === "string") {
-        return pkgJson.version;
+      try {
+        const pkgJson = req(`${pkgName}/package.json`) as { version?: unknown };
+        if (typeof pkgJson?.version === "string") {
+          return pkgJson.version;
+        }
+      } catch {
+        // Modern ESM packages often restrict "./package.json" in exports; fall back to req.resolve.
       }
+      const entryPath = req.resolve(pkgName);
+      return readPackageJsonVersionFromPath(pkgName, entryPath);
     } catch {
       // Package may not be resolvable from this root.
     }

@@ -41,11 +41,33 @@ export interface WireCheckRequest {
   timestamp?: string;
 }
 
+export interface WireScanTextRequest {
+  direction?: "input" | "output" | "tool_result";
+  text: string;
+  sink_package?: string;
+  sink_operation?: string;
+  provider?: string;
+  model?: string;
+  agent_id?: string;
+  service?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
 export interface CoreVerdict {
   action: "allow" | "monitor" | "redact" | "block";
   rule_id?: string;
   redacted_text?: string;
   input_source?: { source: string; path: string };
+}
+
+export interface StreamChunkResult {
+  output: string;
+  action: "allow" | "monitor" | "redact" | "block";
+  rule_id?: string;
+  redacted: boolean;
 }
 
 export interface CoreEventBatch {
@@ -65,6 +87,11 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_free(handle: number): number;
   zasp_engine_swap_config(handle: number, cfgPtr: number, cfgLen: number): number;
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
+  zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
+  zasp_stream_finish(streamHandle: number): number;
+  zasp_stream_free(streamHandle: number): number;
   zasp_engine_drain_batch_json(
     handle: number,
     instPtr: number,
@@ -210,6 +237,29 @@ export class WasmCoreEngine {
     return JSON.parse(raw) as CoreVerdict;
   }
 
+  public scanText(request: WireScanTextRequest): CoreVerdict {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_scan_text_json(this.handle, ptr, len),
+    );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as CoreVerdict;
+  }
+
+  public createStreamScanner(
+    direction: "input" | "output" | "tool_result" = "output",
+  ): WasmStreamScanner {
+    this.ensureOpen();
+    const streamHandle = withUtf8Buffer(this.exp, direction, (ptr, len) =>
+      this.exp.zasp_stream_new(this.handle, ptr, len),
+    );
+    if (streamHandle === 0) {
+      throw new Error("failed to create WASM stream scanner");
+    }
+    return new WasmStreamScanner(this.exp, streamHandle);
+  }
+
   public drainEventBatch(instanceId: string, maxEvents = 100): CoreEventBatch {
     this.ensureOpen();
     withUtf8Buffer(this.exp, instanceId, (ptr, len) =>
@@ -239,6 +289,45 @@ export class WasmCoreEngine {
   private ensureOpen(): void {
     if (this.handle === 0) {
       throw new Error("WasmCoreEngine has already been freed");
+    }
+  }
+}
+
+export class WasmStreamScanner {
+  private readonly exp: ZaspWasmExports;
+  private handle: number;
+
+  public constructor(exp: ZaspWasmExports, handle: number) {
+    this.exp = exp;
+    this.handle = handle;
+  }
+
+  public pushChunk(chunk: string): StreamChunkResult {
+    this.ensureOpen();
+    withUtf8Buffer(this.exp, chunk, (ptr, len) =>
+      this.exp.zasp_stream_push(this.handle, ptr, len),
+    );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as StreamChunkResult;
+  }
+
+  public finish(): StreamChunkResult {
+    this.ensureOpen();
+    this.exp.zasp_stream_finish(this.handle);
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as StreamChunkResult;
+  }
+
+  public free(): void {
+    if (this.handle !== 0) {
+      this.exp.zasp_stream_free(this.handle);
+      this.handle = 0;
+    }
+  }
+
+  private ensureOpen(): void {
+    if (this.handle === 0) {
+      throw new Error("WasmStreamScanner has already been freed");
     }
   }
 }

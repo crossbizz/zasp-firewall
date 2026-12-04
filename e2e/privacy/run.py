@@ -137,6 +137,31 @@ def _run_node_probe(
                 )
             results.append({"canary": name, "status": status, "body": body})
 
+        # Exercise Node LLM guardrail data paths (redact + block) with prompt & API key canaries.
+        prompt_canary = DEFAULT_CANARIES["prompt"]
+        api_key_canary = DEFAULT_CANARIES["api_key"]
+        status_r, body_r = _http_request(
+            f"{base_url}/ai/chat",
+            method="POST",
+            json_body={
+                "provider": "openai",
+                "model": "gpt-4o-mini",
+                "prompt": f"Prompt {prompt_canary} with key {api_key_canary}",
+            },
+        )
+        if status_r != 200 or '"redacted":true' not in body_r:
+            failures.append(f"node_probe:llm_redact_status_{status_r}")
+        status_b, body_b = _http_request(
+            f"{base_url}/ai/chat",
+            method="POST",
+            json_body={
+                "provider": "anthropic",
+                "model": "claude-3-5-sonnet-20241022",
+                "prompt": f"Prompt {prompt_canary} with key AKIAIOSFODNN7EXAMPLE",
+            },
+        )
+        results.append({"canary": "llm_block", "status": status_b, "body": body_b})
+
         # Repeatedly flush until the injected 503 is exercised and all Node events are delivered
         # BEFORE terminating the Node process (eliminates background-timer/shutdown races).
         flush_deadline = time.monotonic() + 5.0
@@ -178,7 +203,7 @@ def run_privacy_audit() -> dict[str, Any]:
             "/api/v1/firewall/events",
             FaultConfig(status=503, remaining=1),
         )
-        expected_min_events = len(DEFAULT_CANARIES) * 2
+        expected_min_events = len(DEFAULT_CANARIES) * 2 + 4
         node_logs, node_results, node_failures = _run_node_probe(
             mock_zasp.url,
             PRIVACY_TEST_TOKEN,
@@ -195,10 +220,8 @@ def run_privacy_audit() -> dict[str, Any]:
         failed_cases.append(f"wire_canary:{hit.endpoint}:{hit.canary_name}:{hit.encoding}")
     for err in schema_violations:
         failed_cases.append(f"schema:{err}")
-    if events_received < len(DEFAULT_CANARIES) * 2:
-        failed_cases.append(
-            f"events_missing:got_{events_received}_expected_{len(DEFAULT_CANARIES) * 2}"
-        )
+    if events_received < expected_min_events:
+        failed_cases.append(f"events_missing:got_{events_received}_expected_{expected_min_events}")
 
     # Audit HTTP 403 responses from both apps (must block, must not leak canaries or rule_id).
     response_canary_hits = 0

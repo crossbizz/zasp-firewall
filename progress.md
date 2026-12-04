@@ -8,7 +8,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3–M9**: TODO
+- **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
+- **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -263,6 +264,78 @@ A fresh session can resume directly from the first unfinished task below.
   - `g3_fail_open`: PASS (`app_visible_errors=0` across 21 Python + Node chaos scenarios)
   - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
   - `g5_parity`: PASS (`mismatches=0` across all 200 classic corpus cases)
+
+## Milestone M3: AI guardrails
+
+### Task 3.1 — Core: the 11 Zasp guardrail rules, modes, redaction as `[REDACTED:<rule id>]`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Pure-Rust, linear-time, panic-free guardrail subsystem in `crates/zasp-core/src/guardrails/`:
+    - `mod.rs`: all 11 canonical Zasp guardrail rule IDs (`injection.instruction_override`, `injection.role_switch`, `injection.prompt_extraction`, `injection.jailbreak`, `pii.us_ssn`, `pii.credit_card`, `pii.email`, `pii.phone`, `secret.private_key`, `secret.aws_access_key`, `secret.generic_api_key`), `ScanDirection` (`Input`, `Output`, `ToolResult`), per-rule configurable modes (`block`, `redact`, `monitor`, `off`), precedence (`block > redact > monitor`), overlap resolution, and idempotent `[REDACTED:<rule id>]` redaction.
+    - `pii.rs` & `pii_contact.rs`: SSA-validated US SSNs, ISO/IEC 7812 BIN + strict Luhn credit cards (cards failing Luhn are untouched), RFC 5322 emails (with URL userinfo & git SSH guards), and NANP/E.164 phones.
+    - `secrets.rs` & `secrets_api.rs`: PEM/OpenSSH/PGP private keys (excluding public keys/certs), AWS IAM/STS access keys & secret keys, and provider API key prefixes (`sk-`, `ghp_`, `glpat-`, `xox[baprs]-`, `sk_live_`, `AIza`, `hf_`, `SG.`, `npm_`, `pypi-`, `zasp_sensor_v*`, Bearer JWTs, and Shannon-entropy-checked contextual key assignments).
+    - `injection.rs` & `injection_patterns.rs`: deterministic phrase/structure rules for instruction override, persona role switch, prompt extraction, and jailbreaks (defaulting to `monitor` on user input, configurable per rule).
+  - Core engine & bindings integration: `SinkKind::Llm` (`sink.rs`), `AiInfo` on `Event` (`event.rs`, `metadata_only` safe), `Engine::scan_guardrails` & `Engine::scan_text`, default guardrail modes in `Config::default()`, `packages/python/src/zasp_firewall/config.py`, `packages/node/src/config.ts`, `crates/zasp-py` (`scan_text_json`), `crates/zasp-core-wasm` (`zasp_engine_scan_text_json`), and `packages/node/src/wasm.ts` (`scanText`).
+  - Sourced corpus of 105 cases in `corpus/guardrails/` (`pii.jsonl`, `secrets.jsonl`, `injection.jsonl`) covering all 11 rules + realistic benign vectors; updated `corpus/loader.py`, `corpus/runner.py`, and `corpus/tests/test_corpus.py`.
+  - Unit & property tests in `crates/zasp-core/tests/guardrails.rs` (5 tests) and `crates/zasp-core/tests/guardrail_properties.rs` (4 tests: 5,000 Luhn-invalid cards untouched, 2,000 Luhn-valid cards redacted, 1,000 idempotent redactions, 3,000 benign prose sentences).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=160` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS, `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct guardrail corpus runs: `attacks=67/67` (`precision=1.0000`, `recall=1.0000`, `fp=0/38`), parity `checked=105 mismatches=0`.
+
+### Task 3.2 — Core: streaming scanner that holds back enough trailing bytes to match across chunks
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Stateful streaming guardrail scanner in `crates/zasp-core/src/guardrails/stream.rs` (`StreamScanner`, `StreamChunkResult`, `Engine::new_stream_scanner`) with UTF-8-safe 256-byte trailing holdback, 64-byte lookbehind context prefix, bounded token-boundary walkback, dynamic PEM `-----BEGIN ... PRIVATE KEY-----` block holdback, and arbitrary raw byte framing (`push_bytes`) without splitting multi-byte UTF-8 codepoints.
+  - Cross-language streaming bindings: PyO3 `StreamScanner` (`crates/zasp-py/src/lib.rs`), WASM handle ABI (`crates/zasp-core-wasm/src/stream.rs`: `zasp_stream_new`, `zasp_stream_push`, `zasp_stream_finish`, `zasp_stream_free`), and Node wrapper `WasmStreamScanner` (`packages/node/src/wasm.ts`).
+  - Exhaustive boundary tests in `crates/zasp-core/tests/stream_scanner.rs`, `packages/python/tests/test_stream_scanner.py`, and `packages/node/test/stream-scanner.test.mjs` verifying every single char split boundary (`1..len`), 1/2/3/5/7-char chunks, 1-byte raw UTF-8 splits, incremental emission on >1.5 KB streams, and 250 randomized multi-chunk splits are byte-identical to non-streamed `scan_guardrails()`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=167`, `core_safety_violations=0`, `package_detector_violations=0`), `g1_detection` PASS, `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 3.3 — OpenAI and Anthropic hooks, Python and Node: sync, async, streaming, Responses API
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Fail-open guardrail scanning & Rust `StreamScanner` wrappers in Python (`packages/python/src/zasp_firewall/guardrail_scan.py`) and Node (`packages/node/src/guardrail-scan.ts`) delegating 100% of decisions to `zasp-core` with zero detection logic in language packages.
+  - Python SDK hooks (`openai_hook.py`, `openai_stream.py`, `anthropic_hook.py`, `llm_payload.py`) registered via post-import hooks and version-ranged `HOOK_COMPATIBILITY_TABLE`:
+    - OpenAI: `chat.completions.create` (sync, async, `stream=True`) and `responses.create` (sync, async, `stream=True`).
+    - Anthropic: `messages.create` (sync, async, `stream=True`) and `messages.stream(...)` context manager (sync & async, wrapping `_raw_stream` so `text_stream`, `get_final_text()`, and `get_final_message()` all stream through Rust `StreamScanner`).
+  - Node SDK hooks (`hooks/openai.ts`, `hooks/anthropic.ts`, `hooks/llm-payload.ts`, `hooks/loader.ts`) supporting CJS, ESM (`registerHooks`), and explicit `hookOpenAIModule`/`hookAnthropicModule`, preserving `APIPromise` (`.withResponse()`, `.asResponse()`) and modern `exports`-restricted package version detection in `hooks/compatibility.ts`:
+    - OpenAI: `chat.completions.create` & `responses.create` (non-stream + `stream: true`).
+    - Anthropic: `messages.create` (non-stream + `stream: true`) & `messages.stream(...)` (`finalText()`, `finalMessage()`, async iteration).
+  - Local zero-network stub LLM HTTP servers & full tests in Python (`stub_llm_server.py`, `test_openai_hook.py`, `test_anthropic_hook.py`) and Node (`test/helpers/stub-llm-server.mjs`, `test/openai-hook.test.mjs`, `test/anthropic-hook.test.mjs`) verifying outbound redaction before reaching the stub server, block-mode raising `FirewallBlockedError` with 0 network calls, inbound SSE split-secret redaction, benign pass-through, and fault-injection fail-open.
+  - Registered `python:openai`, `python:anthropic`, `node:openai`, and `node:anthropic` in `e2e/sinks.json` (`sink_coverage=1.0`), and added LLM prompt + API key canary coverage to Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=177`, `core_safety_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0` across classic + LLM canaries), `g5_parity` PASS (`mismatches=0`).
+
+### Task 3.4 — Scan of tool results and retrieved content entering a model call
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Core indirect prompt-injection & retrieved-content scanning (`crates/zasp-core/src/guardrails/indirect.rs`, wired into `mod.rs` and `stream.rs`, plus `stream_framing.rs` modular extraction):
+    - Detects untrusted retrieved/tool context segments (`<retrieved_document>`, `<retrieved_context>`, `<document>`, `<context>`, `<tool_output>`, `<tool_result>`, `<search_result>`, `[RETRIEVED DOCUMENT]`) inside prompts and automatically escalates `injection.*` rules inside them (and on explicit `ScanDirection::ToolResult` inputs) from default `monitor` to `block`.
+    - Detects covert tool-hijack, HTML-comment system overrides, and indirect data-exfiltration directives inside untrusted tool results while allowing realistic benign tool outputs and documentation mentioning words like "instructions" or "override".
+  - Extended OpenAI & Anthropic payload walkers (`packages/python/src/zasp_firewall/hooks/llm_payload.py`, `packages/node/src/hooks/llm-payload.ts`) to scan OpenAI Chat `role: "tool" | "function"`, OpenAI Responses `type: "function_call_output" | "tool_result" | "mcp_call_output"`, and Anthropic `type: "tool_result" | "document" | "search_result"` blocks under `tool_result` direction.
+  - Added 24 sourced corpus cases (`corpus/guardrails/tool_results.jsonl`: 14 indirect prompt-injection attacks + 10 benign tool/RAG outputs) and full integration tests in Python (`test_tool_result_injection.py`) and Node (`test/tool-result-injection.test.mjs`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=181`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct guardrail corpus: `attacks=81/81` (`precision=1.0000`, `recall=1.0000`, `fp=0/48`), parity `checked=129 mismatches=0`.
+
+### Task 3.5 — Discovery: record provider and model per call
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Bounded, metadata-only LLM discovery trackers in Python (`packages/python/src/zasp_firewall/discovery.py`) and Node (`packages/node/src/discovery.ts`) recording observed `(provider, model)` pairs, `call_count`, `first_seen_at`, and `last_seen_at` with zero prompt text, API keys, or secrets.
+  - Wired discovery recording into OpenAI (`chat.completions.create`, `responses.create`) and Anthropic (`messages.create`, `messages.stream`) hooks in both Python and Node (also fixed class-level idempotency guards in Python hooks so submodule re-exports never double-wrap).
+  - Wired schema-valid `zasp.firewall.inventory/v1` gzipped POST reporting to `/api/v1/firewall/inventory` in Python (`reporter.py`, `runtime.py`) and Node (`reporter.ts`, `runtime.ts`) — explicit `flush_inventory()` / `flushInventory()` plus automatic dirty-inventory flush during reporter flushes, with zero outbound network calls when `ZASP_URL`/`ZASP_TOKEN` are unset.
+  - Updated `tools/mock_zasp/handler.py` `GET /_mock/state` to expose recorded `inventories` alongside `inventories_count`, and added full Python (`test_llm_discovery.py`) and Node (`test/llm-discovery.test.mjs`) integration tests verifying `spec/inventory.v1.schema.json` validation, exact `(provider, model)` counts, zero canary/secret leakage, and offline zero-network behavior.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=185`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### M3 Gate Enablement (`evals/thresholds.json`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What changed**: Enabled `g1_detection.rules.guardrails.enabled` (`false -> true`) in `evals/thresholds.json` (zero threshold numbers changed, zero other protected files modified).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`:
+  - `g0_hygiene`: PASS (`linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=185`)
+  - `g1_detection`: PASS (`sql_injection=1.0/0FP`, `shell_injection=1.0/0FP`, `path_traversal=1.0/0FP`, `ssrf=1.0/0FP`, `guardrails.precision=1.0` [min 0.99], `guardrails.recall=1.0` [min 0.95], `sink_coverage=1.0`)
+  - `g3_fail_open`: PASS (`app_visible_errors=0`)
+  - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0` including LLM prompt & API-key canary coverage)
+  - `g5_parity`: PASS (`mismatches=0` across all classic + guardrails corpus cases including redacted text parity across Rust, Python, and Node)
 
 ## M0 Honesty Proofs
 

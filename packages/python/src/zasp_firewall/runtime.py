@@ -12,6 +12,7 @@ from typing import Any
 
 from zasp_firewall.circuit_breaker import HookCircuitBreaker
 from zasp_firewall.config import AgentConfig, log_safe
+from zasp_firewall.discovery import DiscoveryTracker
 
 BlockHandler = Callable[[Any], Any]
 
@@ -30,6 +31,7 @@ class FirewallRuntime:
         self.internal_errors: int = 0
         self.checks_timed_out: int = 0
         self.circuit_breaker: HookCircuitBreaker = HookCircuitBreaker()
+        self.discovery: DiscoveryTracker = DiscoveryTracker()
         self._kill_switch_active: bool = self.config.disabled or self.config.mode == "off"
         self._check_deadline_ms: float = self.config.check_deadline_ms
         self._engine: Any = None
@@ -42,6 +44,7 @@ class FirewallRuntime:
         """Ensure locks remain deadlock-free in forked child processes."""
         self._lock = threading.Lock()
         self.circuit_breaker.reset_lock_after_fork()
+        self.discovery.reset_lock_after_fork()
 
     @property
     def engine(self) -> Any:
@@ -230,6 +233,32 @@ class FirewallRuntime:
         if reporter is None:
             return False
         return bool(reporter.flush_once())
+
+    def record_model_call(self, provider: str | None, model: str | None) -> None:
+        """Record an observed LLM `(provider, model)` call for discovery inventory."""
+        self.discovery.record_model_call(provider, model)
+
+    def get_discovered_models(self) -> list[dict[str, Any]]:
+        """Return observed LLM `(provider, model)` entries."""
+        return self.discovery.snapshot_models()
+
+    def build_inventory_payload(self, *, agent_id: str | None = None) -> dict[str, Any]:
+        """Build a schema-valid `zasp.firewall.inventory/v1` payload."""
+        return self.discovery.build_inventory_payload(
+            instance_id=self.instance_id,
+            service=self.config.service,
+            agent_id=agent_id,
+        )
+
+    def flush_inventory(self) -> bool:
+        """Ship discovered inventory to `/api/v1/firewall/inventory` if Zasp is configured."""
+        from zasp_firewall.reporter import EventReporter
+
+        with self._lock:
+            if self._reporter is None:
+                self._reporter = EventReporter(self)
+            reporter = self._reporter
+        return bool(reporter.flush_inventory())
 
     def stop_reporter(self, *, flush: bool = False) -> None:
         reporter = self._reporter

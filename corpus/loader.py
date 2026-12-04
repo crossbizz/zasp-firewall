@@ -51,6 +51,18 @@ def _load_file(path: Path) -> list[dict[str, Any]]:
     raise ValueError(f"{path}: unsupported corpus JSON structure")
 
 
+def _matches_rule_filter(case_rule: Any, rules_filter: set[str] | None) -> bool:
+    if rules_filter is None:
+        return True
+    if not isinstance(case_rule, str):
+        return False
+    if case_rule in rules_filter:
+        return True
+    if "guardrails" in rules_filter and case_rule.startswith(("pii.", "secret.", "injection.")):
+        return True
+    return False
+
+
 def load_corpus_dir(
     directory: Path,
     *,
@@ -71,6 +83,6 @@ def load_corpus_dir(
         if "tests" in path.parts:
             continue
         for case in _load_file(path):
-            if rules_filter is None or case.get("rule") in rules_filter:
+            if _matches_rule_filter(case.get("rule"), rules_filter):
                 cases.append(case)
     return cases

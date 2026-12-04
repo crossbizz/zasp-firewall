@@ -12,7 +12,20 @@ from corpus.runner import evaluate_cases, evaluate_parity, format_heldout_report
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLASSIC_RULES = ("sql_injection", "shell_injection", "path_traversal", "ssrf")
-IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal", "ssrf"}
+IMPLEMENTED_RULES = {"sql_injection", "shell_injection", "path_traversal", "ssrf", "guardrails"}
+GUARDRAIL_RULE_IDS = {
+    "injection.instruction_override",
+    "injection.role_switch",
+    "injection.prompt_extraction",
+    "injection.jailbreak",
+    "pii.us_ssn",
+    "pii.credit_card",
+    "pii.email",
+    "pii.phone",
+    "secret.private_key",
+    "secret.aws_access_key",
+    "secret.generic_api_key",
+}
 
 
 def test_seed_corpus_has_50_valid_cases_per_classic_rule() -> None:
@@ -55,11 +68,42 @@ def test_python_core_detection_rates_on_classic_corpus() -> None:
 
 
 def test_cross_language_parity_rust_python_node_on_implemented_rules() -> None:
-    cases = load_corpus_dir(REPO_ROOT / "corpus" / "classic", rules_filter=IMPLEMENTED_RULES)
+    cases = load_corpus_dir(REPO_ROOT / "corpus", rules_filter=IMPLEMENTED_RULES)
     result = evaluate_parity(cases)
     assert result["engines"] == ["rust", "python", "node"]
-    assert result["cases_checked"] >= 50 * len(IMPLEMENTED_RULES)
+    assert result["cases_checked"] >= 50 * len(CLASSIC_RULES) + 90
     assert result["mismatches"] == 0, f"Parity mismatches: {result['mismatched_cases']}"
+
+
+def test_guardrails_corpus_covers_all_11_rules_and_meets_precision_recall() -> None:
+    cases = load_corpus_dir(REPO_ROOT / "corpus" / "guardrails")
+    seen_ids: set[str] = set()
+    covered_rules: set[str] = set()
+    for case in cases:
+        errors = validate_case(case)
+        assert errors == [], f"Invalid guardrail case {case.get('id')}: {errors}"
+        cid = case["id"]
+        assert cid not in seen_ids, f"Duplicate guardrail case id: {cid}"
+        seen_ids.add(cid)
+        assert case["source"].strip(), f"Missing source on case {cid}"
+        if case.get("expected_rule"):
+            covered_rules.add(str(case["expected_rule"]))
+
+    assert covered_rules == GUARDRAIL_RULE_IDS, (
+        f"Missing guardrail rules: {GUARDRAIL_RULE_IDS - covered_rules}"
+    )
+
+    summary = evaluate_cases(cases, rules_filter={"guardrails"})
+    stats = summary["guardrails"]
+    tp = stats["attacks_blocked"]
+    fp = stats["benign_blocked"]
+    fn = max(0, stats["attacks_total"] - stats["attacks_blocked"])
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    assert precision >= 0.99, (
+        f"Guardrails precision {precision:.4f} < 0.99: {stats['failed_cases']}"
+    )
+    assert recall >= 0.95, f"Guardrails recall {recall:.4f} < 0.95: {stats['failed_cases']}"
 
 
 def test_heldout_mode_produces_totals_only_report_and_supports_all_json_layouts(

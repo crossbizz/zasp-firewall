@@ -6,6 +6,11 @@ import {
   loadAgentConfigFromEnv,
   logSafe,
 } from "./config.js";
+import {
+  type DiscoveredModel,
+  DiscoveryTracker,
+  type InventoryPayload,
+} from "./discovery.js";
 import { EventReporter } from "./reporter.js";
 import { type CoreEventBatch, WasmCoreEngine } from "./wasm.js";
 
@@ -39,6 +44,7 @@ export class FirewallRuntime {
   public internalErrors = 0;
   public checksTimedOut = 0;
   public readonly circuitBreaker = new HookCircuitBreaker();
+  public readonly discovery = new DiscoveryTracker();
   private killSwitchActive = this.config.disabled || this.config.mode === "off";
   private checkDeadlineMs = this.config.checkDeadlineMs;
   private engineInstance: WasmCoreEngine | undefined;
@@ -246,6 +252,29 @@ export class FirewallRuntime {
       this.reporterInstance = new EventReporter(this);
     }
     return this.reporterInstance.flush();
+  }
+
+  public recordModelCall(provider?: string, model?: string): void {
+    this.discovery.recordModelCall(provider, model);
+  }
+
+  public getDiscoveredModels(): DiscoveredModel[] {
+    return this.discovery.snapshotModels();
+  }
+
+  public buildInventoryPayload(agentId?: string): InventoryPayload {
+    return this.discovery.buildInventoryPayload({
+      instanceId: this.instanceId,
+      service: this.config.service,
+      agentId,
+    });
+  }
+
+  public async flushInventory(): Promise<boolean> {
+    if (!this.reporterInstance) {
+      this.reporterInstance = new EventReporter(this);
+    }
+    return this.reporterInstance.flushInventory();
   }
 
   public stopReporter(): void {

@@ -153,7 +153,21 @@ class EventReporter:
                 self._next_allowed_at = time.monotonic() + delay
                 break
             # Non-retryable 4xx error: drop batch and continue draining.
+        if self._runtime.discovery.has_dirty_changes():
+            if self.flush_inventory():
+                sent_any = True
         return sent_any
+
+    def flush_inventory(self) -> bool:
+        """Send a schema-valid `inventory.v1` payload to `/api/v1/firewall/inventory`."""
+        if not self.is_configured():
+            return False
+        payload = self._runtime.build_inventory_payload()
+        status, _ = self._post_gzip_json("/api/v1/firewall/inventory", payload)
+        if status == "ok":
+            self._runtime.discovery.mark_flushed()
+            return True
+        return False
 
     def _run_loop(self) -> None:
         while not self._stop.is_set():
@@ -204,11 +218,14 @@ class EventReporter:
         return capped * random.uniform(0.75, 1.25)
 
     def _send_batch(self, batch: dict[str, Any]) -> tuple[str, float | None]:
+        return self._post_gzip_json("/api/v1/firewall/events", batch)
+
+    def _post_gzip_json(self, path: str, payload: dict[str, Any]) -> tuple[str, float | None]:
         cfg = self._runtime.config
-        url = (cfg.zasp_url or "").rstrip("/") + "/api/v1/firewall/events"
+        url = (cfg.zasp_url or "").rstrip("/") + path
         token = cfg.zasp_token or ""
 
-        raw_json = json.dumps(batch, separators=(",", ":")).encode("utf-8")
+        raw_json = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         compressed = gzip.compress(raw_json)
         req = urllib.request.Request(
             url=url,

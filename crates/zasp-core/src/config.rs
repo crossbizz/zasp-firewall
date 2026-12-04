@@ -236,6 +236,8 @@ pub struct Config {
     pub check_deadline_ms: u64,
     #[serde(default = "default_max_payload_scan_bytes")]
     pub max_payload_scan_bytes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_result_injection_mode: Option<RuleMode>,
 }
 
 impl Default for Config {
@@ -244,6 +246,11 @@ impl Default for Config {
         // Secure-by-default rules per docs/implementation-plan.md section 0.
         for rule_id in ["sql_injection", "shell_injection", "path_traversal", "ssrf"] {
             rules.insert(rule_id.to_string(), RulePolicy::new(RuleMode::Block));
+        }
+        for rule_id in crate::guardrails::ALL_GUARDRAIL_RULES {
+            if let Some(mode) = crate::guardrails::default_guardrail_mode(rule_id) {
+                rules.insert(rule_id.to_string(), RulePolicy::new(mode));
+            }
         }
         Self {
             schema: default_schema(),
@@ -257,6 +264,7 @@ impl Default for Config {
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
             check_deadline_ms: DEFAULT_CHECK_DEADLINE_MS,
             max_payload_scan_bytes: DEFAULT_MAX_PAYLOAD_SCAN_BYTES,
+            tool_result_injection_mode: None,
         }
     }
 }

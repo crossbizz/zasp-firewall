@@ -109,6 +109,24 @@
       "fault_injection_test": "packages/python/tests/test_flask_django_middleware.py::test_django_middleware_allows_benign_and_fails_open_on_error"
     },
     {
+      "id": "python:openai",
+      "language": "python",
+      "package": "openai",
+      "kind": "llm",
+      "attack_test": "packages/python/tests/test_openai_hook.py::test_openai_redacts_and_blocks_sync_async_streaming_and_responses_api",
+      "benign_test": "packages/python/tests/test_openai_hook.py::test_openai_allows_benign_calls_untouched",
+      "fault_injection_test": "packages/python/tests/test_openai_hook.py::test_openai_hook_fails_open_on_injected_error"
+    },
+    {
+      "id": "python:anthropic",
+      "language": "python",
+      "package": "anthropic",
+      "kind": "llm",
+      "attack_test": "packages/python/tests/test_anthropic_hook.py::test_anthropic_redacts_and_blocks_sync_async_and_streaming",
+      "benign_test": "packages/python/tests/test_anthropic_hook.py::test_anthropic_allows_benign_calls_untouched",
+      "fault_injection_test": "packages/python/tests/test_anthropic_hook.py::test_anthropic_hook_fails_open_on_injected_error"
+    },
+    {
       "id": "node:pg",
       "language": "node",
       "package": "pg",
@@ -188,6 +206,24 @@
       "attack_test": "packages/node/test/fastify-middleware.test.mjs::Fastify auto-hook blocks SQLi attacks with 403 and never leaks rule_id",
       "benign_test": "packages/node/test/fastify-middleware.test.mjs::Fastify middleware allows benign requests and fails open on injected fault",
       "fault_injection_test": "packages/node/test/fastify-middleware.test.mjs::Fastify middleware allows benign requests and fails open on injected fault"
+    },
+    {
+      "id": "node:openai",
+      "language": "node",
+      "package": "openai",
+      "kind": "llm",
+      "attack_test": "packages/node/test/openai-hook.test.mjs::OpenAI hook redacts outbound/inbound, blocks before network, and streams Chat + Responses API",
+      "benign_test": "packages/node/test/openai-hook.test.mjs::OpenAI hook allows benign calls untouched and fails open on injected fault",
+      "fault_injection_test": "packages/node/test/openai-hook.test.mjs::OpenAI hook allows benign calls untouched and fails open on injected fault"
+    },
+    {
+      "id": "node:anthropic",
+      "language": "node",
+      "package": "@anthropic-ai/sdk",
+      "kind": "llm",
+      "attack_test": "packages/node/test/anthropic-hook.test.mjs::Anthropic hook redacts outbound/inbound, blocks before network, and streams messages",
+      "benign_test": "packages/node/test/anthropic-hook.test.mjs::Anthropic hook allows benign calls untouched and fails open on injected fault",
+      "fault_injection_test": "packages/node/test/anthropic-hook.test.mjs::Anthropic hook allows benign calls untouched and fails open on injected fault"
     }
   ]
 }
