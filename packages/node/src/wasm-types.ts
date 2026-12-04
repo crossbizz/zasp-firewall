@@ -137,6 +137,31 @@ export interface WireIngressCheckRequest {
   actor?: WireActorInfo;
   event_id?: string;
   timestamp?: string;
+  now_ms?: number;
+}
+
+export interface WireAttackWaveHitRequest {
+  client_ip?: string;
+  forwarded_for?: string;
+  user_id?: string;
+  rule_id: string;
+  route?: string;
+  method?: string;
+  now_ms: number;
+  service?: string;
+  sink_package?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
+export interface AttackWaveDecision {
+  triggered: boolean;
+  wave_active: boolean;
+  action: "allow" | "monitor" | "block";
+  rule_id?: string;
+  detections: number;
 }
 
 export interface WireRateLimitCheckRequest {
@@ -219,6 +244,7 @@ export interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_check_ingress_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_has_rate_limits(handle: number): number;
   zasp_engine_check_rate_limit_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_record_attack_wave_hit_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_stream_new(engineHandle: number, dirPtr: number, dirLen: number): number;
   zasp_stream_push(streamHandle: number, chunkPtr: number, chunkLen: number): number;
   zasp_stream_finish(streamHandle: number): number;

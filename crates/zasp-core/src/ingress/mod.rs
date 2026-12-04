@@ -2,6 +2,8 @@
 //!
 //! Zero I/O, zero panics, WASM-safe, and zero-cost fast-path when unconfigured.
 
+pub mod attack_wave;
+mod attack_wave_engine;
 pub mod cidr;
 pub mod rate_limit;
 
@@ -217,80 +219,125 @@ pub struct IngressCheckRequest<'a> {
 }
 
 impl Engine {
-    /// Fast-path helper: returns `true` only when ingress access lists are active.
+    /// Fast-path helper: returns `true` only when ingress access lists or opt-in attack-wave
+    /// blocking are active. Stays `false` under default monitor-only attack-wave config.
     pub fn has_ingress_rules(&self) -> bool {
         let cfg = self.config();
-        !cfg.is_kill_switched() && !cfg.ingress.is_empty()
+        !cfg.is_kill_switched()
+            && (!cfg.ingress.is_empty() || cfg.attack_wave.may_block_at_ingress(&cfg))
     }
 
-    /// Evaluate ingress access controls (blocked IP/CIDR, blocked bot UA, blocked user ID).
+    /// Evaluate ingress access controls (blocked IP/CIDR, blocked bot UA, blocked user ID) and
+    /// opt-in active attack-wave blocks using `req.timestamp`.
     pub fn check_ingress(&self, req: &IngressCheckRequest<'_>) -> Verdict {
+        let now_ms = attack_wave::parse_iso8601_utc_ms(&req.timestamp).unwrap_or(0);
+        self.check_ingress_at(req, now_ms)
+    }
+
+    /// Evaluate ingress access controls and opt-in active attack-wave blocks at explicit `now_ms`.
+    pub fn check_ingress_at(&self, req: &IngressCheckRequest<'_>, now_ms: u64) -> Verdict {
         let cfg = self.config();
-        if cfg.is_kill_switched() || cfg.ingress.is_empty() {
+        if cfg.is_kill_switched() {
             return Verdict::allow();
         }
 
-        let matched: Option<(&'static str, &'static str, Severity)> =
-            if cfg.ingress.matches_ip(req.client_ip, req.forwarded_for) {
-                Some((RULE_BLOCKED_IP, "ingress.ip", Severity::High))
-            } else if cfg.ingress.matches_bot(req.user_agent) {
-                Some((RULE_BLOCKED_BOT, "ingress.bot", Severity::Medium))
-            } else if cfg.ingress.matches_user(req.user_id) {
-                Some((RULE_BLOCKED_USER, "ingress.user", Severity::High))
-            } else {
-                None
-            };
-
-        let Some((rule_id, operation, severity)) = matched else {
-            return Verdict::allow();
-        };
-
         let role = req.actor.as_ref().and_then(|a| a.role.as_deref());
-        let mode = resolve_ingress_mode(
+
+        if !cfg.ingress.is_empty() {
+            let matched: Option<(&'static str, &'static str, Severity)> =
+                if cfg.ingress.matches_ip(req.client_ip, req.forwarded_for) {
+                    Some((RULE_BLOCKED_IP, "ingress.ip", Severity::High))
+                } else if cfg.ingress.matches_bot(req.user_agent) {
+                    Some((RULE_BLOCKED_BOT, "ingress.bot", Severity::Medium))
+                } else if cfg.ingress.matches_user(req.user_id) {
+                    Some((RULE_BLOCKED_USER, "ingress.user", Severity::High))
+                } else {
+                    None
+                };
+
+            if let Some((rule_id, operation, severity)) = matched {
+                let mode = resolve_ingress_mode(
+                    &cfg,
+                    rule_id,
+                    req.route,
+                    req.method,
+                    req.service,
+                    role,
+                    req.sink_package,
+                );
+                let action = match mode {
+                    RuleMode::Off => Action::Allow,
+                    RuleMode::Monitor => Action::Monitor,
+                    RuleMode::Block | RuleMode::Redact => Action::Block,
+                };
+                if action != Action::Allow {
+                    let event_id = if req.event_id.is_empty() {
+                        self.next_event_id()
+                    } else {
+                        req.event_id.clone()
+                    };
+                    let sink = SinkInfo::new("ingress", req.sink_package, operation, None);
+                    let event = Event::from_detection(
+                        event_id,
+                        req.timestamp.clone(),
+                        rule_id.to_string(),
+                        EventCategory::Ingress,
+                        severity,
+                        action,
+                        cfg.version,
+                        sink,
+                        None,
+                        "",
+                        cfg.reporting.mode,
+                        req.request.clone(),
+                        req.actor.clone(),
+                    );
+                    self.record_event(event);
+                    if rule_id == RULE_BLOCKED_BOT {
+                        let _ = self.record_attack_wave_hit(&attack_wave::AttackWaveHitRequest {
+                            client_ip: req.client_ip,
+                            forwarded_for: req.forwarded_for,
+                            user_id: req.user_id,
+                            rule_id,
+                            route: req.route,
+                            method: req.method,
+                            now_ms,
+                            service: req.service,
+                            sink_package: req.sink_package,
+                            request: req.request.clone(),
+                            actor: req.actor.clone(),
+                            event_id: String::new(),
+                            timestamp: req.timestamp.clone(),
+                        });
+                    }
+                    return Verdict {
+                        action,
+                        rule_id: Some(rule_id.to_string()),
+                        input_source: None,
+                        redacted_text: None,
+                    };
+                }
+            }
+        }
+
+        // Opt-in attack-wave ingress blocking: suppresses duplicate wave events (only 1 event
+        // was emitted when the wave triggered) while blocking requests during active cooldown.
+        if self.is_blocked_by_active_wave(
             &cfg,
-            rule_id,
+            req.client_ip,
+            req.forwarded_for,
+            req.user_id,
             req.route,
             req.method,
             req.service,
             role,
             req.sink_package,
-        );
-
-        let action = match mode {
-            RuleMode::Off => return Verdict::allow(),
-            RuleMode::Monitor => Action::Monitor,
-            RuleMode::Block | RuleMode::Redact => Action::Block,
-        };
-
-        let event_id = if req.event_id.is_empty() {
-            self.next_event_id()
-        } else {
-            req.event_id.clone()
-        };
-        let sink = SinkInfo::new("ingress", req.sink_package, operation, None);
-        let event = Event::from_detection(
-            event_id,
-            req.timestamp.clone(),
-            rule_id.to_string(),
-            EventCategory::Ingress,
-            severity,
-            action,
-            cfg.version,
-            sink,
-            None,
-            "",
-            cfg.reporting.mode,
-            req.request.clone(),
-            req.actor.clone(),
-        );
-        self.record_event(event);
-
-        Verdict {
-            action,
-            rule_id: Some(rule_id.to_string()),
-            input_source: None,
-            redacted_text: None,
+            now_ms,
+        ) {
+            return Verdict::block(attack_wave::RULE_ATTACK_WAVE, None);
         }
+
+        Verdict::allow()
     }
 }
 

@@ -14,6 +14,7 @@ from zasp_firewall.context import (
     set_request_context,
 )
 from zasp_firewall.errors import FirewallBlockedError
+from zasp_firewall.ingress import check_ingress_access
 from zasp_firewall.runtime import get_runtime
 
 ASGIApp = Callable[
@@ -61,12 +62,12 @@ class ZaspASGIFirewallMiddleware:
                 response_started = True
             await send(message)
 
-        get_runtime().stats.record_request()
+        runtime = get_runtime()
+        runtime.stats.record_request()
         token = set_request_context(ctx)
         try:
-            from zasp_firewall.ingress import check_ingress_access
-
-            check_ingress_access(ctx, "fastapi")
+            if runtime.has_ingress_rules or runtime.has_rate_limits:
+                check_ingress_access(ctx, "fastapi")
             await self.app(scope, replay_receive, tracking_send)
         except FirewallBlockedError as exc:
             if response_started:

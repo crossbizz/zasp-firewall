@@ -29,10 +29,14 @@ pub mod verdict;
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
 pub use engine::{CheckRequest, Engine, SinkKind};
 pub use event::{
-    AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo,
+    AiInfo, Event, EventBatch, EventBuffer, EventCategory, McpInfo, Severity, SinkInfo, WaveInfo,
 };
 pub use guardrails::{ScanDirection, ScanTextRequest, StreamChunkResult, StreamScanner};
 pub use ingress::{
+    attack_wave::{
+        AttackWaveConfig, AttackWaveDecision, AttackWaveHitRequest, AttackWaveState,
+        RULE_ATTACK_WAVE,
+    },
     rate_limit::{
         RateLimitCheckRequest, RateLimitKey, RateLimitRule, RateLimitVerdict, RateLimiterState,
         RULE_RATE_LIMIT,

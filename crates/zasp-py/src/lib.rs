@@ -345,6 +345,10 @@ impl PyEngine {
         run_guarded(|| ingress::check_rate_limit_json(&self.inner, request_json))
     }
 
+    fn record_attack_wave_hit_json(&self, request_json: &str) -> PyResult<String> {
+        run_guarded(|| ingress::record_attack_wave_hit_json(&self.inner, request_json))
+    }
+
     fn drain_event_batch_json(&self, instance_id: &str, max_events: usize) -> PyResult<String> {
         run_guarded(|| {
             let batch = self.inner.drain_event_batch(instance_id, max_events);

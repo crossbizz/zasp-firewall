@@ -23,6 +23,14 @@ import {
   buildHeartbeatPayload,
 } from "./heartbeat.js";
 import {
+  type HookState,
+  type HookStatus,
+  recordHookFailureEntry,
+  recordHookStatusEntry,
+  resetHookBreakerStatuses,
+  snapshotHookStatuses,
+} from "./hook-registry.js";
+import {
   deriveStateFromConfigObject,
   readInitialPolicyFile,
 } from "./policy-manager.js";
@@ -41,20 +49,7 @@ export type BlockHandler = (context: {
   method: string;
 }) => unknown;
 
-export type HookState =
-  | "active"
-  | "disabled_errors"
-  | "unsupported_version"
-  | "disabled_config"
-  | "bypassed";
-
-export interface HookStatus {
-  package: string;
-  version: string;
-  state: HookState;
-  supportedRange?: string;
-  reason?: string;
-}
+export type { HookState, HookStatus } from "./hook-registry.js";
 
 export class FirewallRuntime {
   public readonly instanceId: string = crypto.randomUUID();
@@ -76,6 +71,7 @@ export class FirewallRuntime {
   public policyErrorCount = 0;
   public policyReloadCount = 0;
   public hasIngressRules = false;
+  public hasTenantIdorRules = false;
   public reportingFilePath: string | undefined = this.config.logFile;
   public heartbeatSeconds = 60;
   private killSwitchActive = this.config.disabled || this.config.mode === "off";
@@ -112,6 +108,7 @@ export class FirewallRuntime {
     this.policySource = "defaults";
     this.policyLastError = undefined;
     this.hasIngressRules = false;
+    this.hasTenantIdorRules = false;
     this.reportingFilePath = this.config.logFile;
     this.heartbeatSeconds = 60;
     this.cachedExporterKey = "";
@@ -131,7 +128,10 @@ export class FirewallRuntime {
     const derived = deriveStateFromConfigObject(parsed, this.config);
     this.killSwitchActive = derived.killSwitchActive;
     this.effectiveMode = derived.effectiveMode;
-    this.hasIngressRules = derived.hasIngressRules;
+    const eng = this.engineInstance;
+    this.hasIngressRules =
+      derived.hasIngressRules ||
+      Boolean(eng && (eng.hasIngressRules() || eng.hasRateLimits()));
     if (derived.checkDeadlineMs !== undefined) {
       this.checkDeadlineMs = derived.checkDeadlineMs;
     }
@@ -262,17 +262,15 @@ export class FirewallRuntime {
     supportedRange?: string,
     reason?: string,
   ): void {
-    const status: HookStatus = { package: pkg, version, state };
-    if (supportedRange !== undefined) {
-      status.supportedRange = supportedRange;
-    }
-    if (reason !== undefined) {
-      status.reason = reason;
-    }
-    this.hookStatuses.set(pkg, status);
-    if (state === "active" && !this.activeHooks.includes(pkg)) {
-      this.activeHooks.push(pkg);
-    }
+    recordHookStatusEntry(
+      this.hookStatuses,
+      this.activeHooks,
+      pkg,
+      version,
+      state,
+      supportedRange,
+      reason,
+    );
   }
 
   public registerHook(name: string, version = "builtin"): void {
@@ -280,17 +278,7 @@ export class FirewallRuntime {
   }
 
   public getHookStatuses(): HookStatus[] {
-    const out: HookStatus[] = [];
-    for (const status of this.hookStatuses.values()) {
-      const copy: HookStatus = { ...status };
-      if (this.circuitBreaker.isOpen(copy.package)) {
-        copy.state = "disabled_errors";
-      } else if (copy.state === "disabled_errors") {
-        copy.state = "active";
-      }
-      out.push(copy);
-    }
-    return out.sort((a, b) => a.package.localeCompare(b.package));
+    return snapshotHookStatuses(this.hookStatuses, this.circuitBreaker);
   }
 
   public isHookDisabled(pkg: string): boolean {
@@ -298,22 +286,13 @@ export class FirewallRuntime {
   }
 
   public recordHookFailure(pkg: string, reason = "error"): boolean {
-    const tripped = this.circuitBreaker.recordFailure(pkg);
-    if (tripped) {
-      const existing = this.hookStatuses.get(pkg);
-      this.hookStatuses.set(pkg, {
-        package: pkg,
-        version: existing?.version ?? "unknown",
-        state: "disabled_errors",
-        reason,
-      });
-      logSafe(
-        "warn",
-        `zasp-firewall circuit breaker opened for hook '${pkg}' (${reason}); hook disabled, remaining hooks active`,
-        this.config.zaspToken,
-      );
-    }
-    return tripped;
+    return recordHookFailureEntry(
+      this.hookStatuses,
+      this.circuitBreaker,
+      pkg,
+      reason,
+      this.config.zaspToken,
+    );
   }
 
   public recordHookSuccess(pkg: string): void {
@@ -321,15 +300,7 @@ export class FirewallRuntime {
   }
 
   public resetCircuitBreaker(pkg?: string): void {
-    this.circuitBreaker.reset(pkg);
-    const keys = pkg !== undefined ? [pkg] : Array.from(this.hookStatuses.keys());
-    for (const k of keys) {
-      const existing = this.hookStatuses.get(k);
-      if (existing && existing.state === "disabled_errors") {
-        existing.state = "active";
-        delete existing.reason;
-      }
-    }
+    resetHookBreakerStatuses(this.hookStatuses, this.circuitBreaker, pkg);
   }
 
   public drainEventBatch(maxEvents = 100): CoreEventBatch {

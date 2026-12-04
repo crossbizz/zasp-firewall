@@ -138,6 +138,7 @@ export function checkIngressAccess(
           actor: wireActorMeta,
           event_id: crypto.randomUUID(),
           timestamp: tsIso,
+          now_ms: Date.now(),
         };
         if (!opts.userOnly) {
           if (ctx.clientIp) {

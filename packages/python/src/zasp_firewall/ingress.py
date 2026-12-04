@@ -127,6 +127,7 @@ def check_ingress_access(
                     "service": runtime.config.service,
                     "event_id": str(uuid.uuid4()),
                     "timestamp": ts_iso,
+                    "now_ms": int(time.time() * 1000),
                 }
                 if not user_only:
                     if ctx.client_ip:

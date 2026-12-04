@@ -2,12 +2,19 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  wasmCheckIngress,
+  wasmCheckRateLimit,
+  wasmRecordAttackWaveHit,
+} from "./wasm-ingress.js";
 import { WasmStreamScanner } from "./wasm-stream.js";
 import type {
+  AttackWaveDecision,
   CoreEventBatch,
   CoreVerdict,
   McpListToolsOutcome,
   RateLimitVerdict,
+  WireAttackWaveHitRequest,
   WireCheckRequest,
   WireIngressCheckRequest,
   WireMcpToolListRequest,
@@ -21,6 +28,7 @@ import type {
 export { WasmStreamScanner } from "./wasm-stream.js";
 
 export type {
+  AttackWaveDecision,
   CoreEventBatch,
   CoreVerdict,
   McpListToolsOutcome,
@@ -28,6 +36,7 @@ export type {
   RateLimitVerdict,
   StreamChunkResult,
   WireActorInfo,
+  WireAttackWaveHitRequest,
   WireCheckRequest,
   WireIngressCheckRequest,
   WireInput,
@@ -43,7 +52,6 @@ export type {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const ALLOW_VERDICT: CoreVerdict = Object.freeze({ action: "allow" });
-const ALLOW_RATE_LIMIT: RateLimitVerdict = Object.freeze({ action: "allow" });
 const SCRATCH_CAP = 64 * 1024;
 
 let cachedExports: ZaspWasmExports | undefined;
@@ -406,15 +414,7 @@ export class WasmCoreEngine {
 
   public checkIngress(request: WireIngressCheckRequest): CoreVerdict {
     this.ensureOpen();
-    const serialized = JSON.stringify(request);
-    const rc = withUtf8Buffer(this.exp, serialized, (ptr, len) =>
-      this.exp.zasp_engine_check_ingress_json(this.handle, ptr, len),
-    );
-    if (rc === 0 || rc < 0) {
-      return ALLOW_VERDICT;
-    }
-    const raw = readLastResult(this.exp);
-    return JSON.parse(raw) as CoreVerdict;
+    return wasmCheckIngress(this.exp, this.handle, request, withUtf8Buffer, readLastResult);
   }
 
   public hasRateLimits(): boolean {
@@ -424,15 +424,12 @@ export class WasmCoreEngine {
 
   public checkRateLimit(request: WireRateLimitCheckRequest): RateLimitVerdict {
     this.ensureOpen();
-    const serialized = JSON.stringify(request);
-    const rc = withUtf8Buffer(this.exp, serialized, (ptr, len) =>
-      this.exp.zasp_engine_check_rate_limit_json(this.handle, ptr, len),
-    );
-    if (rc === 0 || rc < 0) {
-      return ALLOW_RATE_LIMIT;
-    }
-    const raw = readLastResult(this.exp);
-    return JSON.parse(raw) as RateLimitVerdict;
+    return wasmCheckRateLimit(this.exp, this.handle, request, withUtf8Buffer, readLastResult);
+  }
+
+  public recordAttackWaveHit(request: WireAttackWaveHitRequest): AttackWaveDecision {
+    this.ensureOpen();
+    return wasmRecordAttackWaveHit(this.exp, this.handle, request, withUtf8Buffer, readLastResult);
   }
 
   public createStreamScanner(

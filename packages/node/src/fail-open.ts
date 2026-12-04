@@ -10,16 +10,8 @@ import { getRuntime } from "./runtime.js";
 import { captureAppCallsite, formatDetectionLine } from "./ux.js";
 import type { CoreVerdict } from "./wasm.js";
 
-let cachedIsoSec = -1;
-let cachedIsoStr = "1970-01-01T00:00:00.000Z";
-
 function fastIsoTimestamp(): string {
-  const sec = Math.floor(Date.now() / 1000);
-  if (sec !== cachedIsoSec) {
-    cachedIsoSec = sec;
-    cachedIsoStr = new Date(sec * 1000).toISOString();
-  }
-  return cachedIsoStr;
+  return new Date().toISOString();
 }
 
 export type FaultInjector = () => void;

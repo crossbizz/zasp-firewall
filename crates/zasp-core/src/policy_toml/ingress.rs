@@ -1,6 +1,7 @@
 //! Parser and strict validator for `[ingress]` / `[access]` / `[blocked]` in `zasp-firewall.toml`.
 
 use crate::config::{Config, RuleMode};
+use crate::ingress::attack_wave::MAX_ATTACK_WAVE_WINDOW_SECS;
 use crate::ingress::cidr::IpCidr;
 use crate::ingress::rate_limit::{RateLimitKey, RateLimitRule, MAX_RATE_LIMIT_WINDOW_SECS};
 use crate::policy_toml::helpers::{
@@ -172,5 +173,63 @@ pub(crate) fn apply_rate_limits_section(
         rule.validate().map_err(PolicyError::Validation)?;
         cfg.rate_limits.push(rule);
     }
+    Ok(())
+}
+
+pub(crate) fn apply_attack_wave_section(
+    cfg: &mut Config,
+    tbl: &TomlTable,
+) -> Result<(), PolicyError> {
+    for (key, val) in tbl {
+        match key.as_str() {
+            "enabled" => {
+                cfg.attack_wave.enabled = as_bool(val, "attack_wave.enabled")?;
+            }
+            "mode" => {
+                let parsed = parse_rule_mode(as_str(val, "attack_wave.mode")?, "attack_wave.mode")?;
+                if matches!(parsed, RuleMode::Redact) {
+                    return Err(PolicyError::Validation(
+                        "attack_wave.mode must be 'monitor', 'block', or 'off'".to_string(),
+                    ));
+                }
+                cfg.attack_wave.mode = parsed;
+            }
+            "threshold" => {
+                let n = as_int(val, "attack_wave.threshold")?;
+                if !(1..=100_000).contains(&n) {
+                    return Err(PolicyError::Validation(
+                        "attack_wave.threshold must be in 1..=100000".to_string(),
+                    ));
+                }
+                cfg.attack_wave.threshold = n as u32;
+            }
+            "window_secs" => {
+                let secs = as_int(val, "attack_wave.window_secs")?;
+                if secs < 1 || secs as u64 > MAX_ATTACK_WAVE_WINDOW_SECS {
+                    return Err(PolicyError::Validation(format!(
+                        "attack_wave.window_secs must be in 1..={MAX_ATTACK_WAVE_WINDOW_SECS}"
+                    )));
+                }
+                cfg.attack_wave.window_secs = secs as u64;
+            }
+            "cooldown_secs" => {
+                let secs = as_int(val, "attack_wave.cooldown_secs")?;
+                if secs < 1 || secs as u64 > MAX_ATTACK_WAVE_WINDOW_SECS {
+                    return Err(PolicyError::Validation(format!(
+                        "attack_wave.cooldown_secs must be in 1..={MAX_ATTACK_WAVE_WINDOW_SECS}"
+                    )));
+                }
+                cfg.attack_wave.cooldown_secs = secs as u64;
+            }
+            other => {
+                return Err(PolicyError::Validation(format!(
+                    "unknown key '{other}' in [attack_wave]"
+                )));
+            }
+        }
+    }
+    cfg.attack_wave
+        .validate()
+        .map_err(PolicyError::Validation)?;
     Ok(())
 }

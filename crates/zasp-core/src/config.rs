@@ -273,6 +273,8 @@ pub struct Config {
     pub ingress: crate::ingress::IngressConfig,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rate_limits: Vec<crate::ingress::rate_limit::RateLimitRule>,
+    #[serde(default)]
+    pub attack_wave: crate::ingress::attack_wave::AttackWaveConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<crate::ingress::LegacyBlockedConfig>,
     #[serde(default)]
@@ -326,6 +328,7 @@ impl Default for Config {
             mcp: crate::mcp::McpConfig::default(),
             ingress: crate::ingress::IngressConfig::default(),
             rate_limits: Vec::new(),
+            attack_wave: crate::ingress::attack_wave::AttackWaveConfig::default(),
             blocked: None,
             reporting: ReportingConfig::default(),
             event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
@@ -372,6 +375,9 @@ impl Config {
         for rule in &self.rate_limits {
             rule.validate().map_err(ConfigError::InvalidIngressPolicy)?;
         }
+        self.attack_wave
+            .validate()
+            .map_err(ConfigError::InvalidIngressPolicy)?;
         Ok(())
     }
 

@@ -64,6 +64,26 @@ export function deriveStateFromConfigObject(
     if (!hasIngressRules && Array.isArray(parsed.rate_limits) && parsed.rate_limits.length > 0) {
       hasIngressRules = true;
     }
+    const aw = parsed.attack_wave;
+    if (!hasIngressRules && aw && typeof aw === "object" && !Array.isArray(aw)) {
+      const awObj = aw as Record<string, unknown>;
+      if (awObj.enabled !== false) {
+        const awMode = String(awObj.mode ?? "monitor").toLowerCase();
+        if (awMode === "block") {
+          hasIngressRules = true;
+        }
+      }
+    }
+    if (!hasIngressRules && rules && typeof rules === "object" && !Array.isArray(rules)) {
+      const awRule = (rules as Record<string, unknown>)["ingress.attack_wave"];
+      if (
+        awRule &&
+        typeof awRule === "object" &&
+        String((awRule as { mode?: unknown }).mode ?? "").toLowerCase() === "block"
+      ) {
+        hasIngressRules = true;
+      }
+    }
   }
 
   const out: DerivedConfigState = {

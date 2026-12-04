@@ -176,7 +176,7 @@ impl Engine {
 
         let event = Event::from_detection(
             event_id,
-            at,
+            at.clone(),
             rule_id.to_string(),
             category,
             severity,
@@ -195,6 +195,22 @@ impl Engine {
             req.actor.clone(),
         );
         self.record_event(event);
+        let forwarded_for = req
+            .inputs
+            .entries()
+            .iter()
+            .find(|e| e.source == crate::input::InputSource::Header && e.path == "x-forwarded-for")
+            .map(|e| e.value.as_str());
+        self.correlate_attack_detection(
+            &cfg,
+            rule_id,
+            req.sink_package,
+            req.service,
+            req.request.as_ref(),
+            forwarded_for,
+            req.actor.as_ref(),
+            &at,
+        );
         verdict
     }
 

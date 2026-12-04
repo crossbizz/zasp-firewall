@@ -24,17 +24,11 @@ _IN_CHECK_SINK: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 _ALLOW_VERDICT_JSON = '{"action":"allow"}'
 _ALLOW_VERDICT: dict[str, Any] = {"action": "allow"}
-_CACHED_TS_SEC: int = -1
-_CACHED_TS_ISO: str = "1970-01-01T00:00:00Z"
 
 
 def _fast_utc_iso() -> str:
-    global _CACHED_TS_SEC, _CACHED_TS_ISO
-    sec = int(time.time())
-    if sec != _CACHED_TS_SEC:
-        _CACHED_TS_SEC = sec
-        _CACHED_TS_ISO = datetime.fromtimestamp(sec, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return _CACHED_TS_ISO
+    now = datetime.now(timezone.utc)
+    return f"{now.strftime('%Y-%m-%dT%H:%M:%S')}.{now.microsecond // 1000:03d}Z"
 
 
 def set_fault_injector(injector: FaultInjector | None) -> None:
