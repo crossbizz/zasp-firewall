@@ -499,6 +499,10 @@ test("Real Next.js production build blocks attacks on App Router + Pages Router 
         }
       });
     }
-    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    try {
+      fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // Best-effort temp cleanup on Windows where native addon handles may linger briefly.
+    }
   }
 });
