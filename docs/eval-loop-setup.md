@@ -112,19 +112,7 @@ What the agent reads after a run. Short on purpose: totals and the worst five ca
 
 ### 3.4 `AGENTS.md`
 
-```markdown
-# Working in this repository
-
-1. Pick the next unchecked task in docs/implementation-plan.md. One task per pull request.
-2. Write the failing test or corpus cases first. Every corpus case needs a `source`.
-3. Run `just check` after each edit. Read evals/reports/latest.json, not raw logs.
-4. Run `just verify` before saying a task is done. It must pass.
-5. Update progress.md with the task id and the report summary.
-
-Never: edit evals/thresholds.json, evals/baseline.json, evals/gates/ or .github/;
-skip or delete a test to get green; put detection logic in packages/ (it belongs in crates/zasp-core).
-If a threshold looks wrong, stop and say so in the pull request.
-```
+The full file is at [AGENTS.md](./AGENTS.md) in this folder. Copy it to the repository root unchanged. It covers what the project is, the layout, the three commands, the steps for a task, the design rules, test and corpus conventions, and the files the agent must not change.
 
 ### 3.5 `.github/CODEOWNERS`
 

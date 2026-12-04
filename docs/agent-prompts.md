@@ -41,8 +41,10 @@ What to produce:
 - The corpus format and runner, with 50 seed cases per classic rule. Every case records a
   source (public payload list, tool output, or published report). Do not invent cases to
   fit code that does not exist yet.
-- AGENTS.md, CLAUDE.md, .github/workflows/ci.yml, .github/CODEOWNERS and progress.md,
-  using the content in eval-loop-setup.md as the starting point.
+- Copy docs/AGENTS.md to the repository root unchanged. It is written by the project
+  owner; do not rewrite it. Then add CLAUDE.md (one line: @AGENTS.md),
+  .github/workflows/ci.yml, .github/CODEOWNERS and progress.md, using the content in
+  eval-loop-setup.md as the starting point.
 
 Prove the loop works before you finish. Show that each of these fails CI or `just check`,
 then remove the change:
