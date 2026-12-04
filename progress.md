@@ -5,7 +5,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 ## Milestone Summary
 
-- **M0. Loop and contracts**: IN_PROGRESS (3 / 5 tasks completed — 60%)
+- **M0. Loop and contracts**: IN_PROGRESS (4 / 5 tasks completed — 80%)
 - **M1–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -41,7 +41,16 @@ A fresh session can resume directly from the first unfinished task below.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=27`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`).
 
 ### Task 0.4 — Mock Zasp server
-- **Status**: TODO
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - Threaded stdlib HTTP mock Zasp platform server in `tools/mock_zasp/` (`canary.py`, `state.py`, `handler.py`, `server.py`, `__main__.py`):
+    - Firewall endpoints: `POST /api/v1/firewall/events` (gzip + plain JSON, 256 KB limit, idempotency on `event_id`, partial-batch validation, `metadata_only` evidence rejection), `POST /api/v1/firewall/heartbeat`, `POST /api/v1/firewall/inventory`, `GET /api/v1/firewall/config` (`ETag` + `304 Not Modified`).
+    - All five existing Zasp read endpoints: `GET /api/v1/guardrails/policy`, `GET /api/v1/mcp-registry`, `GET /api/v1/gateway/policy`, `GET /api/v1/policies`, `GET /api/v1/sensors/{id}/coverage`.
+    - Fault injection (`FaultConfig` + `/_mock/faults`): `429` with `Retry-After`, `5xx`, slow responses (`delay_ms`), malformed bodies, countdown recovery.
+    - Canary scanner (`CanaryScanner`): scans raw + decompressed bytes and URL for plain, URL-encoded, and base64 variants of SSN, card, API key, SQL literal, prompt, and custom canaries; rejects with `422 canary_detected` and records `canary_hits`.
+  - Test suite (`tools/tests/test_mock_zasp.py`, 14 tests) covering 200, 202, 304, 401, 422 canary rejection (plain + gzip), 429, 503, slow response, malformed body, and `metadata_only` enforcement.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=41`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`).
 
 ### Task 0.5 — Corpus format, runner, and classic seed cases
 - **Status**: TODO
