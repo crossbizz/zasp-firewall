@@ -206,13 +206,13 @@ def run_python_chaos(mock_url: str, closed_url: str, token: str) -> list[dict[st
                 request_id="req_cb_shell",
                 method="POST",
                 route="/run",
-                inputs=[("body", "cmd", "; id")],
+                inputs=[("body", "cmd", "&& id")],
             )
             tok = set_request_context(ctx)
             try:
                 blocked = False
                 try:
-                    subprocess.run("echo x; id", shell=True, check=False)
+                    subprocess.run("echo x && id", shell=True, check=False)
                 except zasp_firewall.FirewallBlockedError:
                     blocked = True
                 if not blocked:
