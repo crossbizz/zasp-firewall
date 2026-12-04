@@ -106,6 +106,18 @@ HOOK_COMPATIBILITY_TABLE: dict[str, HookCompatibility] = {
         VersionRange((4, 2, 0), (7, 0, 0), ">=4.2.0,<7.0.0"),
         dist_names=("Django", "django"),
     ),
+    "openai": HookCompatibility(
+        "openai",
+        "llm",
+        VersionRange((1, 0, 0), (5, 0, 0), ">=1.0.0,<5.0.0"),
+        dist_names=("openai",),
+    ),
+    "anthropic": HookCompatibility(
+        "anthropic",
+        "llm",
+        VersionRange((0, 20, 0), (4, 0, 0), ">=0.20.0,<4.0.0"),
+        dist_names=("anthropic",),
+    ),
 }
 
 

@@ -5,6 +5,7 @@ import {
   setFaultInjector,
   setUser,
 } from "../../packages/node/dist/index.js";
+import { scanText } from "../../packages/node/dist/guardrail-scan.js";
 
 const USERS = [
   { name: "alice", role: "user" },
@@ -77,6 +78,22 @@ app.post("/orders/search", async (req, res) => {
     `SELECT customer, total FROM orders WHERE customer = '${name}'`,
   );
   res.json({ orders: result.rows });
+});
+
+app.post("/ai/chat", (req, res) => {
+  setUser("usr_demo", "guest");
+  const prompt = String(req.body?.prompt ?? "");
+  const provider = String(req.body?.provider ?? "openai");
+  const model = String(req.body?.model ?? "gpt-4o-mini");
+  const outcome = scanText({
+    direction: "input",
+    text: prompt,
+    sinkPackage: provider === "anthropic" ? "@anthropic-ai/sdk" : "openai",
+    sinkOperation: provider === "anthropic" ? "messages.create" : "chat.completions.create",
+    provider,
+    model,
+  });
+  res.json({ redacted: outcome.verdict.action === "redact" });
 });
 
 app.post("/__test/fault", (req, res) => {

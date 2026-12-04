@@ -9,6 +9,8 @@ import sys
 import urllib.parse
 from typing import Any
 
+from zasp_firewall.errors import FirewallBlockedError
+from zasp_firewall.guardrail_scan import scan_text
 from zasp_firewall.runtime import get_runtime
 
 from e2e.python_fastapi.app import create_app
@@ -85,6 +87,33 @@ def main() -> int:
                 )
             )
         results.append({"canary": name, "status": status, "body": body})
+
+    # Exercise LLM guardrail data paths (redact + block) with planted prompt & API key canaries.
+    prompt_canary = DEFAULT_CANARIES["prompt"]
+    api_key_canary = DEFAULT_CANARIES["api_key"]
+    redacted_out, _ = scan_text(
+        direction="input",
+        text=f"Customer prompt {prompt_canary} with key {api_key_canary}",
+        sink_package="openai",
+        sink_operation="chat.completions.create",
+        provider="openai",
+        model="gpt-4o-mini",
+    )
+    if api_key_canary in redacted_out:
+        raise RuntimeError("LLM privacy probe failed to redact api_key canary")
+
+    try:
+        scan_text(
+            direction="input",
+            text=f"Prompt {prompt_canary} using AKIAIOSFODNN7EXAMPLE",
+            sink_package="anthropic",
+            sink_operation="messages.create",
+            provider="anthropic",
+            model="claude-3-5-sonnet-20241022",
+        )
+        results.append({"canary": "llm_block", "status": 200, "body": "unexpected_allow"})
+    except FirewallBlockedError:
+        results.append({"canary": "llm_block", "status": 403, "body": '{"error":"blocked"}'})
 
     # First flush exercises the injected 503 error log path; subsequent flushes deliver all batches.
     for _ in range(5):

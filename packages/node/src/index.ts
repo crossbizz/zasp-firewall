@@ -9,6 +9,7 @@ import {
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { type FaultInjector, setFaultInjector } from "./fail-open.js";
+import { hookAnthropicModule } from "./hooks/anthropic.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
 import {
   HOOK_COMPATIBILITY_TABLE,
@@ -21,6 +22,7 @@ import {
 } from "./hooks/compatibility.js";
 import { installNodeModuleHooks } from "./hooks/loader.js";
 import { hookMysql2Module } from "./hooks/mysql2.js";
+import { hookOpenAIModule } from "./hooks/openai.js";
 import { hookPgModule } from "./hooks/pg.js";
 import {
   hookExpressModule,
@@ -47,10 +49,12 @@ export {
   checkHookCompatibility,
   detectPackageVersion,
   getRuntime,
+  hookAnthropicModule,
   hookBetterSqlite3Module,
   hookExpressModule,
   hookFastifyModule,
   hookMysql2Module,
+  hookOpenAIModule,
   hookPgModule,
   parseSemver,
   runWithContext,

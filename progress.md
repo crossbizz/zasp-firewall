@@ -8,7 +8,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3. AI guardrails**: IN_PROGRESS (2 / 5 tasks completed — 40%)
+- **M3. AI guardrails**: IN_PROGRESS (3 / 5 tasks completed — 60%)
 - **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -289,6 +289,21 @@ A fresh session can resume directly from the first unfinished task below.
   - Cross-language streaming bindings: PyO3 `StreamScanner` (`crates/zasp-py/src/lib.rs`), WASM handle ABI (`crates/zasp-core-wasm/src/stream.rs`: `zasp_stream_new`, `zasp_stream_push`, `zasp_stream_finish`, `zasp_stream_free`), and Node wrapper `WasmStreamScanner` (`packages/node/src/wasm.ts`).
   - Exhaustive boundary tests in `crates/zasp-core/tests/stream_scanner.rs`, `packages/python/tests/test_stream_scanner.py`, and `packages/node/test/stream-scanner.test.mjs` verifying every single char split boundary (`1..len`), 1/2/3/5/7-char chunks, 1-byte raw UTF-8 splits, incremental emission on >1.5 KB streams, and 250 randomized multi-chunk splits are byte-identical to non-streamed `scan_guardrails()`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=167`, `core_safety_violations=0`, `package_detector_violations=0`), `g1_detection` PASS, `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 3.3 — OpenAI and Anthropic hooks, Python and Node: sync, async, streaming, Responses API
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Fail-open guardrail scanning & Rust `StreamScanner` wrappers in Python (`packages/python/src/zasp_firewall/guardrail_scan.py`) and Node (`packages/node/src/guardrail-scan.ts`) delegating 100% of decisions to `zasp-core` with zero detection logic in language packages.
+  - Python SDK hooks (`openai_hook.py`, `openai_stream.py`, `anthropic_hook.py`, `llm_payload.py`) registered via post-import hooks and version-ranged `HOOK_COMPATIBILITY_TABLE`:
+    - OpenAI: `chat.completions.create` (sync, async, `stream=True`) and `responses.create` (sync, async, `stream=True`).
+    - Anthropic: `messages.create` (sync, async, `stream=True`) and `messages.stream(...)` context manager (sync & async, wrapping `_raw_stream` so `text_stream`, `get_final_text()`, and `get_final_message()` all stream through Rust `StreamScanner`).
+  - Node SDK hooks (`hooks/openai.ts`, `hooks/anthropic.ts`, `hooks/llm-payload.ts`, `hooks/loader.ts`) supporting CJS, ESM (`registerHooks`), and explicit `hookOpenAIModule`/`hookAnthropicModule`, preserving `APIPromise` (`.withResponse()`, `.asResponse()`) and modern `exports`-restricted package version detection in `hooks/compatibility.ts`:
+    - OpenAI: `chat.completions.create` & `responses.create` (non-stream + `stream: true`).
+    - Anthropic: `messages.create` (non-stream + `stream: true`) & `messages.stream(...)` (`finalText()`, `finalMessage()`, async iteration).
+  - Local zero-network stub LLM HTTP servers & full tests in Python (`stub_llm_server.py`, `test_openai_hook.py`, `test_anthropic_hook.py`) and Node (`test/helpers/stub-llm-server.mjs`, `test/openai-hook.test.mjs`, `test/anthropic-hook.test.mjs`) verifying outbound redaction before reaching the stub server, block-mode raising `FirewallBlockedError` with 0 network calls, inbound SSE split-secret redaction, benign pass-through, and fault-injection fail-open.
+  - Registered `python:openai`, `python:anthropic`, `node:openai`, and `node:anthropic` in `e2e/sinks.json` (`sink_coverage=1.0`), and added LLM prompt + API key canary coverage to Gate 4 (`e2e/privacy/python_probe.py`, `e2e/node_express/app.mjs`, `e2e/privacy/run.py`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=177`, `core_safety_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0` across classic + LLM canaries), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 

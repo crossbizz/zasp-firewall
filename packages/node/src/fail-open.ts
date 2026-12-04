@@ -17,7 +17,7 @@ export function setFaultInjector(injector: FaultInjector | undefined): void {
   (globalThis as Record<symbol, unknown>)[FAULT_KEY] = injector;
 }
 
-function getFaultInjector(): FaultInjector | undefined {
+export function getFaultInjector(): FaultInjector | undefined {
   return (globalThis as Record<symbol, unknown>)[FAULT_KEY] as
     | FaultInjector
     | undefined;

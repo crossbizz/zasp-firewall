@@ -4,6 +4,7 @@ import {
   hookFastifyModule,
   installFastifyChannelHook,
 } from "../middleware/fastify.js";
+import { hookAnthropicModule } from "./anthropic.js";
 import { hookBetterSqlite3Module } from "./better-sqlite3.js";
 import { installChildProcessHook } from "./child-process.js";
 import { installDnsHook } from "./dns.js";
@@ -11,16 +12,20 @@ import { installFetchHook } from "./fetch.js";
 import { installFsHook } from "./fs.js";
 import { hookMysql2Module } from "./mysql2.js";
 import { installNetHook } from "./net.js";
+import { hookOpenAIModule } from "./openai.js";
 import { hookPgModule } from "./pg.js";
 
 const LOADER_INSTALLED = Symbol.for("zasp.firewall.nodeLoader.v1");
+const ESM_HOOK_CB = Symbol.for("zasp.firewall.applyEsmHook.v1");
 
 type TargetPackage =
   | "express"
   | "fastify"
   | "pg"
   | "mysql2"
-  | "better-sqlite3";
+  | "better-sqlite3"
+  | "openai"
+  | "@anthropic-ai/sdk";
 
 interface CjsModuleConstructor {
   _load: (request: string, parent: unknown, isMain: boolean) => unknown;
@@ -73,6 +78,22 @@ function matchTargetPackage(specifier: string): TargetPackage | undefined {
   ) {
     return "better-sqlite3";
   }
+  if (
+    norm === "openai" ||
+    norm.endsWith("/node_modules/openai/index.js") ||
+    norm.endsWith("/node_modules/openai/index.mjs") ||
+    norm.endsWith("/node_modules/openai")
+  ) {
+    return "openai";
+  }
+  if (
+    norm === "@anthropic-ai/sdk" ||
+    norm.endsWith("/node_modules/@anthropic-ai/sdk/index.js") ||
+    norm.endsWith("/node_modules/@anthropic-ai/sdk/index.mjs") ||
+    norm.endsWith("/node_modules/@anthropic-ai/sdk")
+  ) {
+    return "@anthropic-ai/sdk";
+  }
   return undefined;
 }
 
@@ -97,6 +118,12 @@ function applyHook(
         return exportsObj;
       case "better-sqlite3":
         hookBetterSqlite3Module(exportsObj, opts);
+        return exportsObj;
+      case "openai":
+        hookOpenAIModule(exportsObj, opts);
+        return exportsObj;
+      case "@anthropic-ai/sdk":
+        hookAnthropicModule(exportsObj, opts);
         return exportsObj;
     }
   } catch {
@@ -158,10 +185,53 @@ function installEsmRegisterHooks(): void {
     return;
   }
 
-  // Node 22.15+ synchronous ESM hook registry: observes pure ESM loads without breaking CJS.
+  // Node 22.15+ synchronous ESM hook registry: auto-hooks dual ESM SDK entrypoints.
+  (globalThis as Record<symbol, unknown>)[ESM_HOOK_CB] = (
+    pkg: TargetPackage,
+    exportsObj: unknown,
+    urlStr?: string,
+  ) => {
+    let resolvedPath: string | undefined;
+    if (urlStr?.startsWith("file://")) {
+      try {
+        resolvedPath = new URL(urlStr).pathname;
+      } catch {
+        resolvedPath = undefined;
+      }
+    }
+    applyHook(pkg, exportsObj, resolvedPath);
+  };
+
   maybeRegisterHooks({
     load(url, context, nextLoad) {
-      return nextLoad(url, context);
+      const result = nextLoad(url, context) as {
+        source?: string | Uint8Array;
+        format?: string;
+      };
+      if (result && result.format === "module" && result.source) {
+        const norm = normalizePath(url);
+        if (norm.endsWith("/node_modules/openai/client.mjs")) {
+          const text =
+            typeof result.source === "string"
+              ? result.source
+              : Buffer.from(result.source).toString("utf8");
+          return {
+            ...result,
+            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("openai", { OpenAI }, ${JSON.stringify(url)});\n`,
+          };
+        }
+        if (norm.endsWith("/node_modules/@anthropic-ai/sdk/client.mjs")) {
+          const text =
+            typeof result.source === "string"
+              ? result.source
+              : Buffer.from(result.source).toString("utf8");
+          return {
+            ...result,
+            source: `${text}\nglobalThis[Symbol.for("zasp.firewall.applyEsmHook.v1")]?.("@anthropic-ai/sdk", { Anthropic }, ${JSON.stringify(url)});\n`,
+          };
+        }
+      }
+      return result;
     },
   });
 }

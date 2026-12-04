@@ -30,6 +30,11 @@ def set_fault_injector(injector: FaultInjector | None) -> None:
     _FAULT_INJECTOR = injector
 
 
+def get_fault_injector() -> FaultInjector | None:
+    """Return the active test-only fault injector, if any."""
+    return _FAULT_INJECTOR
+
+
 def check_sink(
     *,
     sink_kind: str,
