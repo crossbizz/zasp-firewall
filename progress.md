@@ -12,7 +12,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
 - **M6. Reporting and developer experience**: COMPLETED (5 / 5 implementable tasks completed + `g6_standalone` gate enabled and green; Task 6.2 private sensor ingest adapter & Task 6.6 real Zasp deployment test accurately tracked under `## Blocked`)
-- **M7. Hardening and release**: IN_PROGRESS (3 / 6 tasks completed)
+- **M7. Hardening and release**: IN_PROGRESS (4 / 6 tasks completed)
 - **M8–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -615,6 +615,19 @@ A fresh session can resume directly from the first unfinished task below.
     - Node: `12,400` benign `200`, `0` errors, `125/125` attacks blocked (`403`), RSS `101.86 -> 114.92 MB` (`+13.06 MB`), threads `8 -> 8` (`0` delta), FDs `20 -> 20` (`0` delta), shutdown `8.22 ms`.
     - MockZaspServer: `250/250` attack events delivered, `26` heartbeats, `0` schema violations, `0` canary hits.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=293`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
+
+### Task 7.4 — Coexistence with common APM agents
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Installed Apache-2.0 / MIT APM dev/test SDKs ONLY (zero runtime dependencies added to `zasp-firewall` or `@zasp/firewall`):
+    - Python `.venv`: `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-instrumentation-fastapi`, `opentelemetry-instrumentation-sqlite3`, `sentry-sdk`.
+    - Node `packages/node` `devDependencies`: `@opentelemetry/api`, `@opentelemetry/sdk-node`, `@opentelemetry/instrumentation-http`, `@opentelemetry/instrumentation-express`, `@sentry/node`.
+  - **Coexistence fixes discovered and resolved**:
+    - Node Express (`packages/node/src/middleware/express.ts`): Positioned `zaspExpressErrorMiddleware` right BEFORE the first user/APM 4-arg error middleware (`Sentry.setupExpressErrorHandler` or custom `500` handlers) in Express v4/v5 router stacks so `FirewallBlockedError` always returns HTTP `403` and never gets swallowed as `500` or pollutes Sentry, while genuine app errors pass through via `next(err)`.
+    - Python FastAPI (`packages/python/src/zasp_firewall/hooks/fastapi_hook.py`): Registered a `FirewallBlockedError` exception handler on `FastAPI` inside `ExceptionMiddleware` so blocked attacks return HTTP `403` before reaching `SentryAsgiMiddleware`, preventing false Sentry alerts while leaving genuine `500` errors captured cleanly.
+  - **Coexistence integration suites (`packages/python/tests/test_apm_coexistence.py`, 4 tests; `packages/node/test/apm-coexistence.test.mjs`, 4 tests)**: Each load order (`APM before zasp-firewall` AND `zasp-firewall before APM`) runs in an isolated fresh subprocess with zero-network in-memory exporters/transports, verifying `403` SQLi blocking, `200` benign requests, `200` fail-open under fault injection, intact OpenTelemetry HTTP + DB spans, and clean Sentry capture of genuine app errors without capturing `FirewallBlockedError`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=301`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
 ## M0 Honesty Proofs
 
