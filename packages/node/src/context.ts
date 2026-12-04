@@ -1,0 +1,254 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import crypto from "node:crypto";
+import type { WireActorInfo, WireInput, WireRequestInfo } from "./wasm.js";
+
+const MAX_INPUT_VALUES = 512;
+const MAX_INPUT_BYTES = 64 * 1024;
+const MAX_DEPTH = 8;
+
+const SKIP_HEADERS = new Set<string>([
+  "authorization",
+  "content-length",
+  "content-type",
+  "host",
+  "connection",
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "user-agent",
+  "cookie",
+]);
+
+export interface IncomingRequestLike {
+  method?: string;
+  url?: string;
+  path?: string;
+  originalUrl?: string;
+  ip?: string;
+  socket?: { remoteAddress?: string };
+  headers?: Record<string, string | string[] | undefined>;
+  query?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+  body?: unknown;
+  cookies?: Record<string, unknown>;
+  route?: { path?: string };
+}
+
+export interface RequestContextInit {
+  requestId?: string;
+  method?: string;
+  route?: string;
+  clientIp?: string;
+  userAgent?: string;
+  inputs?: WireInput[];
+  req?: IncomingRequestLike;
+}
+
+export class RequestContext {
+  public readonly requestId: string;
+  public method: string;
+  public route: string;
+  public clientIp: string | undefined;
+  public userAgent: string | undefined;
+  public userId: string | undefined;
+  public userRole: string | undefined;
+  public agentId: string | undefined;
+  public tenantId: string | undefined;
+  private readonly explicitInputs: WireInput[];
+  private readonly reqRef: IncomingRequestLike | undefined;
+
+  constructor(init: RequestContextInit = {}) {
+    this.requestId =
+      init.requestId ?? `req_${crypto.randomBytes(6).toString("hex")}`;
+    this.method = (init.method ?? init.req?.method ?? "GET").toUpperCase();
+    this.route = init.route ?? extractRoute(init.req) ?? "";
+    this.clientIp = init.clientIp ?? init.req?.ip ?? init.req?.socket?.remoteAddress;
+    const ua = init.userAgent ?? init.req?.headers?.["user-agent"];
+    this.userAgent = Array.isArray(ua) ? ua[0] : ua;
+    this.explicitInputs = init.inputs ? [...init.inputs] : [];
+    this.reqRef = init.req;
+  }
+
+  /** Lazily extract and flatten inputs from the live Express/HTTP request on sink call. */
+  public collectInputs(): WireInput[] {
+    const out: WireInput[] = [];
+    let totalBytes = 0;
+
+    const add = (source: string, fieldPath: string, value: unknown): void => {
+      if (value === null || value === undefined) {
+        return;
+      }
+      const text = String(value);
+      if (text.length === 0 || out.length >= MAX_INPUT_VALUES) {
+        return;
+      }
+      const size = Buffer.byteLength(text, "utf8");
+      if (totalBytes + size > MAX_INPUT_BYTES) {
+        return;
+      }
+      totalBytes += size;
+      out.push({ source, path: fieldPath || "root", value: text });
+    };
+
+    const flatten = (
+      source: string,
+      prefix: string,
+      val: unknown,
+      depth: number,
+    ): void => {
+      if (depth > MAX_DEPTH || out.length >= MAX_INPUT_VALUES) {
+        return;
+      }
+      if (val === null || val === undefined) {
+        return;
+      }
+      if (Array.isArray(val)) {
+        for (let i = 0; i < val.length; i += 1) {
+          flatten(source, prefix ? `${prefix}[${i}]` : `[${i}]`, val[i], depth + 1);
+        }
+        return;
+      }
+      if (typeof val === "object") {
+        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+          flatten(source, prefix ? `${prefix}.${k}` : k, v, depth + 1);
+        }
+        return;
+      }
+      if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+        add(source, prefix || "root", val);
+      }
+    };
+
+    for (const item of this.explicitInputs) {
+      add(item.source, item.path, item.value);
+    }
+
+    const req = this.reqRef;
+    if (!req) {
+      return out;
+    }
+
+    if (req.query) {
+      flatten("query", "", req.query, 0);
+    } else if (req.url && req.url.includes("?")) {
+      const idx = req.url.indexOf("?");
+      const params = new URLSearchParams(req.url.slice(idx + 1));
+      for (const [k, v] of params.entries()) {
+        add("query", k, v);
+      }
+    }
+
+    if (req.params) {
+      flatten("path", "", req.params, 0);
+    }
+    if (req.body !== undefined) {
+      flatten("body", "", req.body, 0);
+    }
+    if (req.cookies) {
+      flatten("cookie", "", req.cookies, 0);
+    }
+    if (req.headers) {
+      for (const [rawKey, rawVal] of Object.entries(req.headers)) {
+        const key = rawKey.toLowerCase();
+        if (key === "cookie" && typeof rawVal === "string") {
+          for (const part of rawVal.split(";")) {
+            const eq = part.indexOf("=");
+            if (eq > 0) {
+              add("cookie", part.slice(0, eq).trim(), part.slice(eq + 1).trim());
+            }
+          }
+          continue;
+        }
+        if (SKIP_HEADERS.has(key)) {
+          continue;
+        }
+        if (Array.isArray(rawVal)) {
+          rawVal.forEach((v, idx) => add("header", `${key}[${idx}]`, v));
+        } else if (rawVal !== undefined) {
+          add("header", key, rawVal);
+        }
+      }
+    }
+
+    return out;
+  }
+
+  public resolvedRoute(): string {
+    return extractRoute(this.reqRef) || this.route;
+  }
+
+  public toWireRequest(): WireRequestInfo {
+    const info: WireRequestInfo = {
+      id: this.requestId,
+      method: this.method,
+      route: this.resolvedRoute(),
+    };
+    if (this.clientIp) {
+      info.client_ip = this.clientIp;
+    }
+    if (this.userAgent) {
+      info.user_agent = this.userAgent;
+    }
+    return info;
+  }
+
+  public toWireActor(): WireActorInfo | undefined {
+    if (!this.userId && !this.userRole && !this.tenantId) {
+      return undefined;
+    }
+    const actor: WireActorInfo = {};
+    if (this.userId !== undefined) {
+      actor.user_id = this.userId;
+    }
+    if (this.userRole !== undefined) {
+      actor.role = this.userRole;
+    }
+    if (this.tenantId !== undefined) {
+      actor.tenant_id = this.tenantId;
+    }
+    return actor;
+  }
+}
+
+function extractRoute(req?: IncomingRequestLike): string | undefined {
+  if (!req) {
+    return undefined;
+  }
+  if (req.route?.path) {
+    return req.route.path;
+  }
+  if (req.path) {
+    return req.path;
+  }
+  const raw = req.originalUrl ?? req.url;
+  if (!raw) {
+    return undefined;
+  }
+  const q = raw.indexOf("?");
+  return q >= 0 ? raw.slice(0, q) : raw;
+}
+
+const ALS_KEY = Symbol.for("zasp.firewall.als.v1");
+
+function getStorage(): AsyncLocalStorage<RequestContext> {
+  const g = globalThis as Record<symbol, unknown>;
+  let als = g[ALS_KEY] as AsyncLocalStorage<RequestContext> | undefined;
+  if (!als) {
+    als = new AsyncLocalStorage<RequestContext>();
+    g[ALS_KEY] = als;
+  }
+  return als;
+}
+
+export function getRequestContext(): RequestContext | undefined {
+  return getStorage().getStore();
+}
+
+export function runWithContext<T>(
+  ctxOrInit: RequestContext | RequestContextInit,
+  fn: () => T,
+): T {
+  const ctx =
+    ctxOrInit instanceof RequestContext ? ctxOrInit : new RequestContext(ctxOrInit);
+  return getStorage().run(ctx, fn);
+}

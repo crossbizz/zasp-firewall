@@ -1,0 +1,113 @@
+import crypto from "node:crypto";
+import { logSafe } from "./config.js";
+import { getRequestContext } from "./context.js";
+import { FirewallBlockedError } from "./errors.js";
+import { getRuntime } from "./runtime.js";
+import type { CoreVerdict } from "./wasm.js";
+
+export type FaultInjector = () => void;
+
+const FAULT_KEY = Symbol.for("zasp.firewall.faultInjector.v1");
+
+export function setFaultInjector(injector: FaultInjector | undefined): void {
+  (globalThis as Record<symbol, unknown>)[FAULT_KEY] = injector;
+}
+
+function getFaultInjector(): FaultInjector | undefined {
+  return (globalThis as Record<symbol, unknown>)[FAULT_KEY] as
+    | FaultInjector
+    | undefined;
+}
+
+export interface SinkCheckParams {
+  sinkKind: string;
+  sinkPackage: string;
+  sinkOperation: string;
+  payload: string;
+  dialect?: string;
+}
+
+export function checkSink(params: SinkCheckParams): CoreVerdict {
+  const ctx = getRequestContext();
+  if (!ctx || !params.payload) {
+    return { action: "allow" };
+  }
+
+  const runtime = getRuntime();
+  if (runtime.config.disabled || runtime.config.mode === "off") {
+    return { action: "allow" };
+  }
+
+  let verdict: CoreVerdict;
+  try {
+    const injector = getFaultInjector();
+    if (injector) {
+      injector();
+    }
+
+    const inputs = ctx.collectInputs();
+    if (inputs.length === 0) {
+      return { action: "allow" };
+    }
+
+    const eng = runtime.engine;
+    if (!eng) {
+      return { action: "allow" };
+    }
+
+    verdict = eng.check({
+      inputs,
+      sink_kind: params.sinkKind,
+      sink_package: params.sinkPackage,
+      sink_operation: params.sinkOperation,
+      dialect: params.dialect,
+      payload: params.payload,
+      service: runtime.config.service,
+      request: ctx.toWireRequest(),
+      actor: ctx.toWireActor(),
+      event_id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    if (isFirewallBlockedError(err)) {
+      throw err;
+    }
+    runtime.internalErrors += 1;
+    const name = err instanceof Error ? err.name : typeof err;
+    logSafe(
+      "warn",
+      `zasp-firewall fail-open on ${params.sinkPackage}.${params.sinkOperation}: ${name}`,
+      runtime.config.zaspToken,
+    );
+    return { action: "allow" };
+  }
+
+  const ruleId = verdict.rule_id ?? "unknown";
+  if (verdict.action === "block" || verdict.action === "monitor") {
+    const label = verdict.action === "block" ? "BLOCKED" : "MONITORED";
+    const inp = verdict.input_source
+      ? ` · input ${verdict.input_source.source}.${verdict.input_source.path}`
+      : "";
+    const route = `${ctx.method} ${ctx.resolvedRoute()}`.trim();
+    logSafe(
+      "warn",
+      `zasp-firewall ${label} ${ruleId} · ${route}${inp} · ${ctx.requestId}`,
+      runtime.config.zaspToken,
+    );
+  }
+
+  if (verdict.action === "block") {
+    throw new FirewallBlockedError(ruleId, ctx.requestId);
+  }
+
+  return verdict;
+}
+
+export function isFirewallBlockedError(err: unknown): err is FirewallBlockedError {
+  return (
+    err instanceof FirewallBlockedError ||
+    (typeof err === "object" &&
+      err !== null &&
+      (err as { name?: unknown }).name === "FirewallBlockedError")
+  );
+}

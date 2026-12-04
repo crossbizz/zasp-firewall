@@ -6,7 +6,7 @@ A fresh session can resume directly from the first unfinished task below.
 ## Milestone Summary
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
-- **M1. One rule, end to end, both languages**: IN_PROGRESS (4 / 6 tasks completed — 67%; next task: `1.5`)
+- **M1. One rule, end to end, both languages**: IN_PROGRESS (5 / 6 tasks completed — 83%; next task: `1.6`)
 - **M2–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -114,6 +114,18 @@ A fresh session can resume directly from the first unfinished task below.
   - `e2e/python_fastapi/app.py` and `e2e/sinks.json` (registering `python:sqlite3` and `python:psycopg2`).
   - Integration & E2E tests (`test_sqlite3_hook.py`, `test_psycopg2_hook.py`, `test_fastapi_e2e.py`, 10 new tests) verifying attack → `403`/blocked, benign (including apostrophe `O'Brien` & parameterized queries) → `200`/allowed, and injected detector panic → `200` (fail-open).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=70` vs baseline `17`).
+
+### Task 1.5 — Node agent: register entry, CommonJS and ESM hooks, context, Express middleware, `pg` hook
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-03
+- **What was built**:
+  - `packages/node/src/` (`config.ts`, `context.ts`, `runtime.ts`, `fail-open.ts`, `index.ts`, `register.ts`): idempotent `protect()`, `AsyncLocalStorage`-backed `RequestContext` shared via `Symbol.for` across CJS/ESM with lazy bounded input collection (512 values / 64 KB / depth 8), `setUser`/`setAgent`/`setTenant`/`onBlock`, token-safe logging, and fail-open sink check delegating exclusively to the Rust WASM core.
+  - `packages/node/src/hooks/loader.ts`: dual CommonJS (`Module._load` + `require.cache` scan) and ESM (`node:module` `registerHooks`) module hooking; `packages/node/package.json` `exports` exposes both `"import"` and `"require"` for `.` and `./register`.
+  - `packages/node/src/hooks/pg.ts`: idempotent `pg.Client.prototype.query` and `pg.Pool.prototype.query` hooks supporting string & `{ text, values }` queries, callback & Promise calls, async `inPoolQuery` deduplication via `AsyncLocalStorage`, `postgres` dialect, and fail-open behavior.
+  - `packages/node/src/middleware/express.ts`: auto-hooked `express.application.handle` request context + lazy error middleware returning HTTP `403` `{"error": "request_blocked", "request_id": "..."}` (never leaking `rule_id`) with `onBlock` customization.
+  - Sample Express apps in `e2e/node_express/app.mjs` (ESM via `--import`) and `e2e/node_express/app.cjs` (CommonJS via `require`), plus `node:pg` registered in `e2e/sinks.json`.
+  - Tests (`packages/node/test/pg-hook.test.mjs`, `packages/node/test/express-e2e.test.mjs`, 4 new tests) verifying query & POST JSON attacks → `403`, benign & apostrophe parameterized queries → `200`, injected fault → `200` (fail-open), and `metadata_only` buffered events under BOTH ESM `--import` and CommonJS `require`.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`linters_passed=1/1`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`, `tests_failed=0`, `tests_total=74` vs baseline `17`).
 
 ## M0 Honesty Proofs
 

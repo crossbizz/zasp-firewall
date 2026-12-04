@@ -1,0 +1,107 @@
+import express from "../../packages/node/node_modules/express/index.js";
+import pg from "../../packages/node/node_modules/pg/lib/index.js";
+import {
+  getRuntime,
+  setFaultInjector,
+  setUser,
+} from "../../packages/node/dist/index.js";
+
+const USERS = [
+  { name: "alice", role: "user" },
+  { name: "O'Brien", role: "admin" },
+];
+const ORDERS = [
+  { customer: "alice", total: 120 },
+  { customer: "bob", total: 250 },
+];
+
+// Real pg.Pool exercises our hooked Pool.prototype.query without requiring an external DB socket.
+const pool = new pg.Pool();
+pool.connect = (cb) => {
+  const fakeClient = {
+    once: () => {},
+    removeListener: () => {},
+    release: () => {},
+    query: (sql, values, qcb) => {
+      const callback = typeof values === "function" ? values : qcb;
+      const vals = typeof values === "function" ? undefined : values;
+      const text = typeof sql === "string" ? sql : sql?.text ?? "";
+      let rows = USERS;
+      if (text.includes("FROM orders")) {
+        rows = ORDERS;
+      } else if (Array.isArray(vals) && vals.length > 0) {
+        const target = String(vals[0]);
+        rows = USERS.filter((u) => u.name === target);
+      } else {
+        const exactMatch = /WHERE name = '([^']*)'$/.exec(text);
+        if (exactMatch) {
+          rows = USERS.filter((u) => u.name === exactMatch[1]);
+        }
+      }
+      callback?.(null, { rows });
+    },
+  };
+  if (typeof cb === "function") {
+    queueMicrotask(() => cb(null, fakeClient, fakeClient.release));
+    return undefined;
+  }
+  return Promise.resolve(fakeClient);
+};
+
+const app = express();
+app.use(express.json());
+
+app.get("/users/search", async (req, res) => {
+  setUser("usr_demo", "guest");
+  const name = String(req.query.name ?? "");
+  const result = await pool.query(
+    `SELECT name, role FROM users WHERE name = '${name}'`,
+  );
+  res.json({ users: result.rows });
+});
+
+app.get("/users/safe", async (req, res) => {
+  setUser("usr_demo", "guest");
+  const name = String(req.query.name ?? "");
+  const result = await pool.query(
+    "SELECT name, role FROM users WHERE name = $1",
+    [name],
+  );
+  res.json({ users: result.rows });
+});
+
+app.post("/orders/search", async (req, res) => {
+  setUser("usr_demo", "guest");
+  const name = String(req.body?.filters?.name ?? "");
+  const result = await pool.query(
+    `SELECT customer, total FROM orders WHERE customer = '${name}'`,
+  );
+  res.json({ orders: result.rows });
+});
+
+app.post("/__test/fault", (req, res) => {
+  if (req.query.enabled === "1") {
+    setFaultInjector(() => {
+      throw new Error("injected e2e fault");
+    });
+  } else {
+    setFaultInjector(undefined);
+  }
+  res.json({ ok: true });
+});
+
+app.get("/__test/events", (_req, res) => {
+  res.json(getRuntime().drainEventBatch(100));
+});
+
+const port = Number.parseInt(process.env.PORT ?? "0", 10);
+const server = app.listen(port, "127.0.0.1", () => {
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  process.stdout.write(`LISTENING:${actualPort}\n`);
+});
+
+process.on("SIGTERM", () => {
+  server.closeAllConnections?.();
+  server.close(() => process.exit(0));
+});

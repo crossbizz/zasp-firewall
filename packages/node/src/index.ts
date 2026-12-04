@@ -1,37 +1,67 @@
+import {
+  type RequestContextInit,
+  getRequestContext,
+  runWithContext,
+} from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
+import { type FaultInjector, setFaultInjector } from "./fail-open.js";
+import { installNodeModuleHooks } from "./hooks/loader.js";
+import {
+  zaspExpressErrorMiddleware,
+  zaspExpressMiddleware,
+} from "./middleware/express.js";
+import { type BlockHandler, getRuntime } from "./runtime.js";
 
-export { FirewallBlockedError };
+export {
+  FirewallBlockedError,
+  getRuntime,
+  runWithContext,
+  setFaultInjector,
+  zaspExpressErrorMiddleware,
+  zaspExpressMiddleware,
+};
+export type { BlockHandler, FaultInjector, RequestContextInit };
 
 export const VERSION = "0.1.0";
 
-export type BlockHandler = (context: unknown) => unknown;
-
-let isProtected = false;
-let blockHandler: BlockHandler | undefined;
-
 export function protect(): void {
-  if (isProtected) {
+  const runtime = getRuntime();
+  if (runtime.protected) {
+    installNodeModuleHooks();
     return;
   }
-  isProtected = true;
+  runtime.reloadEnvConfig();
+  installNodeModuleHooks();
+  runtime.protected = true;
+  runtime.logStartup();
 }
 
-export function setUser(_id: string, _role?: string): void {
-  // Context attachment wired in Milestone M1.
+export function setUser(id: string, role?: string): void {
+  const ctx = getRequestContext();
+  if (ctx) {
+    ctx.userId = String(id);
+    ctx.userRole = role !== undefined ? String(role) : undefined;
+  }
 }
 
-export function setAgent(_id: string): void {
-  // Context attachment wired in Milestone M1.
+export function setAgent(id: string): void {
+  const ctx = getRequestContext();
+  if (ctx) {
+    ctx.agentId = String(id);
+  }
 }
 
-export function setTenant(_id: string): void {
-  // Context attachment wired in Milestone M1.
+export function setTenant(id: string): void {
+  const ctx = getRequestContext();
+  if (ctx) {
+    ctx.tenantId = String(id);
+  }
 }
 
-export function onBlock(handler: BlockHandler): void {
-  blockHandler = handler;
+export function onBlock(handler: BlockHandler | undefined): void {
+  getRuntime().blockHandler = handler;
 }
 
 export function getBlockHandler(): BlockHandler | undefined {
-  return blockHandler;
+  return getRuntime().blockHandler;
 }
