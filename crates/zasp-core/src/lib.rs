@@ -11,17 +11,20 @@ pub mod config;
 pub mod detectors;
 pub mod engine;
 pub mod event;
+pub mod guardrails;
 pub mod hash;
 pub mod input;
 pub mod ip_classify;
 pub mod matcher;
 pub mod shell_lexer;
+pub mod sink;
 pub mod sql_lexer;
 pub mod verdict;
 
 pub use config::{Config, ConfigError, FailureMode, ReportingMode, RuleMode};
 pub use engine::{CheckRequest, Engine, SinkKind};
-pub use event::{Event, EventBatch, EventBuffer, EventCategory, Severity, SinkInfo};
+pub use event::{AiInfo, Event, EventBatch, EventBuffer, EventCategory, Severity, SinkInfo};
+pub use guardrails::{ScanDirection, ScanTextRequest};
 pub use input::{InputEntry, InputSet, InputSource};
 pub use verdict::{Action, InputMatchRef, Verdict};
 

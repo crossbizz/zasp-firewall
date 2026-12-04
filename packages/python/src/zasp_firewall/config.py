@@ -65,6 +65,15 @@ class AgentConfig:
     def to_core_config_json(self, version: int = 1) -> str:
         enabled = (not self.disabled) and self.mode != "off"
         rule_mode = self.mode if enabled else "off"
+        if not enabled:
+            pii_mode = secret_block_mode = secret_redact_mode = inj_mode = "off"
+        elif self.mode == "monitor":
+            pii_mode = secret_block_mode = secret_redact_mode = inj_mode = "monitor"
+        else:
+            pii_mode = "redact"
+            secret_block_mode = "block"
+            secret_redact_mode = "redact"
+            inj_mode = "monitor"
         payload = {
             "schema": "zasp.firewall.config/v1",
             "version": version,
@@ -77,6 +86,17 @@ class AgentConfig:
                 "shell_injection": {"mode": rule_mode, "failure_mode": "open"},
                 "path_traversal": {"mode": rule_mode, "failure_mode": "open"},
                 "ssrf": {"mode": rule_mode, "failure_mode": "open"},
+                "injection.instruction_override": {"mode": inj_mode, "failure_mode": "open"},
+                "injection.role_switch": {"mode": inj_mode, "failure_mode": "open"},
+                "injection.prompt_extraction": {"mode": inj_mode, "failure_mode": "open"},
+                "injection.jailbreak": {"mode": inj_mode, "failure_mode": "open"},
+                "pii.us_ssn": {"mode": pii_mode, "failure_mode": "open"},
+                "pii.credit_card": {"mode": pii_mode, "failure_mode": "open"},
+                "pii.email": {"mode": pii_mode, "failure_mode": "open"},
+                "pii.phone": {"mode": pii_mode, "failure_mode": "open"},
+                "secret.private_key": {"mode": secret_block_mode, "failure_mode": "open"},
+                "secret.aws_access_key": {"mode": secret_block_mode, "failure_mode": "open"},
+                "secret.generic_api_key": {"mode": secret_redact_mode, "failure_mode": "open"},
             },
             "reporting": {"mode": self.reporting_mode, "heartbeat_seconds": 60},
         }

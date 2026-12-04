@@ -4,7 +4,10 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use zasp_core::event::{ActorInfo, RequestInfo};
-use zasp_core::{Action, CheckRequest, Config, Engine, InputSet, InputSource, SinkKind, Verdict};
+use zasp_core::{
+    Action, CheckRequest, Config, Engine, InputSet, InputSource, ScanDirection, ScanTextRequest,
+    SinkKind, Verdict,
+};
 
 fn action_to_str(action: Action) -> &'static str {
     match action {
@@ -163,6 +166,62 @@ impl PyEngine {
                 timestamp,
             };
             let verdict = self.inner.check_request(&req);
+            Ok(verdict_to_json(&verdict))
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (
+        direction,
+        text,
+        sink_package="llm",
+        sink_operation="scan_text",
+        provider=None,
+        model=None,
+        agent_id=None,
+        service=None,
+        request_json=None,
+        actor_json=None,
+        event_id=None,
+        timestamp=None
+    ))]
+    fn scan_text_json(
+        &self,
+        direction: &str,
+        text: &str,
+        sink_package: &str,
+        sink_operation: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        agent_id: Option<&str>,
+        service: Option<&str>,
+        request_json: Option<&str>,
+        actor_json: Option<&str>,
+        event_id: Option<&str>,
+        timestamp: Option<&str>,
+    ) -> PyResult<String> {
+        run_guarded(|| {
+            let request: Option<RequestInfo> = request_json
+                .filter(|s| !s.is_empty())
+                .and_then(|s| serde_json::from_str(s).ok());
+            let actor: Option<ActorInfo> = actor_json
+                .filter(|s| !s.is_empty())
+                .and_then(|s| serde_json::from_str(s).ok());
+            let req = ScanTextRequest {
+                direction: ScanDirection::parse(direction),
+                text,
+                sink_package,
+                sink_operation,
+                provider,
+                model,
+                agent_id,
+                service,
+                request,
+                actor,
+                event_id,
+                timestamp,
+            };
+            let verdict = self.inner.scan_text(&req);
             Ok(verdict_to_json(&verdict))
         })
     }

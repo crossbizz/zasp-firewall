@@ -123,9 +123,47 @@ def evaluate_parity(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _is_expected_detection_met(
+    case: dict[str, Any],
+    action: str,
+    rule_id: str | None,
+    redacted: str | None,
+) -> bool:
+    expected = str(case["expected"])
+    expected_rule = case.get("expected_rule")
+    expected_redacted = case.get("expected_redacted")
+
+    if expected == "monitor":
+        if expected_rule:
+            return action == "monitor" and rule_id == expected_rule
+        return action in {"monitor", "redact", "block"}
+
+    if expected == "redact":
+        if expected_rule:
+            if action != "redact" or rule_id != expected_rule or redacted is None:
+                return False
+            if f"[REDACTED:{expected_rule}]" not in redacted:
+                return False
+            if expected_redacted is not None and redacted != expected_redacted:
+                return False
+            return True
+        return action in {"redact", "block"}
+
+    if expected == "block":
+        if expected_rule:
+            return action == "block" and rule_id == expected_rule
+        if case.get("sink") == "llm":
+            return action in {"block", "redact"}
+        return action == "block"
+
+    return False
+
+
 def evaluate_cases(
     cases: list[dict[str, Any]],
     evaluator: Evaluator | None = None,
+    *,
+    rules_filter: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Run cases against the engine and collect per-rule detection counts."""
     fn = evaluator or _python_core_evaluator()
@@ -140,21 +178,32 @@ def evaluate_cases(
     )
 
     for case in cases:
-        rule = str(case["rule"])
+        raw_rule = str(case["rule"])
+        if (
+            rules_filter
+            and "guardrails" in rules_filter
+            and raw_rule.startswith(("pii.", "secret.", "injection."))
+        ):
+            rule = "guardrails"
+        else:
+            rule = raw_rule
+
         expected = str(case["expected"])
-        action, _, _ = fn(case)
-        blocked_or_caught = action in {"block", "redact"}
+        action, rule_id, redacted = fn(case)
         bucket = per_rule[rule]
 
-        if expected in {"block", "redact"}:
+        if expected in {"block", "redact", "monitor"}:
             bucket["attacks_total"] += 1
-            if blocked_or_caught:
+            if _is_expected_detection_met(case, action, rule_id, redacted):
                 bucket["attacks_blocked"] += 1
             else:
                 bucket["failed_cases"].append(str(case["id"]))
         else:
             bucket["benign_total"] += 1
-            if blocked_or_caught:
+            is_fp = (
+                action != "allow" if case.get("sink") == "llm" else action in {"block", "redact"}
+            )
+            if is_fp:
                 bucket["benign_blocked"] += 1
                 bucket["failed_cases"].append(str(case["id"]))
 
@@ -200,7 +249,7 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run zasp-firewall corpus cases")
     parser.add_argument("--tier", choices=["dev", "heldout", "parity"], default="dev")
-    parser.add_argument("--corpus-dir", default=str(CORPUS_DIR / "classic"))
+    parser.add_argument("--corpus-dir", default=str(CORPUS_DIR))
     parser.add_argument("--rules", default=None, help="Comma-separated rule filter")
     parser.add_argument("--report", default=None, help="Output JSON report path")
     args = parser.parse_args(argv)
@@ -211,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.tier == "parity":
         report = evaluate_parity(cases)
     else:
-        summary = evaluate_cases(cases)
+        summary = evaluate_cases(cases, rules_filter=rules_filter)
         if args.tier == "heldout":
             report = format_heldout_report(summary)
         else:

@@ -8,7 +8,10 @@ use std::slice;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use zasp_core::event::{ActorInfo, RequestInfo};
-use zasp_core::{CheckRequest, Config, Engine, InputSet, InputSource, SinkKind, Verdict};
+use zasp_core::{
+    CheckRequest, Config, Engine, InputSet, InputSource, ScanDirection, ScanTextRequest, SinkKind,
+    Verdict,
+};
 
 static NEXT_HANDLE: AtomicU32 = AtomicU32::new(1);
 static ENGINES: OnceLock<Mutex<BTreeMap<u32, Engine>>> = OnceLock::new();
@@ -263,6 +266,76 @@ pub extern "C" fn zasp_engine_check_json(handle: u32, req_ptr: *const u8, req_le
         timestamp: wire.timestamp.as_deref(),
     };
     let verdict: Verdict = engine.check_request(&req);
+    let json = serde_json::to_vec(&verdict).unwrap_or_else(|_| br#"{"action":"allow"}"#.to_vec());
+    let _ = set_result(json);
+    0
+}
+
+#[derive(Debug, Deserialize)]
+struct WireScanTextRequest {
+    #[serde(default)]
+    direction: Option<String>,
+    text: String,
+    #[serde(default)]
+    sink_package: Option<String>,
+    #[serde(default)]
+    sink_operation: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    agent_id: Option<String>,
+    #[serde(default)]
+    service: Option<String>,
+    #[serde(default)]
+    request: Option<RequestInfo>,
+    #[serde(default)]
+    actor: Option<ActorInfo>,
+    #[serde(default)]
+    event_id: Option<String>,
+    #[serde(default)]
+    timestamp: Option<String>,
+}
+
+/// Evaluate a JSON-encoded `WireScanTextRequest` against all 11 guardrail rules.
+#[no_mangle]
+pub extern "C" fn zasp_engine_scan_text_json(
+    handle: u32,
+    req_ptr: *const u8,
+    req_len: usize,
+) -> i32 {
+    let Some(raw) = read_utf8(req_ptr, req_len) else {
+        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
+        return -1;
+    };
+    let Ok(wire) = serde_json::from_str::<WireScanTextRequest>(raw) else {
+        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
+        return -1;
+    };
+    let guard = match engines().lock() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    let Some(engine) = guard.get(&handle) else {
+        let _ = set_result(br#"{"action":"allow"}"#.to_vec());
+        return -1;
+    };
+    let req = ScanTextRequest {
+        direction: ScanDirection::parse(wire.direction.as_deref().unwrap_or("input")),
+        text: &wire.text,
+        sink_package: wire.sink_package.as_deref().unwrap_or("llm"),
+        sink_operation: wire.sink_operation.as_deref().unwrap_or("scan_text"),
+        provider: wire.provider.as_deref(),
+        model: wire.model.as_deref(),
+        agent_id: wire.agent_id.as_deref(),
+        service: wire.service.as_deref(),
+        request: wire.request,
+        actor: wire.actor,
+        event_id: wire.event_id.as_deref(),
+        timestamp: wire.timestamp.as_deref(),
+    };
+    let verdict: Verdict = engine.scan_text(&req);
     let json = serde_json::to_vec(&verdict).unwrap_or_else(|_| br#"{"action":"allow"}"#.to_vec());
     let _ = set_result(json);
     0

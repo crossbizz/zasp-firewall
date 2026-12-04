@@ -54,6 +54,10 @@ export function loadAgentConfigFromEnv(): AgentConfig {
 export function buildCoreConfigJson(cfg: AgentConfig, version = 1): string {
   const enabled = !cfg.disabled && cfg.mode !== "off";
   const ruleMode = enabled ? cfg.mode : "off";
+  const piiMode = !enabled ? "off" : cfg.mode === "monitor" ? "monitor" : "redact";
+  const secretBlockMode = !enabled ? "off" : cfg.mode === "monitor" ? "monitor" : "block";
+  const secretRedactMode = !enabled ? "off" : cfg.mode === "monitor" ? "monitor" : "redact";
+  const injMode = !enabled ? "off" : "monitor";
   return JSON.stringify({
     schema: "zasp.firewall.config/v1",
     version,
@@ -66,6 +70,17 @@ export function buildCoreConfigJson(cfg: AgentConfig, version = 1): string {
       shell_injection: { mode: ruleMode, failure_mode: "open" },
       path_traversal: { mode: ruleMode, failure_mode: "open" },
       ssrf: { mode: ruleMode, failure_mode: "open" },
+      "injection.instruction_override": { mode: injMode, failure_mode: "open" },
+      "injection.role_switch": { mode: injMode, failure_mode: "open" },
+      "injection.prompt_extraction": { mode: injMode, failure_mode: "open" },
+      "injection.jailbreak": { mode: injMode, failure_mode: "open" },
+      "pii.us_ssn": { mode: piiMode, failure_mode: "open" },
+      "pii.credit_card": { mode: piiMode, failure_mode: "open" },
+      "pii.email": { mode: piiMode, failure_mode: "open" },
+      "pii.phone": { mode: piiMode, failure_mode: "open" },
+      "secret.private_key": { mode: secretBlockMode, failure_mode: "open" },
+      "secret.aws_access_key": { mode: secretBlockMode, failure_mode: "open" },
+      "secret.generic_api_key": { mode: secretRedactMode, failure_mode: "open" },
     },
     reporting: { mode: cfg.reportingMode, heartbeat_seconds: 60 },
   });

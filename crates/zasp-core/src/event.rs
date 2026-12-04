@@ -126,6 +126,19 @@ pub struct ActorInfo {
     pub tenant_id: Option<String>,
 }
 
+/// AI model boundary metadata attached to LLM guardrail detection events.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+}
+
 /// Single detection event record conforming to `spec/events.v1.schema.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
@@ -146,6 +159,8 @@ pub struct Event {
     pub request: Option<RequestInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<ActorInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<AiInfo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stack: Vec<String>,
 }
@@ -168,6 +183,42 @@ impl Event {
         request: Option<RequestInfo>,
         actor: Option<ActorInfo>,
     ) -> Self {
+        Self::from_detection_with_ai(
+            event_id,
+            at,
+            rule_id,
+            category,
+            severity,
+            action,
+            policy_version,
+            sink,
+            input,
+            payload,
+            reporting_mode,
+            request,
+            actor,
+            None,
+        )
+    }
+
+    /// Construct a detection event with optional AI context, strictly honoring `reporting_mode`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_detection_with_ai(
+        event_id: String,
+        at: String,
+        rule_id: String,
+        category: EventCategory,
+        severity: Severity,
+        action: Action,
+        policy_version: u64,
+        sink: SinkInfo,
+        input: Option<InputRef>,
+        payload: &str,
+        reporting_mode: ReportingMode,
+        request: Option<RequestInfo>,
+        actor: Option<ActorInfo>,
+        ai: Option<AiInfo>,
+    ) -> Self {
         let evidence = match reporting_mode {
             ReportingMode::MetadataOnly => None,
             ReportingMode::Full => Some(EvidenceSnippet {
@@ -189,6 +240,7 @@ impl Event {
             evidence,
             request,
             actor,
+            ai,
             stack: Vec::new(),
         }
     }

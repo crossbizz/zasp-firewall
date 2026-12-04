@@ -41,6 +41,21 @@ export interface WireCheckRequest {
   timestamp?: string;
 }
 
+export interface WireScanTextRequest {
+  direction?: "input" | "output" | "tool_result";
+  text: string;
+  sink_package?: string;
+  sink_operation?: string;
+  provider?: string;
+  model?: string;
+  agent_id?: string;
+  service?: string;
+  request?: WireRequestInfo;
+  actor?: WireActorInfo;
+  event_id?: string;
+  timestamp?: string;
+}
+
 export interface CoreVerdict {
   action: "allow" | "monitor" | "redact" | "block";
   rule_id?: string;
@@ -65,6 +80,7 @@ interface ZaspWasmExports extends WebAssembly.Exports {
   zasp_engine_free(handle: number): number;
   zasp_engine_swap_config(handle: number, cfgPtr: number, cfgLen: number): number;
   zasp_engine_check_json(handle: number, reqPtr: number, reqLen: number): number;
+  zasp_engine_scan_text_json(handle: number, reqPtr: number, reqLen: number): number;
   zasp_engine_drain_batch_json(
     handle: number,
     instPtr: number,
@@ -205,6 +221,16 @@ export class WasmCoreEngine {
     const serialized = JSON.stringify(request);
     withUtf8Buffer(this.exp, serialized, (ptr, len) =>
       this.exp.zasp_engine_check_json(this.handle, ptr, len),
+    );
+    const raw = readLastResult(this.exp);
+    return JSON.parse(raw) as CoreVerdict;
+  }
+
+  public scanText(request: WireScanTextRequest): CoreVerdict {
+    this.ensureOpen();
+    const serialized = JSON.stringify(request);
+    withUtf8Buffer(this.exp, serialized, (ptr, len) =>
+      this.exp.zasp_engine_scan_text_json(this.handle, ptr, len),
     );
     const raw = readLastResult(this.exp);
     return JSON.parse(raw) as CoreVerdict;

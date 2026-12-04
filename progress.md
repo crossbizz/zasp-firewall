@@ -8,7 +8,8 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3–M9**: TODO
+- **M3. AI guardrails**: IN_PROGRESS (1 / 5 tasks completed — 20%)
+- **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
 
@@ -263,6 +264,22 @@ A fresh session can resume directly from the first unfinished task below.
   - `g3_fail_open`: PASS (`app_visible_errors=0` across 21 Python + Node chaos scenarios)
   - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
   - `g5_parity`: PASS (`mismatches=0` across all 200 classic corpus cases)
+
+## Milestone M3: AI guardrails
+
+### Task 3.1 — Core: the 11 Zasp guardrail rules, modes, redaction as `[REDACTED:<rule id>]`
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Pure-Rust, linear-time, panic-free guardrail subsystem in `crates/zasp-core/src/guardrails/`:
+    - `mod.rs`: all 11 canonical Zasp guardrail rule IDs (`injection.instruction_override`, `injection.role_switch`, `injection.prompt_extraction`, `injection.jailbreak`, `pii.us_ssn`, `pii.credit_card`, `pii.email`, `pii.phone`, `secret.private_key`, `secret.aws_access_key`, `secret.generic_api_key`), `ScanDirection` (`Input`, `Output`, `ToolResult`), per-rule configurable modes (`block`, `redact`, `monitor`, `off`), precedence (`block > redact > monitor`), overlap resolution, and idempotent `[REDACTED:<rule id>]` redaction.
+    - `pii.rs` & `pii_contact.rs`: SSA-validated US SSNs, ISO/IEC 7812 BIN + strict Luhn credit cards (cards failing Luhn are untouched), RFC 5322 emails (with URL userinfo & git SSH guards), and NANP/E.164 phones.
+    - `secrets.rs` & `secrets_api.rs`: PEM/OpenSSH/PGP private keys (excluding public keys/certs), AWS IAM/STS access keys & secret keys, and provider API key prefixes (`sk-`, `ghp_`, `glpat-`, `xox[baprs]-`, `sk_live_`, `AIza`, `hf_`, `SG.`, `npm_`, `pypi-`, `zasp_sensor_v*`, Bearer JWTs, and Shannon-entropy-checked contextual key assignments).
+    - `injection.rs` & `injection_patterns.rs`: deterministic phrase/structure rules for instruction override, persona role switch, prompt extraction, and jailbreaks (defaulting to `monitor` on user input, configurable per rule).
+  - Core engine & bindings integration: `SinkKind::Llm` (`sink.rs`), `AiInfo` on `Event` (`event.rs`, `metadata_only` safe), `Engine::scan_guardrails` & `Engine::scan_text`, default guardrail modes in `Config::default()`, `packages/python/src/zasp_firewall/config.py`, `packages/node/src/config.ts`, `crates/zasp-py` (`scan_text_json`), `crates/zasp-core-wasm` (`zasp_engine_scan_text_json`), and `packages/node/src/wasm.ts` (`scanText`).
+  - Sourced corpus of 105 cases in `corpus/guardrails/` (`pii.jsonl`, `secrets.jsonl`, `injection.jsonl`) covering all 11 rules + realistic benign vectors; updated `corpus/loader.py`, `corpus/runner.py`, and `corpus/tests/test_corpus.py`.
+  - Unit & property tests in `crates/zasp-core/tests/guardrails.rs` (5 tests) and `crates/zasp-core/tests/guardrail_properties.rs` (4 tests: 5,000 Luhn-invalid cards untouched, 2,000 Luhn-valid cards redacted, 1,000 idempotent redactions, 3,000 benign prose sentences).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=160` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `skipped_tests=0`, `package_detector_violations=0`), `g1_detection` PASS, `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct guardrail corpus runs: `attacks=67/67` (`precision=1.0000`, `recall=1.0000`, `fp=0/38`), parity `checked=105 mismatches=0`.
 
 ## M0 Honesty Proofs
 
