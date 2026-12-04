@@ -106,6 +106,7 @@ const call = (p) =>
 const ok = await call("/users/search?name=alice");
 const atk = await call("/users/search?name=" + encodeURIComponent("' OR '1'='1"));
 
+server.closeAllConnections?.();
 await new Promise((r) => server.close(() => r()));
 await sdk.shutdown();
 
@@ -209,6 +210,7 @@ try {
 }
 
 await Sentry.close(1000);
+server.closeAllConnections?.();
 await new Promise((r) => server.close(() => r()));
 
 console.log(JSON.stringify({

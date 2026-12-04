@@ -48,15 +48,18 @@ def _process_rss_mb(pid: int) -> float:
             if line.startswith("VmRSS:"):
                 kb = float(line.split()[1])
                 return round(kb / 1024.0, 2)
-    res = subprocess.run(
-        ["ps", "-o", "rss=", "-p", str(pid)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode == 0 and res.stdout.strip():
-        kb = float(res.stdout.strip().splitlines()[0])
-        return round(kb / 1024.0, 2)
+    try:
+        res = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            kb = float(res.stdout.strip().splitlines()[0])
+            return round(kb / 1024.0, 2)
+    except OSError:
+        pass
     return 0.0
 
 
@@ -297,7 +300,7 @@ def measure_load(tier: str = "verify") -> dict[str, Any]:
     nd_env_base.pop("ZASP_TOKEN", None)
 
     nd_server = str(REPO_ROOT / "bench" / "node_app_server.mjs")
-    nd_register = str(REPO_ROOT / "packages" / "node" / "dist" / "register.js")
+    nd_register = (REPO_ROOT / "packages" / "node" / "dist" / "register.js").resolve().as_uri()
     nd_res = _benchmark_pair(
         "node_express",
         ["node", nd_server],

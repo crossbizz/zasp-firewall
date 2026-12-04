@@ -46,7 +46,11 @@ function startMockIngestServer() {
       resolve({
         url: `http://127.0.0.1:${addr.port}`,
         events,
-        close: () => new Promise((r) => server.close(() => r())),
+        close: () =>
+          new Promise((r) => {
+            server.closeAllConnections?.();
+            server.close(() => r());
+          }),
       });
     });
   });
