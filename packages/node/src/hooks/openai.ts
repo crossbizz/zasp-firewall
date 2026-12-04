@@ -223,6 +223,7 @@ function wrapCompletionsPrototype(proto: ResourceProtoLike): void {
     if (rawBody && typeof rawBody === "object") {
       const bodyObj = rawBody as Record<string, unknown>;
       model = typeof bodyObj.model === "string" ? bodyObj.model : undefined;
+      getRuntime().recordModelCall("openai", model);
       isStream = Boolean(bodyObj.stream);
       try {
         const sanitizedBody = {
@@ -283,6 +284,7 @@ function wrapResponsesPrototype(proto: ResourceProtoLike): void {
     if (rawBody && typeof rawBody === "object") {
       const bodyObj = rawBody as Record<string, unknown>;
       model = typeof bodyObj.model === "string" ? bodyObj.model : undefined;
+      getRuntime().recordModelCall("openai", model);
       isStream = Boolean(bodyObj.stream);
       try {
         const sanitizedBody = scanOpenAIResponsesBody(bodyObj, {

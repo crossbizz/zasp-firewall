@@ -30,6 +30,7 @@ _INSTALLED = False
 
 def _prepare_chat_kwargs(kwargs: dict[str, Any]) -> tuple[dict[str, Any], str | None, bool]:
     model = str(kwargs["model"]) if isinstance(kwargs.get("model"), str) else None
+    get_runtime().record_model_call("openai", model)
     is_stream = bool(kwargs.get("stream", False))
     new_kwargs = dict(kwargs)
     if "messages" in new_kwargs:
@@ -44,6 +45,7 @@ def _prepare_chat_kwargs(kwargs: dict[str, Any]) -> tuple[dict[str, Any], str | 
 
 def _prepare_responses_kwargs(kwargs: dict[str, Any]) -> tuple[dict[str, Any], str | None, bool]:
     model = str(kwargs["model"]) if isinstance(kwargs.get("model"), str) else None
+    get_runtime().record_model_call("openai", model)
     is_stream = bool(kwargs.get("stream", False))
     new_kwargs = dict(kwargs)
     if "input" in new_kwargs or "instructions" in new_kwargs:
@@ -69,7 +71,11 @@ def _wrap_chat_completions_module(mod: types.ModuleType) -> None:
         return
 
     completions_cls = getattr(mod, "Completions", None)
-    if completions_cls is not None and hasattr(completions_cls, "create"):
+    if (
+        completions_cls is not None
+        and hasattr(completions_cls, "create")
+        and not getattr(completions_cls, _HOOKED_ATTR, False)
+    ):
         orig_create = completions_cls.create
 
         @functools.wraps(orig_create)
@@ -98,9 +104,14 @@ def _wrap_chat_completions_module(mod: types.ModuleType) -> None:
                 return result
 
         completions_cls.create = guarded_create
+        setattr(completions_cls, _HOOKED_ATTR, True)
 
     async_cls = getattr(mod, "AsyncCompletions", None)
-    if async_cls is not None and hasattr(async_cls, "create"):
+    if (
+        async_cls is not None
+        and hasattr(async_cls, "create")
+        and not getattr(async_cls, _HOOKED_ATTR, False)
+    ):
         orig_acreate = async_cls.create
 
         @functools.wraps(orig_acreate)
@@ -129,6 +140,7 @@ def _wrap_chat_completions_module(mod: types.ModuleType) -> None:
                 return result
 
         async_cls.create = guarded_acreate
+        setattr(async_cls, _HOOKED_ATTR, True)
 
     setattr(mod, _HOOKED_ATTR, True)
     get_runtime().register_hook("openai", version=version)
@@ -142,7 +154,11 @@ def _wrap_responses_module(mod: types.ModuleType) -> None:
         return
 
     resp_cls = getattr(mod, "Responses", None)
-    if resp_cls is not None and hasattr(resp_cls, "create"):
+    if (
+        resp_cls is not None
+        and hasattr(resp_cls, "create")
+        and not getattr(resp_cls, _HOOKED_ATTR, False)
+    ):
         orig_create = resp_cls.create
 
         @functools.wraps(orig_create)
@@ -171,9 +187,14 @@ def _wrap_responses_module(mod: types.ModuleType) -> None:
                 return result
 
         resp_cls.create = guarded_rcreate
+        setattr(resp_cls, _HOOKED_ATTR, True)
 
     aresp_cls = getattr(mod, "AsyncResponses", None)
-    if aresp_cls is not None and hasattr(aresp_cls, "create"):
+    if (
+        aresp_cls is not None
+        and hasattr(aresp_cls, "create")
+        and not getattr(aresp_cls, _HOOKED_ATTR, False)
+    ):
         orig_acreate = aresp_cls.create
 
         @functools.wraps(orig_acreate)
@@ -202,6 +223,7 @@ def _wrap_responses_module(mod: types.ModuleType) -> None:
                 return result
 
         aresp_cls.create = guarded_racreate
+        setattr(aresp_cls, _HOOKED_ATTR, True)
 
     setattr(mod, _HOOKED_ATTR, True)
     get_runtime().register_hook("openai", version=version)

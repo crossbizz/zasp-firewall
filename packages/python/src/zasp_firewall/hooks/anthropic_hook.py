@@ -236,6 +236,7 @@ def _prepare_anthropic_kwargs(
     operation: str,
 ) -> tuple[dict[str, Any], str | None, bool]:
     model = str(kwargs["model"]) if isinstance(kwargs.get("model"), str) else None
+    get_runtime().record_model_call("anthropic", model)
     is_stream = bool(kwargs.get("stream", False))
     new_kwargs = dict(kwargs)
     if "messages" in new_kwargs or "system" in new_kwargs:
@@ -261,7 +262,7 @@ def _wrap_messages_module(mod: types.ModuleType) -> None:
         return
 
     msg_cls = getattr(mod, "Messages", None)
-    if msg_cls is not None:
+    if msg_cls is not None and not getattr(msg_cls, _HOOKED_ATTR, False):
         if hasattr(msg_cls, "create"):
             orig_create = msg_cls.create
 
@@ -311,9 +312,10 @@ def _wrap_messages_module(mod: types.ModuleType) -> None:
                 return _GuardedMessageStreamManager(mgr, model)
 
             msg_cls.stream = guarded_stream
+        setattr(msg_cls, _HOOKED_ATTR, True)
 
     amsg_cls = getattr(mod, "AsyncMessages", None)
-    if amsg_cls is not None:
+    if amsg_cls is not None and not getattr(amsg_cls, _HOOKED_ATTR, False):
         if hasattr(amsg_cls, "create"):
             orig_acreate = amsg_cls.create
 
@@ -363,6 +365,7 @@ def _wrap_messages_module(mod: types.ModuleType) -> None:
                 return _GuardedAsyncMessageStreamManager(mgr, model)
 
             amsg_cls.stream = guarded_astream
+        setattr(amsg_cls, _HOOKED_ATTR, True)
 
     setattr(mod, _HOOKED_ATTR, True)
     get_runtime().register_hook("anthropic", version=version)

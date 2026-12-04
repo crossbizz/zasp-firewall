@@ -160,6 +160,7 @@ class MockZaspRequestHandler(BaseHTTPRequestHandler):
                         "events_count": len(self.state.events),
                         "heartbeats_count": len(self.state.heartbeats),
                         "inventories_count": len(self.state.inventories),
+                        "inventories": list(self.state.inventories),
                         "canary_hits": [
                             {
                                 "endpoint": h.endpoint,

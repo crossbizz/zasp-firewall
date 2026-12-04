@@ -119,6 +119,7 @@ function wrapMessagesPrototype(proto: MessagesProtoLike): void {
       if (rawBody && typeof rawBody === "object") {
         const bodyObj = rawBody as Record<string, unknown>;
         model = typeof bodyObj.model === "string" ? bodyObj.model : undefined;
+        getRuntime().recordModelCall("anthropic", model);
         isStream = Boolean(bodyObj.stream);
         try {
           const sanitizedBody = scanAnthropicBody(bodyObj, {

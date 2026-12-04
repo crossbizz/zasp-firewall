@@ -143,7 +143,25 @@ export class EventReporter {
       }
       // Non-retryable 4xx: drop batch and continue.
     }
+    if (this.runtime.discovery.hasDirtyChanges()) {
+      if (await this.flushInventory()) {
+        sentAny = true;
+      }
+    }
     return sentAny;
+  }
+
+  public async flushInventory(): Promise<boolean> {
+    if (!this.isConfigured()) {
+      return false;
+    }
+    const payload = this.runtime.buildInventoryPayload();
+    const outcome = await this.postGzipJson("/api/v1/firewall/inventory", payload);
+    if (outcome.status === "ok") {
+      this.runtime.discovery.markFlushed();
+      return true;
+    }
+    return false;
   }
 
   private schedule(delayMs: number): void {
@@ -221,12 +239,19 @@ export class EventReporter {
   private async sendBatch(
     batch: CoreEventBatch,
   ): Promise<{ status: "ok" | "retry" | "drop"; retryAfterMs?: number }> {
+    return this.postGzipJson("/api/v1/firewall/events", batch);
+  }
+
+  private async postGzipJson(
+    endpointPath: string,
+    payload: unknown,
+  ): Promise<{ status: "ok" | "retry" | "drop"; retryAfterMs?: number }> {
     const cfg = this.runtime.config;
     const baseUrl = (cfg.zaspUrl ?? "").replace(/\/+$/, "");
-    const url = `${baseUrl}/api/v1/firewall/events`;
+    const url = `${baseUrl}${endpointPath}`;
     const token = cfg.zaspToken ?? "";
 
-    const body = zlib.gzipSync(Buffer.from(JSON.stringify(batch), "utf8"));
+    const body = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
     const controller = new AbortController();
     this.stopController = controller;
     const timeoutHandle = setTimeout(() => controller.abort(), this.timeoutMs);

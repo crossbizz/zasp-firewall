@@ -8,7 +8,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
 - **M2. Classic rules and sinks**: COMPLETED (8 / 8 tasks completed — 100%, M2 gates enabled & verified)
-- **M3. AI guardrails**: IN_PROGRESS (4 / 5 tasks completed — 80%)
+- **M3. AI guardrails**: IN_PROGRESS (5 / 5 tasks completed — 100%, enabling M3 gate)
 - **M4–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -315,6 +315,16 @@ A fresh session can resume directly from the first unfinished task below.
   - Extended OpenAI & Anthropic payload walkers (`packages/python/src/zasp_firewall/hooks/llm_payload.py`, `packages/node/src/hooks/llm-payload.ts`) to scan OpenAI Chat `role: "tool" | "function"`, OpenAI Responses `type: "function_call_output" | "tool_result" | "mcp_call_output"`, and Anthropic `type: "tool_result" | "document" | "search_result"` blocks under `tool_result` direction.
   - Added 24 sourced corpus cases (`corpus/guardrails/tool_results.jsonl`: 14 indirect prompt-injection attacks + 10 benign tool/RAG outputs) and full integration tests in Python (`test_tool_result_injection.py`) and Node (`test/tool-result-injection.test.mjs`).
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=181`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct guardrail corpus: `attacks=81/81` (`precision=1.0000`, `recall=1.0000`, `fp=0/48`), parity `checked=129 mismatches=0`.
+
+### Task 3.5 — Discovery: record provider and model per call
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Bounded, metadata-only LLM discovery trackers in Python (`packages/python/src/zasp_firewall/discovery.py`) and Node (`packages/node/src/discovery.ts`) recording observed `(provider, model)` pairs, `call_count`, `first_seen_at`, and `last_seen_at` with zero prompt text, API keys, or secrets.
+  - Wired discovery recording into OpenAI (`chat.completions.create`, `responses.create`) and Anthropic (`messages.create`, `messages.stream`) hooks in both Python and Node (also fixed class-level idempotency guards in Python hooks so submodule re-exports never double-wrap).
+  - Wired schema-valid `zasp.firewall.inventory/v1` gzipped POST reporting to `/api/v1/firewall/inventory` in Python (`reporter.py`, `runtime.py`) and Node (`reporter.ts`, `runtime.ts`) — explicit `flush_inventory()` / `flushInventory()` plus automatic dirty-inventory flush during reporter flushes, with zero outbound network calls when `ZASP_URL`/`ZASP_TOKEN` are unset.
+  - Updated `tools/mock_zasp/handler.py` `GET /_mock/state` to expose recorded `inventories` alongside `inventories_count`, and added full Python (`test_llm_discovery.py`) and Node (`test/llm-discovery.test.mjs`) integration tests verifying `spec/inventory.v1.schema.json` validation, exact `(provider, model)` counts, zero canary/secret leakage, and offline zero-network behavior.
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=185`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
 
 ## M0 Honesty Proofs
 
