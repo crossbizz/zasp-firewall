@@ -168,13 +168,15 @@ app.get("/__test/events", (_req, res) => {
   res.json(getRuntime().drainEventBatch(100));
 });
 
-app.post("/__test/flush", async (_req, res) => {
+app.post("/__test/flush", async (req, res) => {
   const runtime = getRuntime();
   const sent = await runtime.flushReporter();
   const invSent = runtime.discovery.hasDirtyChanges()
     ? await runtime.flushInventory()
     : false;
-  res.json({ sent, invSent });
+  const hbSent =
+    req.query.heartbeat === "1" ? await runtime.flushHeartbeat() : false;
+  res.json({ sent, invSent, hbSent });
 });
 
 const port = Number.parseInt(process.env.PORT ?? "0", 10);

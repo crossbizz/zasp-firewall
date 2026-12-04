@@ -13,6 +13,8 @@ from typing import Any
 from zasp_firewall.circuit_breaker import HookCircuitBreaker
 from zasp_firewall.config import AgentConfig, log_safe
 from zasp_firewall.discovery import DiscoveryTracker
+from zasp_firewall.exporters import Exporter, build_default_exporter
+from zasp_firewall.heartbeat import SinkStatsTracker, build_heartbeat_payload
 
 BlockHandler = Callable[[Any], Any]
 
@@ -32,6 +34,7 @@ class FirewallRuntime:
         self.checks_timed_out: int = 0
         self.circuit_breaker: HookCircuitBreaker = HookCircuitBreaker()
         self.discovery: DiscoveryTracker = DiscoveryTracker()
+        self.stats: SinkStatsTracker = SinkStatsTracker()
         self._kill_switch_active: bool = self.config.disabled or self.config.mode == "off"
         self._check_deadline_ms: float = self.config.check_deadline_ms
         self.effective_mode: str = "off" if self._kill_switch_active else self.config.mode
@@ -45,6 +48,9 @@ class FirewallRuntime:
         self._engine: Any = None
         self._reporter: Any = None
         self._policy_watcher: Any = None
+        self._custom_exporter: Exporter | None = None
+        self._cached_default_exporter: Exporter | None = None
+        self._cached_exporter_key: tuple[Any, ...] | None = None
 
         if hasattr(os, "register_at_fork"):
             os.register_at_fork(after_in_child=self._reset_after_fork)
@@ -54,6 +60,7 @@ class FirewallRuntime:
         self._lock = threading.Lock()
         self.circuit_breaker.reset_lock_after_fork()
         self.discovery.reset_lock_after_fork()
+        self.stats.reset_lock_after_fork()
         self._policy_watcher = None
 
     @property
@@ -341,13 +348,48 @@ class FirewallRuntime:
         eng = self.engine
         return int(eng.dropped_events()) if eng is not None else 0
 
-    def start_reporter(self) -> None:
+    def total_dropped_events(self) -> int:
+        reporter_drops = int(self._reporter.dropped_events) if self._reporter is not None else 0
+        return self.dropped_events() + reporter_drops
+
+    def set_exporter(self, exporter: Exporter | None) -> None:
+        """Override the active telemetry exporter (pass `None` to restore auto-selection)."""
+        with self._lock:
+            self._custom_exporter = exporter
+            self._cached_default_exporter = None
+            self._cached_exporter_key = None
+
+    def get_exporter(self, *, timeout_s: float = 5.0) -> Exporter | None:
+        """Return the configured custom or env/policy-derived `Exporter` adapter."""
+        if self._custom_exporter is not None:
+            return self._custom_exporter
+        key = (
+            self.config.disabled,
+            self.config.zasp_url,
+            self.config.zasp_token,
+            self.reporting_file_path or self.config.log_file,
+            timeout_s,
+        )
+        with self._lock:
+            if self._cached_exporter_key != key:
+                self._cached_default_exporter = build_default_exporter(
+                    self.config,
+                    reporting_file_path=self.reporting_file_path,
+                    timeout_s=timeout_s,
+                )
+                self._cached_exporter_key = key
+            return self._cached_default_exporter
+
+    def _ensure_reporter(self) -> Any:
         from zasp_firewall.reporter import EventReporter
 
         with self._lock:
             if self._reporter is None:
                 self._reporter = EventReporter(self)
-            reporter = self._reporter
+            return self._reporter
+
+    def start_reporter(self) -> None:
+        reporter = self._ensure_reporter()
         if reporter.is_configured():
             reporter.start()
 
@@ -357,17 +399,22 @@ class FirewallRuntime:
             reporter.notify()
 
     def flush_reporter(self) -> bool:
-        reporter = self._reporter
-        if reporter is None:
-            return False
+        reporter = self._ensure_reporter()
         return bool(reporter.flush_once())
+
+    def build_heartbeat_payload(self) -> dict[str, Any]:
+        """Build a schema-valid `zasp.firewall.heartbeat/v1` payload."""
+        return build_heartbeat_payload(self)
+
+    def flush_heartbeat(self) -> bool:
+        """Ship a heartbeat payload through the active exporter, if configured."""
+        return bool(self._ensure_reporter().flush_heartbeat())
 
     def record_model_call(self, provider: str | None, model: str | None) -> None:
         """Record an observed LLM `(provider, model)` call for discovery inventory."""
         self.discovery.record_model_call(provider, model)
 
     def get_discovered_models(self) -> list[dict[str, Any]]:
-        """Return observed LLM `(provider, model)` entries."""
         return self.discovery.snapshot_models()
 
     def record_mcp_server(
@@ -377,15 +424,12 @@ class FirewallRuntime:
         transport: str = "stdio",
         tools: list[str] | None = None,
     ) -> None:
-        """Record an observed MCP server and tool names (never CLI args, env, or tool args)."""
         self.discovery.record_mcp_server(identity, transport=transport, tools=tools)
 
     def get_discovered_mcp_servers(self) -> list[dict[str, Any]]:
-        """Return observed MCP server & tool discovery entries."""
         return self.discovery.snapshot_mcp_servers()
 
     def build_inventory_payload(self, *, agent_id: str | None = None) -> dict[str, Any]:
-        """Build a schema-valid `zasp.firewall.inventory/v1` payload."""
         return self.discovery.build_inventory_payload(
             instance_id=self.instance_id,
             service=self.config.service,
@@ -393,14 +437,7 @@ class FirewallRuntime:
         )
 
     def flush_inventory(self) -> bool:
-        """Ship discovered inventory to `/api/v1/firewall/inventory` if Zasp is configured."""
-        from zasp_firewall.reporter import EventReporter
-
-        with self._lock:
-            if self._reporter is None:
-                self._reporter = EventReporter(self)
-            reporter = self._reporter
-        return bool(reporter.flush_inventory())
+        return bool(self._ensure_reporter().flush_inventory())
 
     def stop_reporter(self, *, flush: bool = False) -> None:
         reporter = self._reporter

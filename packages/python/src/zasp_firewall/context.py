@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import urllib.parse
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -169,3 +171,24 @@ def set_request_context(ctx: RequestContext) -> contextvars.Token[RequestContext
 def reset_request_context(token: contextvars.Token[RequestContext | None]) -> None:
     """Restore the previous RequestContext using the token from `set_request_context`."""
     _CURRENT_CONTEXT.reset(token)
+
+
+_BYPASS_HOOKS: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "zasp_firewall_bypass_hooks",
+    default=False,
+)
+
+
+def is_bypassing_hooks() -> bool:
+    """Return True when internal firewall I/O is bypassing sink hooks."""
+    return _BYPASS_HOOKS.get()
+
+
+@contextlib.contextmanager
+def bypass_hooks() -> Iterator[None]:
+    """Execute internal firewall file/network I/O without triggering sink hooks."""
+    token = _BYPASS_HOOKS.set(True)
+    try:
+        yield
+    finally:
+        _BYPASS_HOOKS.reset(token)

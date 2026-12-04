@@ -10,7 +10,7 @@ import os
 import pathlib
 from typing import Any
 
-from zasp_firewall.context import get_request_context
+from zasp_firewall.context import get_request_context, is_bypassing_hooks
 from zasp_firewall.fail_open import check_sink
 from zasp_firewall.runtime import get_runtime
 
@@ -38,7 +38,7 @@ def _coerce_path(file_arg: Any) -> str | None:
 
 
 def _check_path_sink(file_arg: Any, *, package: str, operation: str) -> None:
-    if _IN_FILE_HOOK.get():
+    if _IN_FILE_HOOK.get() or is_bypassing_hooks():
         return
     ctx = get_request_context()
     if ctx is None or not ctx.inputs:

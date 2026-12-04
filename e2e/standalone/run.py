@@ -23,6 +23,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from e2e.standalone.exporters_probe import run_exporter_probes
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -216,14 +218,15 @@ def _run_node_standalone() -> tuple[int, list[str]]:
 
 
 def run_standalone_suite() -> dict[str, Any]:
-    """Execute Gate 6 standalone and live policy reload suite across Python and Node."""
+    """Execute Gate 6 standalone, live reload, and exporter adapter suites across Python & Node."""
     py_outbound, py_failures = _run_python_standalone()
     node_outbound, node_failures = _run_node_standalone()
+    exp_outbound, exp_schema_violations, exp_failures = run_exporter_probes()
 
-    failed_cases = py_failures + node_failures
+    failed_cases = py_failures + node_failures + exp_failures
     return {
-        "outbound_connections_without_token": py_outbound + node_outbound,
-        "schema_violations": 0,
+        "outbound_connections_without_token": py_outbound + node_outbound + exp_outbound,
+        "schema_violations": exp_schema_violations,
         "failed_cases": failed_cases,
     }
 

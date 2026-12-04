@@ -16,6 +16,16 @@ import {
   type InventoryPayload,
   type McpTransport,
 } from "./discovery.js";
+import { type Exporter, buildDefaultExporter } from "./exporters/index.js";
+import {
+  type HeartbeatPayload,
+  SinkStatsTracker,
+  buildHeartbeatPayload,
+} from "./heartbeat.js";
+import {
+  deriveStateFromConfigObject,
+  readInitialPolicyFile,
+} from "./policy-manager.js";
 import {
   PolicyWatcher,
   resolvePolicyFilePath,
@@ -42,6 +52,7 @@ export interface HookStatus {
   version: string;
   state: HookState;
   supportedRange?: string;
+  reason?: string;
 }
 
 export class FirewallRuntime {
@@ -55,6 +66,7 @@ export class FirewallRuntime {
   public checksTimedOut = 0;
   public readonly circuitBreaker = new HookCircuitBreaker();
   public readonly discovery = new DiscoveryTracker();
+  public readonly stats = new SinkStatsTracker();
   public effectiveMode: FirewallMode =
     this.config.disabled || this.config.mode === "off" ? "off" : this.config.mode;
   public policySource = "defaults";
@@ -69,6 +81,9 @@ export class FirewallRuntime {
   private engineInstance: WasmCoreEngine | undefined;
   private reporterInstance: EventReporter | undefined;
   private policyWatcher: PolicyWatcher | undefined;
+  private customExporter: Exporter | undefined;
+  private cachedDefaultExporter: Exporter | undefined;
+  private cachedExporterKey = "";
 
   public get engine(): WasmCoreEngine | undefined {
     if (!this.engineInstance) {
@@ -96,74 +111,32 @@ export class FirewallRuntime {
     this.policyLastError = undefined;
     this.reportingFilePath = this.config.logFile;
     this.heartbeatSeconds = 60;
+    this.cachedExporterKey = "";
     const baseJson = buildCoreConfigJson(this.config);
     this.policyHash = sha256Text(baseJson);
-    const eng = this.engine;
-    if (eng) {
-      eng.swapConfigJson(baseJson);
-    }
+    this.engine?.swapConfigJson(baseJson);
 
-    const policyPath = resolvePolicyFilePath(this.config);
-    if (policyPath) {
-      runBypassingHooks(() => {
-        if (!fs.existsSync(policyPath)) {
-          return;
-        }
-        try {
-          const rawToml = fs.readFileSync(policyPath, "utf8");
-          this.tryApplyPolicyToml(rawToml, `file:${policyPath}`);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.recordPolicyError(
-            `unable to read policy file '${policyPath}': ${msg}`,
-            `file:${policyPath}`,
-          );
-        }
-      });
+    const initial = readInitialPolicyFile(this.config);
+    if (initial?.content !== undefined) {
+      this.tryApplyPolicyToml(initial.content, `file:${initial.path}`);
+    } else if (initial?.error) {
+      this.recordPolicyError(initial.error, `file:${initial.path}`);
     }
   }
 
-  private syncStateFromConfigObject(parsed: Record<string, unknown>): void {
-    const enabled = parsed.enabled !== false;
-    const killSwitch = parsed.kill_switch === true;
-    const defaultMode = String(parsed.default_mode ?? "block").toLowerCase();
-    const rules = parsed.rules;
-    let anyRuleActive = false;
-    if (rules && typeof rules === "object" && !Array.isArray(rules)) {
-      for (const val of Object.values(rules as Record<string, unknown>)) {
-        if (
-          val &&
-          typeof val === "object" &&
-          String((val as { mode?: unknown }).mode ?? "").toLowerCase() !== "off"
-        ) {
-          anyRuleActive = true;
-          break;
-        }
-      }
+  private applyDerivedState(parsed: Record<string, unknown>): void {
+    const derived = deriveStateFromConfigObject(parsed, this.config);
+    this.killSwitchActive = derived.killSwitchActive;
+    this.effectiveMode = derived.effectiveMode;
+    if (derived.checkDeadlineMs !== undefined) {
+      this.checkDeadlineMs = derived.checkDeadlineMs;
     }
-    const allRulesOff = defaultMode === "off" && !anyRuleActive;
-    this.killSwitchActive =
-      this.config.disabled || !enabled || killSwitch || allRulesOff;
-    if (this.killSwitchActive) {
-      this.effectiveMode = "off";
-    } else if (defaultMode === "monitor" || defaultMode === "block" || defaultMode === "off") {
-      this.effectiveMode = defaultMode;
-    } else {
-      this.effectiveMode = "block";
+    if (derived.heartbeatSeconds !== undefined) {
+      this.heartbeatSeconds = derived.heartbeatSeconds;
     }
-    if (typeof parsed.check_deadline_ms === "number" && Number.isFinite(parsed.check_deadline_ms)) {
-      this.checkDeadlineMs = Math.max(0, parsed.check_deadline_ms);
-    }
-    const reporting = parsed.reporting;
-    if (reporting && typeof reporting === "object" && !Array.isArray(reporting)) {
-      const rep = reporting as Record<string, unknown>;
-      if (typeof rep.heartbeat_seconds === "number" && rep.heartbeat_seconds >= 5) {
-        this.heartbeatSeconds = Math.round(rep.heartbeat_seconds);
-      }
-      this.reportingFilePath =
-        typeof rep.file_path === "string" && rep.file_path.trim().length > 0
-          ? rep.file_path.trim()
-          : this.config.logFile;
+    if (derived.reportingFilePath !== undefined) {
+      this.reportingFilePath = derived.reportingFilePath;
+      this.cachedExporterKey = "";
     }
   }
 
@@ -173,8 +146,7 @@ export class FirewallRuntime {
       throw new Error("zasp-firewall wasm core unavailable");
     }
     const version = eng.swapConfigJson(rawJson);
-    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-    this.syncStateFromConfigObject(parsed);
+    this.applyDerivedState(JSON.parse(rawJson) as Record<string, unknown>);
     this.policyHash = sha256Text(rawJson);
     this.policyLastError = undefined;
     return version;
@@ -186,8 +158,7 @@ export class FirewallRuntime {
       throw new Error("zasp-firewall wasm core unavailable");
     }
     const version = eng.applyPolicyToml(rawToml, this.config.explicitEnvMode);
-    const parsed = JSON.parse(eng.configJson()) as Record<string, unknown>;
-    this.syncStateFromConfigObject(parsed);
+    this.applyDerivedState(JSON.parse(eng.configJson()) as Record<string, unknown>);
     this.policySource = source;
     this.policyHash = sha256Text(rawToml);
     this.policyLastError = undefined;
@@ -262,10 +233,7 @@ export class FirewallRuntime {
     const eng = this.engine;
     if (eng) {
       try {
-        const parsed = JSON.parse(buildCoreConfigJson(this.config)) as Record<
-          string,
-          unknown
-        >;
+        const parsed = JSON.parse(buildCoreConfigJson(this.config)) as Record<string, unknown>;
         parsed.kill_switch = this.killSwitchActive;
         parsed.enabled = !this.killSwitchActive;
         eng.swapConfigJson(JSON.stringify(parsed));
@@ -288,14 +256,14 @@ export class FirewallRuntime {
     version: string,
     state: HookState,
     supportedRange?: string,
+    reason?: string,
   ): void {
-    const status: HookStatus = {
-      package: pkg,
-      version,
-      state,
-    };
+    const status: HookStatus = { package: pkg, version, state };
     if (supportedRange !== undefined) {
       status.supportedRange = supportedRange;
+    }
+    if (reason !== undefined) {
+      status.reason = reason;
     }
     this.hookStatuses.set(pkg, status);
     if (state === "active" && !this.activeHooks.includes(pkg)) {
@@ -333,6 +301,7 @@ export class FirewallRuntime {
         package: pkg,
         version: existing?.version ?? "unknown",
         state: "disabled_errors",
+        reason,
       });
       logSafe(
         "warn",
@@ -354,6 +323,7 @@ export class FirewallRuntime {
       const existing = this.hookStatuses.get(k);
       if (existing && existing.state === "disabled_errors") {
         existing.state = "active";
+        delete existing.reason;
       }
     }
   }
@@ -378,12 +348,49 @@ export class FirewallRuntime {
     return this.engine?.droppedEvents() ?? 0;
   }
 
-  public startReporter(): void {
+  public totalDroppedEvents(): number {
+    return this.droppedEvents() + (this.reporterInstance?.droppedEvents ?? 0);
+  }
+
+  public setExporter(exporter: Exporter | undefined): void {
+    this.customExporter = exporter;
+    this.cachedDefaultExporter = undefined;
+    this.cachedExporterKey = "";
+  }
+
+  public getExporter(timeoutMs = 5000): Exporter | undefined {
+    if (this.customExporter) {
+      return this.customExporter;
+    }
+    const key = JSON.stringify([
+      this.config.disabled,
+      this.config.zaspUrl ?? "",
+      this.config.zaspToken ?? "",
+      this.reportingFilePath ?? this.config.logFile ?? "",
+      timeoutMs,
+    ]);
+    if (this.cachedExporterKey !== key) {
+      this.cachedDefaultExporter = buildDefaultExporter(
+        this.config,
+        this.reportingFilePath,
+        timeoutMs,
+      );
+      this.cachedExporterKey = key;
+    }
+    return this.cachedDefaultExporter;
+  }
+
+  private ensureReporter(): EventReporter {
     if (!this.reporterInstance) {
       this.reporterInstance = new EventReporter(this);
     }
-    if (this.reporterInstance.isConfigured()) {
-      this.reporterInstance.start();
+    return this.reporterInstance;
+  }
+
+  public startReporter(): void {
+    const rep = this.ensureReporter();
+    if (rep.isConfigured()) {
+      rep.start();
     }
   }
 
@@ -392,10 +399,15 @@ export class FirewallRuntime {
   }
 
   public async flushReporter(): Promise<boolean> {
-    if (!this.reporterInstance) {
-      this.reporterInstance = new EventReporter(this);
-    }
-    return this.reporterInstance.flush();
+    return this.ensureReporter().flush();
+  }
+
+  public buildHeartbeatPayload(): HeartbeatPayload {
+    return buildHeartbeatPayload(this);
+  }
+
+  public async flushHeartbeat(): Promise<boolean> {
+    return this.ensureReporter().flushHeartbeat();
   }
 
   public recordModelCall(provider?: string, model?: string): void {
@@ -427,10 +439,7 @@ export class FirewallRuntime {
   }
 
   public async flushInventory(): Promise<boolean> {
-    if (!this.reporterInstance) {
-      this.reporterInstance = new EventReporter(this);
-    }
-    return this.reporterInstance.flushInventory();
+    return this.ensureReporter().flushInventory();
   }
 
   public stopReporter(): void {
@@ -463,7 +472,6 @@ export class FirewallRuntime {
   }
 }
 
-// Store singleton on globalThis so CJS and ESM realms in the same Node process share one runtime.
 const RUNTIME_KEY = Symbol.for("zasp.firewall.runtime.v1");
 
 export function getRuntime(): FirewallRuntime {

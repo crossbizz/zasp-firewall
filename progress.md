@@ -11,7 +11,7 @@ A fresh session can resume directly from the first unfinished task below.
 - **M3. AI guardrails**: COMPLETED (5 / 5 tasks completed — 100%, M3 gate enabled and passing)
 - **M4. MCP governance**: COMPLETED (5 / 5 tasks completed — 100%, M4 gate enabled and passing)
 - **M5. Next.js, Prisma, Bedrock and the ONNX classifier**: COMPLETED (4 / 4 tasks completed — 100%, M5 gate enabled and passing)
-- **M6. Reporting and developer experience**: IN_PROGRESS (1 / 5 implementable tasks completed; Task 6.6 BLOCKED on human checklist)
+- **M6. Reporting and developer experience**: IN_PROGRESS (2 / 5 implementable tasks completed; Task 6.2 private sensor ingest adapter & Task 6.6 BLOCKED on owner spec / human checklist)
 - **M7–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -499,6 +499,19 @@ A fresh session can resume directly from the first unfinished task below.
   - **Gate 6 standalone & live-reload runner (`e2e/standalone/`)**:
     - Built `e2e/standalone/run.py`, `python_standalone_probe.py`, and `node_outbound_guard.mjs` testing standalone no-token enforcement (`0` outbound connections) and live `block -> monitor -> invalid TOML (kept) -> block` reload in both running Python FastAPI and Node Express apps. Direct run: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=243`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 6.2 — Exporter interface with adapters: firewall endpoints, local JSON-lines file, and placeholder note for private Zasp sensor ingest
+- **Status**: COMPLETED (firewall-endpoint & local JSON-lines adapters implemented & verified; existing Zasp private sensor ingest adapter remains **BLOCKED** pending owner specification per Open Item #1)
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - **Pluggable Exporter interface & registry in Python (`packages/python/src/zasp_firewall/exporters/`) and Node (`packages/node/src/exporters/`)**:
+    - `Exporter` interface (`export_events`, `export_heartbeat`, `export_inventory`, `close`) + `ExportResult` + extensible `ExporterRegistry` supporting runtime registration of future adapters (ready for the blocked `zasp_sensor_ingest` adapter once specified).
+    - **`FirewallHttpExporter`**: ships gzipped `events.v1`, `heartbeat.v1`, and `inventory.v1` to `${ZASP_URL}/api/v1/firewall/{events,heartbeat,inventory}` with `Authorization: Bearer ${ZASP_TOKEN}`, `Retry-After` parsing, retry/drop classification, and zero token logging.
+    - **`JsonlFileExporter`**: appends schema-valid NDJSON records (with `kind` + `schema` matching `spec/*.v1.schema.json`) to `ZASP_FIREWALL_LOG_FILE` / `[reporting] file_path`, bypassing sink hooks (`bypass_hooks` / `runBypassingHooks`), enforcing `metadata_only` evidence stripping, zero token/canary leakage, and zero outbound network connections.
+    - **`CompositeExporter`**: fans out to multiple exporters with bounded per-adapter batch deduplication so transient HTTP retries never produce duplicate JSONL file writes.
+  - Refactored `EventReporter` in Python (`reporter.py`) and Node (`reporter.ts`) to delegate all telemetry transport to the active `Exporter` interface, tracking reporter-side queue drops, and added initial schema-valid heartbeat builders (`heartbeat.py`, `heartbeat.ts`) plus `policy-manager.ts`.
+  - Added unit/E2E tests (`packages/python/tests/test_exporters.py`, 3 tests; `packages/node/test/exporters.test.mjs`, 2 tests) and wired `e2e/standalone/exporters_probe.py` into `e2e/standalone/run.py` running the exact same attack/benign/discovery/heartbeat workload through BOTH `FirewallHttpExporter` (against live `MockZaspServer`) and `JsonlFileExporter` (offline, `0` outbound connections, `0` schema violations, `0` canary leaks).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=248`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct `e2e/standalone/run.py`: `outbound_connections_without_token=0`, `schema_violations=0`, `failed_cases=[]`.
 
 ## M0 Honesty Proofs
 
