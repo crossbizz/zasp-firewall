@@ -724,6 +724,19 @@ A fresh session can resume directly from the first unfinished task below.
   - **End-to-end `tools/mock_zasp` integration tests (`packages/python/tests/test_route_inventory.py`, `packages/node/test/route-inventory.test.mjs`)**: Verified multi-method/multi-route capture across FastAPI, Flask, Django, Express (including mounted sub-router), Fastify, and Next.js App & Pages Router; flushed inventory to live `tools/mock_zasp` confirming `0` violations against `spec/inventory.v1.schema.json`, `0` canary hits, deduplicated route templates, unmatched 404 exclusion, bounded cap enforcement, and zero leakage of query strings, request bodies, auth headers, or canaries.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=374`, `tests_failed=0`, `skipped_tests=0`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sink_coverage=1.0`), `g2_performance` PASS (`no_input_allow_path_ns=6.666`, `classic_check_4kb_p99_us=28.167`, `llm_scan_32kb_p99_us=249.834`, `added_request_p99_ms=0.131`, `throughput_loss=0.0178`, `added_memory_mb=16.71`), `g3_fail_open` PASS (`app_visible_errors=0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`), `g6_standalone` PASS (`outbound_connections_without_token=0`, `schema_violations=0`).
 
+### Milestone M8 Gate Enablement (`nosql_injection`, `prototype_pollution`, `tenant_idor` = `true`)
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was changed**: Enabled `g1_detection.rules.nosql_injection.enabled`, `g1_detection.rules.prototype_pollution.enabled`, and `g1_detection.rules.tenant_idor.enabled` (`false` -> `true`) in `evals/thresholds.json` with zero numeric changes. All 7 evaluation gates and all 9 detection rules are now enabled and passing in `just verify`.
+- **Full 7-gate, 9-rule `just verify` summary (`evals/reports/latest.json`)**:
+  - `g0_hygiene`: PASS (`tests_total=374`, `tests_failed=0`, `skipped_tests=0`, `linters_passed=1`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`)
+  - `g1_detection`: PASS (`sql_injection=1.0/0fp`, `shell_injection=1.0/0fp`, `path_traversal=1.0/0fp`, `ssrf=1.0/0fp`, `guardrails=1.0p/1.0r`, `mcp=1.0`, `nosql_injection=1.0/0fp`, `prototype_pollution=1.0/0fp`, `tenant_idor=1.0/0fp`, `sink_coverage=1.0`)
+  - `g2_performance`: PASS (`no_input_allow_path_ns=6.082 <= 1000`, `classic_check_4kb_p99_us=28.542 <= 50`, `llm_scan_32kb_p99_us=299.584 <= 1000`, `added_request_p99_ms=0.136 <= 1.0`, `throughput_loss=0.0221 <= 0.03`, `added_memory_mb=16.72 <= 30`, `onnx_p99_ms=0.381 <= 25`, `onnx_memory_mb=51.69 <= 150`)
+  - `g3_fail_open`: PASS (`app_visible_errors=0`)
+  - `g4_privacy`: PASS (`canary_hits=0`, `token_in_logs=0`)
+  - `g5_parity`: PASS (`mismatches=0` across all 9 rules)
+  - `g6_standalone`: PASS (`outbound_connections_without_token=0`, `schema_violations=0`)
+
 ## M0 Honesty Proofs
 
 All four mandatory honesty proofs were executed against the live evaluation loop on 2026-12-03, caught by the expected gates, and cleanly reverted:

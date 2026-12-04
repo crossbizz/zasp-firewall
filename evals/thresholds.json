@@ -15,9 +15,9 @@
       "ssrf": { "enabled": true },
       "guardrails": { "enabled": true },
       "mcp": { "enabled": true },
-      "nosql_injection": { "enabled": false },
-      "prototype_pollution": { "enabled": false },
-      "tenant_idor": { "enabled": false }
+      "nosql_injection": { "enabled": true },
+      "prototype_pollution": { "enabled": true },
+      "tenant_idor": { "enabled": true }
     }
   },
   "g2_performance": {
