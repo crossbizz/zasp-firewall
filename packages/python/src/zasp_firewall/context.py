@@ -67,12 +67,12 @@ class RequestContext:
         """Append one user-controlled string value within memory and count bounds."""
         if value is None:
             return False
-        text = str(value)
+        text = value if isinstance(value, str) else str(value)
         if not text:
             return False
         if len(self.inputs) >= MAX_INPUT_VALUES:
             return False
-        size = len(text.encode("utf-8", errors="ignore"))
+        size = len(text) if text.isascii() else len(text.encode("utf-8", errors="ignore"))
         if self._total_bytes + size > MAX_INPUT_BYTES:
             return False
         self._total_bytes += size
@@ -108,8 +108,17 @@ class RequestContext:
         if not query_bytes:
             return
         text = query_bytes.decode("utf-8", errors="ignore")
-        for key, val in urllib.parse.parse_qsl(text, keep_blank_values=True):
-            if val:
+        has_encoded = "%" in text or "+" in text
+        for pair in text.split("&"):
+            if not pair:
+                continue
+            key, sep, val = pair.partition("=")
+            if has_encoded:
+                if "%" in key or "+" in key:
+                    key = urllib.parse.unquote_plus(key)
+                if val and ("%" in val or "+" in val):
+                    val = urllib.parse.unquote_plus(val)
+            if sep and val:
                 self.add_input("query", key, val)
             elif "$" in key:
                 self.add_input("query", key, key)

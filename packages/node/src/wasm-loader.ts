@@ -10,6 +10,9 @@ const SCRATCH_CAP = 64 * 1024;
 let cachedExports: ZaspWasmExports | undefined;
 let scratchPtr = 0;
 let scratchInUse = false;
+let scratchBufRef: ArrayBuffer | null = null;
+let scratchMemView: Uint8Array | null = null;
+let scratchDvView: DataView | null = null;
 
 export function getWasmScratchCap(): number {
   return SCRATCH_CAP;
@@ -19,6 +22,20 @@ export function isWasmScratchInUse(): boolean {
   return scratchInUse;
 }
 
+export function writeUtf8Fast(str: string, mem: Uint8Array, startOff: number): number {
+  const len = str.length;
+  let off = startOff;
+  for (let i = 0; i < len; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code >= 0x80) {
+      return off - startOff + encoder.encodeInto(str.slice(i), mem.subarray(off)).written;
+    }
+    mem[off] = code;
+    off += 1;
+  }
+  return off - startOff;
+}
+
 export function withWasmScratch<T>(
   exp: ZaspWasmExports,
   fn: (ptr: number, mem: Uint8Array, dv: DataView, enc: TextEncoder) => T,
@@ -26,11 +43,15 @@ export function withWasmScratch<T>(
   if (scratchPtr === 0) {
     scratchPtr = exp.zasp_alloc(SCRATCH_CAP);
   }
+  const buf = exp.memory.buffer;
+  if (buf !== scratchBufRef || scratchMemView === null || scratchDvView === null) {
+    scratchBufRef = buf;
+    scratchMemView = new Uint8Array(buf, scratchPtr, SCRATCH_CAP);
+    scratchDvView = new DataView(buf, scratchPtr, SCRATCH_CAP);
+  }
   scratchInUse = true;
   try {
-    const mem = new Uint8Array(exp.memory.buffer, scratchPtr, SCRATCH_CAP);
-    const dv = new DataView(exp.memory.buffer, scratchPtr, SCRATCH_CAP);
-    return fn(scratchPtr, mem, dv, encoder);
+    return fn(scratchPtr, scratchMemView, scratchDvView, encoder);
   } finally {
     scratchInUse = false;
   }

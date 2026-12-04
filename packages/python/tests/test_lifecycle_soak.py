@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,19 @@ import zasp_firewall
 from zasp_firewall.context import RequestContext, reset_request_context, set_request_context
 from zasp_firewall.errors import FirewallBlockedError
 from zasp_firewall.runtime import get_runtime
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_runtime_after_soak(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    yield
+    monkeypatch.undo()
+    runtime = get_runtime()
+    runtime.stop_policy_watcher()
+    runtime.stop_reporter(flush=False)
+    runtime._reporter = None
+    while runtime.buffered_events() > 0:
+        runtime.drain_event_batch(1000)
+    runtime.reload_env_config()
 
 
 def _start_hanging_http_server() -> tuple[socket.socket, int, threading.Event, threading.Thread]:
@@ -190,16 +204,26 @@ def test_live_policy_reload_under_concurrent_traffic(
 
     try:
         transitions = [
-            '[firewall]\nmode = "monitor"\n',
-            "not valid toml = = [\n",
-            '[firewall]\nmode = "block"\n',
-            '[firewall]\nmode = "monitor"\n',
-            "broken = [[[[\n",
-            '[firewall]\nmode = "block"\n',
+            ('[firewall]\nmode = "monitor"\n', "reload"),
+            ("not valid toml = = [\n", "error"),
+            ('[firewall]\nmode = "block"\n', "reload"),
+            ('[firewall]\nmode = "monitor"\n', "reload"),
+            ("broken = [[[[\n", "error"),
+            ('[firewall]\nmode = "block"\n', "reload"),
         ]
-        for content in transitions:
+        for content, kind in transitions:
+            prev_reloads = runtime.policy_reload_count
+            prev_errors = runtime.policy_error_count
             policy_file.write_text(content, encoding="utf-8")
-            time.sleep(0.08)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if kind == "reload" and runtime.policy_reload_count > prev_reloads:
+                    break
+                if kind == "error" and runtime.policy_error_count > prev_errors:
+                    break
+                time.sleep(0.01)
+            # Let worker threads execute traffic under the new effective policy.
+            time.sleep(0.05)
     finally:
         stop_workers.set()
         for w in workers:
@@ -215,7 +239,7 @@ def test_live_policy_reload_under_concurrent_traffic(
 
 
 def test_prefork_workers_block_attacks_and_flush_events_without_deadlock() -> None:
-    """Run real `os.fork()` workers in an isolated subprocess after `protect()`."""
+    """Run real multi-process workers (os.fork on POSIX, spawn on Windows) after protect()."""
     token = "zasp_sensor_v1.prefork_test"
     with MockZaspServer(valid_tokens={token}) as mock_zasp:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -229,67 +253,85 @@ from zasp_firewall.context import RequestContext, set_request_context, reset_req
 from zasp_firewall.errors import FirewallBlockedError
 from zasp_firewall.runtime import get_runtime
 
-zasp_firewall.protect()
-parent_id = get_runtime().instance_id
 
-pids = []
-for worker_idx in range(3):
-    pid = os.fork()
-    if pid == 0:
-        try:
-            rt = get_runtime()
-            if rt.instance_id == parent_id:
-                os._exit(11)
-            conn = sqlite3.connect(":memory:")
-            conn.execute("CREATE TABLE users (name TEXT)")
-            conn.execute("INSERT INTO users VALUES ('alice')")
-            # Benign query must pass
-            c_ok = RequestContext(method="GET", route=f"/worker/{worker_idx}")
-            c_ok.add_input("query", "name", "alice")
-            t1 = set_request_context(c_ok)
-            try:
-                rows = conn.execute("SELECT name FROM users WHERE name = 'alice'").fetchall()
-                if len(rows) != 1:
-                    os._exit(12)
-            finally:
-                reset_request_context(t1)
-            # SQLi attack must block
-            c_bad = RequestContext(method="GET", route=f"/worker/{worker_idx}")
-            c_bad.add_input("query", "name", "' OR '1'='1")
-            t2 = set_request_context(c_bad)
-            blocked = False
-            try:
-                conn.execute("SELECT name FROM users WHERE name = '' OR '1'='1'").fetchall()
-            except FirewallBlockedError:
-                blocked = True
-            finally:
-                reset_request_context(t2)
-            conn.close()
-            if not blocked:
-                os._exit(13)
-            zasp_firewall.shutdown(timeout_ms=500)
-            os._exit(0)
-        except Exception:
-            os._exit(14)
-    pids.append(pid)
+def _run_worker(worker_idx, parent_id, need_protect):
+    if need_protect:
+        zasp_firewall.protect()
+    rt = get_runtime()
+    if rt.instance_id == parent_id:
+        return 11
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE users (name TEXT)")
+    conn.execute("INSERT INTO users VALUES ('alice')")
+    c_ok = RequestContext(method="GET", route=f"/worker/{worker_idx}")
+    c_ok.add_input("query", "name", "alice")
+    t1 = set_request_context(c_ok)
+    try:
+        rows = conn.execute("SELECT name FROM users WHERE name = 'alice'").fetchall()
+        if len(rows) != 1:
+            return 12
+    finally:
+        reset_request_context(t1)
+    c_bad = RequestContext(method="GET", route=f"/worker/{worker_idx}")
+    c_bad.add_input("query", "name", "' OR '1'='1")
+    t2 = set_request_context(c_bad)
+    blocked = False
+    try:
+        conn.execute("SELECT name FROM users WHERE name = '' OR '1'='1'").fetchall()
+    except FirewallBlockedError:
+        blocked = True
+    finally:
+        reset_request_context(t2)
+    conn.close()
+    if not blocked:
+        return 13
+    zasp_firewall.shutdown(timeout_ms=500)
+    return 0
 
-for pid in pids:
-    _, status = os.waitpid(pid, 0)
-    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-        sys.exit(f"child {pid} failed with status {status}")
-zasp_firewall.shutdown(timeout_ms=500)
+
+if __name__ == "__main__":
+    zasp_firewall.protect()
+    parent_id = get_runtime().instance_id
+
+    if hasattr(os, "fork"):
+        pids = []
+        for worker_idx in range(3):
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    os._exit(_run_worker(worker_idx, parent_id, False))
+                except Exception:
+                    os._exit(14)
+            pids.append(pid)
+        for pid in pids:
+            _, status = os.waitpid(pid, 0)
+            if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                sys.exit(f"child {pid} failed with status {status}")
+    else:
+        import multiprocessing
+
+        ctx = multiprocessing.get_context("spawn")
+        with ctx.Pool(processes=3) as pool:
+            codes = pool.starmap(_run_worker, [(i, parent_id, True) for i in range(3)])
+        if any(code != 0 for code in codes):
+            sys.exit(f"spawn workers failed with codes {codes}")
+    zasp_firewall.shutdown(timeout_ms=500)
 """
             env = os.environ.copy()
             env["ZASP_URL"] = mock_zasp.url
             env["ZASP_TOKEN"] = token
             env["ZASP_FIREWALL_POLICY_FILE"] = str(policy_path)
             env["ZASP_FLUSH_INTERVAL_MS"] = "50"
+            script_path = Path(tmpdir) / "prefork_worker.py"
+            script_path.write_text(script, encoding="utf-8")
             proc = subprocess.run(
-                [sys.executable, "-c", script],
+                [sys.executable, str(script_path)],
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=15.0,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30.0,
                 check=False,
             )
             assert proc.returncode == 0, f"Prefork script failed: {proc.stderr}"

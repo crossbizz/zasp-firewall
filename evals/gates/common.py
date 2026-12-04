@@ -71,7 +71,7 @@ def run_cmd(
     cmd: list[str],
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
-    timeout: int = 180,
+    timeout: int = 300,
 ) -> CommandResult:
     """Run a command without shell interpolation and capture output."""
     merged_env = os.environ.copy()
@@ -84,6 +84,8 @@ def run_cmd(
         env=merged_env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
     )
     return CommandResult(returncode=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)

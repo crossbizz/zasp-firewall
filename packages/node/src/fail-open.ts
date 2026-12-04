@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
 import { logSafe } from "./config.js";
 import {
+  enterSyncBypass,
+  exitSyncBypass,
   getRequestContext,
   isBypassingHooks,
-  runSyncBypassingHooks,
 } from "./context.js";
 import { FirewallBlockedError } from "./errors.js";
 import { getRuntime } from "./runtime.js";
@@ -61,27 +62,24 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
   const deadlineMs = runtime.getCheckDeadlineMs();
   const startedMs = performance.now();
   let verdict: CoreVerdict;
+  const prevBypass = enterSyncBypass();
   try {
-    verdict = runSyncBypassingHooks(() => {
-      const injector = getFaultInjector();
-      if (injector) {
-        injector();
-      }
+    const injector = getFaultInjector();
+    if (injector) {
+      injector();
+    }
 
-      const inputs = ctx.collectInputs();
-      if (inputs.length === 0) {
-        return { action: "allow" } as CoreVerdict;
-      }
-
-      if (
-        !params.argv &&
-        !params.resolvedIps &&
-        !eng.quickNeedsFullCheck(params.sinkKind, params.dialect, inputs, params.payload)
-      ) {
-        return { action: "allow" } as CoreVerdict;
-      }
-
-      return eng.check({
+    const inputs = ctx.collectInputs();
+    if (inputs.length === 0) {
+      verdict = { action: "allow" };
+    } else if (
+      !params.argv &&
+      !params.resolvedIps &&
+      !eng.quickNeedsFullCheck(params.sinkKind, params.dialect, inputs, params.payload)
+    ) {
+      verdict = { action: "allow" };
+    } else {
+      verdict = eng.check({
         inputs,
         sink_kind: params.sinkKind,
         sink_package: params.sinkPackage,
@@ -96,7 +94,7 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
         event_id: crypto.randomUUID(),
         timestamp: fastIsoTimestamp(),
       });
-    });
+    }
   } catch (err) {
     if (isFirewallBlockedError(err)) {
       throw err;
@@ -110,6 +108,8 @@ export function checkSink(params: SinkCheckParams): CoreVerdict {
       runtime.config.zaspToken,
     );
     return { action: "allow" };
+  } finally {
+    exitSyncBypass(prevBypass);
   }
 
   const elapsedMs = performance.now() - startedMs;

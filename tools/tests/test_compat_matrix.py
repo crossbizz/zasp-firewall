@@ -129,7 +129,9 @@ def test_node_matrix_versions_and_two_latest_majors_align_with_table() -> None:
     assert "@modelcontextprotocol/sdk@^1" in node_section
 
     # Cross-check every Node sample version against packages/node/dist HOOK_COMPATIBILITY_TABLE.
-    compat_js = str(REPO_ROOT / "packages" / "node" / "dist" / "hooks" / "compatibility.js")
+    compat_js = (
+        (REPO_ROOT / "packages" / "node" / "dist" / "hooks" / "compatibility.js").resolve().as_uri()
+    )
     script = (
         f"import {{ HOOK_COMPATIBILITY_TABLE, isVersionInRange }} from {json.dumps(compat_js)};"
         f"const checks = {json.dumps(REQUIRED_NODE_FAMILIES)};"

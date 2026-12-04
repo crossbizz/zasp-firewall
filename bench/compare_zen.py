@@ -16,6 +16,7 @@ import argparse
 import http.client
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -61,20 +62,20 @@ PROBE_SUITE: tuple[ProbeCase, ...] = (
         "GET",
         "/sqli?name=" + urllib.parse.quote("alice'; DROP TABLE users;--"),
     ),
-    # Shell injection attacks
+    # Shell injection attacks (operators valid across POSIX sh and Windows cmd.exe)
     ProbeCase(
-        "shell_semicolon",
+        "shell_and_chain",
         "shell_injection",
         "attack",
         "GET",
-        "/shell?arg=" + urllib.parse.quote("ok; id"),
+        "/shell?arg=" + urllib.parse.quote("ok && id"),
     ),
     ProbeCase(
-        "shell_subshell",
+        "shell_or_chain",
         "shell_injection",
         "attack",
         "GET",
-        "/shell?arg=" + urllib.parse.quote("$(whoami)"),
+        "/shell?arg=" + urllib.parse.quote("ok || whoami"),
     ),
     ProbeCase(
         "shell_pipe",
@@ -330,6 +331,15 @@ def run_comparison(
     baseline_url: str | None = None,
     baseline_label: str = "zen_baseline",
 ) -> dict[str, Any]:
+    dist_dir = REPO_ROOT / "packages" / "node" / "dist"
+    if not (dist_dir / "zasp_core_wasm.wasm").exists() or not (dist_dir / "register.js").exists():
+        npm_cmd = shutil.which("npm") or "npm"
+        subprocess.run(
+            [npm_cmd, "--prefix", "packages/node", "run", "build"],
+            cwd=str(REPO_ROOT),
+            check=True,
+        )
+
     py_port = _free_port()
     node_port = _free_port()
 
@@ -354,11 +364,12 @@ def run_comparison(
     )
     node_env = dict(env)
     node_env["PORT"] = str(node_port)
+    register_uri = (REPO_ROOT / "packages" / "node" / "dist" / "register.js").resolve().as_uri()
     node_proc = subprocess.Popen(
         [
             "node",
             "--import",
-            str(REPO_ROOT / "packages" / "node" / "dist" / "register.js"),
+            register_uri,
             str(REPO_ROOT / "bench" / "compare_node_app.mjs"),
         ],
         cwd=REPO_ROOT,
@@ -366,6 +377,8 @@ def run_comparison(
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
 
     try:

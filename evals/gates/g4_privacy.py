@@ -40,7 +40,7 @@ def run_gate(
                     enabled=True,
                     passed=False,
                     worst_cases=["privacy:runner-failed"],
-                    details=[res.combined[:300] or "privacy audit failed"],
+                    details=[res.combined[-600:] or "privacy audit failed"],
                 )
             data = json.loads(out_file.read_text(encoding="utf-8"))
             canary_hits = int(data.get("canary_hits", 1))

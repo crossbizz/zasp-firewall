@@ -15,6 +15,7 @@ import http.client
 import json
 import os
 import socket
+import statistics
 import subprocess
 import sys
 import time
@@ -48,15 +49,18 @@ def _process_rss_mb(pid: int) -> float:
             if line.startswith("VmRSS:"):
                 kb = float(line.split()[1])
                 return round(kb / 1024.0, 2)
-    res = subprocess.run(
-        ["ps", "-o", "rss=", "-p", str(pid)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode == 0 and res.stdout.strip():
-        kb = float(res.stdout.strip().splitlines()[0])
-        return round(kb / 1024.0, 2)
+    try:
+        res = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            kb = float(res.stdout.strip().splitlines()[0])
+            return round(kb / 1024.0, 2)
+    except OSError:
+        pass
     return 0.0
 
 
@@ -167,7 +171,7 @@ def _benchmark_pair(
         base_time_s = 0.0
         prot_time_s = 0.0
 
-        bucket_size = 24
+        bucket_size = 16
         bucket_base_s = 0.0
         bucket_prot_s = 0.0
         bucket_base_lats: list[float] = []
@@ -219,8 +223,12 @@ def _benchmark_pair(
         prot_p99 = _percentile(prot_lats, 0.99)
         base_rps = total_reqs / max(base_time_s, 1e-6)
         prot_rps = total_reqs / max(prot_time_s, 1e-6)
-        throughput_loss = max(0.0, _percentile(paired_losses, 0.50))
-        added_p99 = max(0.0, _percentile(paired_p99_deltas, 0.50))
+        throughput_loss = (
+            max(0.0, float(statistics.median(paired_losses))) if paired_losses else 0.0
+        )
+        added_p99 = (
+            max(0.0, float(statistics.median(paired_p99_deltas))) if paired_p99_deltas else 0.0
+        )
         added_rss = max(0.0, prot_rss_mb - base_rss_mb)
 
         return {
@@ -257,8 +265,8 @@ def _benchmark_pair(
 
 def measure_load(tier: str = "verify") -> dict[str, Any]:
     """Run interleaved Python FastAPI + Node Express load & memory benchmarks."""
-    warmup_cycles = 100 if tier == "release" else 80
-    measured_cycles = 288 if tier == "release" else 216
+    warmup_cycles = 120 if tier == "release" else 80
+    measured_cycles = 288 if tier == "release" else 224
 
     py_env = os.environ.copy()
     py_env.pop("ZASP_URL", None)
@@ -297,7 +305,7 @@ def measure_load(tier: str = "verify") -> dict[str, Any]:
     nd_env_base.pop("ZASP_TOKEN", None)
 
     nd_server = str(REPO_ROOT / "bench" / "node_app_server.mjs")
-    nd_register = str(REPO_ROOT / "packages" / "node" / "dist" / "register.js")
+    nd_register = (REPO_ROOT / "packages" / "node" / "dist" / "register.js").resolve().as_uri()
     nd_res = _benchmark_pair(
         "node_express",
         ["node", nd_server],

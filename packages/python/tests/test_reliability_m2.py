@@ -88,7 +88,7 @@ def test_per_hook_circuit_breaker_disables_failing_hook_only() -> None:
         route="/cb",
         inputs=[
             ("query", "name", "' OR '1'='1"),
-            ("query", "cmd", "; id"),
+            ("query", "cmd", "&& id"),
         ],
     )
     token = set_request_context(ctx)
@@ -113,7 +113,7 @@ def test_per_hook_circuit_breaker_disables_failing_hook_only() -> None:
         # Meanwhile, other hooks (subprocess) MUST remain active and still block attacks!
         assert not runtime.is_hook_disabled("subprocess")
         with pytest.raises(zasp_firewall.FirewallBlockedError) as exc_info:
-            subprocess.run("echo hello; id", shell=True, check=False)
+            subprocess.run("echo hello && id", shell=True, check=False)
         assert exc_info.value.rule_id == "shell_injection"
     finally:
         reset_request_context(token)

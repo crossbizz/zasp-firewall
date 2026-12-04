@@ -60,96 +60,94 @@ export interface RequestContextInit {
 export class RequestContext {
   public readonly requestId: string;
   public method: string;
-  public route: string;
-  public clientIp: string | undefined;
+  private _route: string | undefined;
+  private _clientIp: string | undefined;
+  private _clientIpResolved: boolean;
   public forwardedFor: string | undefined;
   public userAgent: string | undefined;
   public userId: string | undefined;
   public userRole: string | undefined;
   public agentId: string | undefined;
   public tenantId: string | undefined;
-  public readonly resolvedHosts: Map<string, string> = new Map();
-  private readonly explicitInputs: WireInput[];
+  private _resolvedHosts: Map<string, string> | undefined;
+  private readonly explicitInputs: WireInput[] | undefined;
   private readonly reqRef: IncomingRequestLike | undefined;
 
   constructor(init: RequestContextInit = {}) {
     this.requestId = init.requestId ?? nextRequestId();
-    this.method = (init.method ?? init.req?.method ?? "GET").toUpperCase();
-    this.route = init.route ?? extractRoute(init.req) ?? "";
-    this.clientIp =
-      init.clientIp ??
-      init.req?.socket?.remoteAddress ??
-      init.req?.raw?.socket?.remoteAddress ??
-      init.req?.ip;
-    const rawXff = init.forwardedFor ?? init.req?.headers?.["x-forwarded-for"];
-    this.forwardedFor = Array.isArray(rawXff) ? rawXff.join(", ") : rawXff;
-    const ua = init.userAgent ?? init.req?.headers?.["user-agent"];
-    this.userAgent = Array.isArray(ua) ? ua[0] : ua;
-    const rawAgent = init.req?.headers?.["x-zasp-agent-id"];
-    const agentStr = Array.isArray(rawAgent) ? rawAgent[0] : rawAgent;
-    if (typeof agentStr === "string" && agentStr.trim().length > 0) {
-      this.agentId = agentStr.trim();
+    const rawMethod = init.method ?? init.req?.method ?? "GET";
+    this.method =
+      rawMethod === "GET" || rawMethod === "POST" || rawMethod === "PUT" || rawMethod === "DELETE"
+        ? rawMethod
+        : rawMethod.toUpperCase();
+    this._route = init.route;
+    if (init.clientIp !== undefined) {
+      this._clientIp = init.clientIp;
+      this._clientIpResolved = true;
+    } else {
+      this._clientIp = undefined;
+      this._clientIpResolved = init.req === undefined;
     }
-    this.explicitInputs = init.inputs ? [...init.inputs] : [];
+    const headers = init.req?.headers;
+    const rawXff = init.forwardedFor ?? headers?.["x-forwarded-for"];
+    this.forwardedFor = Array.isArray(rawXff) ? rawXff.join(", ") : rawXff;
+    const ua = init.userAgent ?? headers?.["user-agent"];
+    this.userAgent = Array.isArray(ua) ? ua[0] : ua;
+    const rawAgent = headers?.["x-zasp-agent-id"];
+    if (rawAgent !== undefined) {
+      const agentStr = Array.isArray(rawAgent) ? rawAgent[0] : rawAgent;
+      if (typeof agentStr === "string" && agentStr.trim().length > 0) {
+        this.agentId = agentStr.trim();
+      }
+    }
+    this.explicitInputs = init.inputs && init.inputs.length > 0 ? [...init.inputs] : undefined;
     this.reqRef = init.req;
+  }
+
+  public get route(): string {
+    if (this._route === undefined) {
+      this._route = extractRoute(this.reqRef) ?? "";
+    }
+    return this._route;
+  }
+
+  public set route(value: string) {
+    this._route = value;
+  }
+
+  public get clientIp(): string | undefined {
+    if (!this._clientIpResolved) {
+      this._clientIpResolved = true;
+      this._clientIp =
+        this.reqRef?.socket?.remoteAddress ??
+        this.reqRef?.raw?.socket?.remoteAddress ??
+        this.reqRef?.ip;
+    }
+    return this._clientIp;
+  }
+
+  public set clientIp(value: string | undefined) {
+    this._clientIp = value;
+    this._clientIpResolved = true;
+  }
+
+  public get resolvedHosts(): Map<string, string> {
+    if (!this._resolvedHosts) {
+      this._resolvedHosts = new Map();
+    }
+    return this._resolvedHosts;
   }
 
   /** Lazily extract and flatten inputs from the live Express/HTTP request on sink call. */
   public collectInputs(): WireInput[] {
     const out: WireInput[] = [];
-    let totalBytes = 0;
+    const state = { totalBytes: 0 };
 
-    const add = (source: string, fieldPath: string, value: unknown): void => {
-      if (value === null || value === undefined) {
-        return;
+    if (this.explicitInputs) {
+      for (let i = 0; i < this.explicitInputs.length; i += 1) {
+        const item = this.explicitInputs[i]!;
+        addInputValue(out, state, item.source, item.path, item.value);
       }
-      const text = String(value);
-      if (text.length === 0 || out.length >= MAX_INPUT_VALUES) {
-        return;
-      }
-      const size = text.length * 3 <= MAX_INPUT_BYTES - totalBytes ? text.length : Buffer.byteLength(text, "utf8");
-      if (totalBytes + size > MAX_INPUT_BYTES) {
-        return;
-      }
-      totalBytes += size;
-      out.push({ source, path: fieldPath || "root", value: text });
-    };
-
-    const flatten = (
-      source: string,
-      prefix: string,
-      val: unknown,
-      depth: number,
-    ): void => {
-      if (depth > MAX_DEPTH || out.length >= MAX_INPUT_VALUES) {
-        return;
-      }
-      if (val === null || val === undefined) {
-        return;
-      }
-      if (Array.isArray(val)) {
-        for (let i = 0; i < val.length; i += 1) {
-          flatten(source, prefix ? `${prefix}[${i}]` : `[${i}]`, val[i], depth + 1);
-        }
-        return;
-      }
-      if (typeof val === "object") {
-        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-          const nextPath = prefix ? `${prefix}.${k}` : k;
-          if (k.startsWith("$")) {
-            add(source, nextPath, k);
-          }
-          flatten(source, nextPath, v, depth + 1);
-        }
-        return;
-      }
-      if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
-        add(source, prefix || "root", val);
-      }
-    };
-
-    for (const item of this.explicitInputs) {
-      add(item.source, item.path, item.value);
     }
 
     const req = this.reqRef;
@@ -158,30 +156,33 @@ export class RequestContext {
     }
 
     if (req.query) {
-      flatten("query", "", req.query, 0);
+      flattenInputValue(out, state, "query", "", req.query, 0);
     } else if (req.url && req.url.includes("?")) {
       const idx = req.url.indexOf("?");
       const params = new URLSearchParams(req.url.slice(idx + 1));
       for (const [k, v] of params.entries()) {
         if (v) {
-          add("query", k, v);
+          addInputValue(out, state, "query", k, v);
         } else if (k.includes("$")) {
-          add("query", k, k);
+          addInputValue(out, state, "query", k, k);
         }
       }
     }
 
     if (req.params) {
-      flatten("path", "", req.params, 0);
+      flattenInputValue(out, state, "path", "", req.params, 0);
     }
     if (req.body !== undefined) {
-      flatten("body", "", req.body, 0);
+      flattenInputValue(out, state, "body", "", req.body, 0);
     }
     if (req.cookies) {
-      flatten("cookie", "", req.cookies, 0);
+      flattenInputValue(out, state, "cookie", "", req.cookies, 0);
     }
     if (req.headers) {
       for (const rawKey in req.headers) {
+        if (rawKey !== "cookie" && SKIP_HEADERS.has(rawKey)) {
+          continue;
+        }
         const rawVal = req.headers[rawKey];
         if (rawVal === undefined) {
           continue;
@@ -191,7 +192,13 @@ export class RequestContext {
           for (const part of rawVal.split(";")) {
             const eq = part.indexOf("=");
             if (eq > 0) {
-              add("cookie", part.slice(0, eq).trim(), part.slice(eq + 1).trim());
+              addInputValue(
+                out,
+                state,
+                "cookie",
+                part.slice(0, eq).trim(),
+                part.slice(eq + 1).trim(),
+              );
             }
           }
           continue;
@@ -201,10 +208,10 @@ export class RequestContext {
         }
         if (Array.isArray(rawVal)) {
           for (let idx = 0; idx < rawVal.length; idx += 1) {
-            add("header", `${key}[${idx}]`, rawVal[idx]);
+            addInputValue(out, state, "header", `${key}[${idx}]`, rawVal[idx]);
           }
         } else {
-          add("header", key, rawVal);
+          addInputValue(out, state, "header", key, rawVal);
         }
       }
     }
@@ -249,6 +256,66 @@ export class RequestContext {
       actor.agent_id = this.agentId;
     }
     return actor;
+  }
+}
+
+function addInputValue(
+  out: WireInput[],
+  state: { totalBytes: number },
+  source: string,
+  fieldPath: string,
+  value: unknown,
+): void {
+  if (value === null || value === undefined) {
+    return;
+  }
+  const text = typeof value === "string" ? value : String(value);
+  if (text.length === 0 || out.length >= MAX_INPUT_VALUES) {
+    return;
+  }
+  const size =
+    text.length * 3 <= MAX_INPUT_BYTES - state.totalBytes
+      ? text.length
+      : Buffer.byteLength(text, "utf8");
+  if (state.totalBytes + size > MAX_INPUT_BYTES) {
+    return;
+  }
+  state.totalBytes += size;
+  out.push({ source, path: fieldPath || "root", value: text });
+}
+
+function flattenInputValue(
+  out: WireInput[],
+  state: { totalBytes: number },
+  source: string,
+  prefix: string,
+  val: unknown,
+  depth: number,
+): void {
+  if (depth > MAX_DEPTH || out.length >= MAX_INPUT_VALUES || val === null || val === undefined) {
+    return;
+  }
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i += 1) {
+      flattenInputValue(out, state, source, prefix ? `${prefix}[${i}]` : `[${i}]`, val[i], depth + 1);
+    }
+    return;
+  }
+  if (typeof val === "object") {
+    const rec = val as Record<string, unknown>;
+    for (const k in rec) {
+      if (Object.prototype.hasOwnProperty.call(rec, k)) {
+        const nextPath = prefix ? `${prefix}.${k}` : k;
+        if (k.startsWith("$")) {
+          addInputValue(out, state, source, nextPath, k);
+        }
+        flattenInputValue(out, state, source, nextPath, rec[k], depth + 1);
+      }
+    }
+    return;
+  }
+  if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+    addInputValue(out, state, source, prefix || "root", val);
   }
 }
 
@@ -308,7 +375,11 @@ function getBypassStorage(): AsyncLocalStorage<boolean> {
 export function isBypassingHooks(): boolean {
   const g = globalThis as Record<symbol, unknown>;
   const depth = (g[BYPASS_DEPTH_KEY] as number | undefined) ?? 0;
-  return depth > 0 || getBypassStorage().getStore() === true;
+  if (depth > 0) {
+    return true;
+  }
+  const als = g[BYPASS_ALS_KEY] as AsyncLocalStorage<boolean> | undefined;
+  return als !== undefined && als.getStore() === true;
 }
 
 export function runBypassingHooks<T>(fn: () => T): T {
@@ -322,14 +393,23 @@ export function runBypassingHooks<T>(fn: () => T): T {
   }
 }
 
-export function runSyncBypassingHooks<T>(fn: () => T): T {
+export function enterSyncBypass(): number {
   const g = globalThis as Record<symbol, unknown>;
   const prev = (g[BYPASS_DEPTH_KEY] as number | undefined) ?? 0;
   g[BYPASS_DEPTH_KEY] = prev + 1;
+  return prev;
+}
+
+export function exitSyncBypass(prev: number): void {
+  (globalThis as Record<symbol, unknown>)[BYPASS_DEPTH_KEY] = prev;
+}
+
+export function runSyncBypassingHooks<T>(fn: () => T): T {
+  const prev = enterSyncBypass();
   try {
     return fn();
   } finally {
-    g[BYPASS_DEPTH_KEY] = prev;
+    exitSyncBypass(prev);
   }
 }
 

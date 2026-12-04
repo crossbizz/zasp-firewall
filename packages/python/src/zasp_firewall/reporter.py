@@ -78,6 +78,8 @@ class EventReporter:
         self._max_backoff_s = max_backoff_s
         self._pending: deque[dict[str, Any]] = deque(maxlen=max_pending_batches)
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
+        self._io_lock_held_for_fork = False
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -88,10 +90,28 @@ class EventReporter:
         self._atexit_registered = False
 
         if hasattr(os, "register_at_fork"):
-            os.register_at_fork(after_in_child=self._reset_after_fork)
+            os.register_at_fork(
+                before=self._before_fork,
+                after_in_parent=self._after_fork_parent,
+                after_in_child=self._reset_after_fork,
+            )
+
+    def _before_fork(self) -> None:
+        # Avoid forking mid-syscall/DNS lookup in the reporter thread (macOS fork safety).
+        self._io_lock_held_for_fork = self._io_lock.acquire(timeout=0.25)
+
+    def _after_fork_parent(self) -> None:
+        if self._io_lock_held_for_fork:
+            self._io_lock_held_for_fork = False
+            try:
+                self._io_lock.release()
+            except RuntimeError:
+                pass
 
     def _reset_after_fork(self) -> None:
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
+        self._io_lock_held_for_fork = False
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread = None
@@ -146,13 +166,15 @@ class EventReporter:
         timeout_s: float = DEFAULT_SHUTDOWN_TIMEOUT_S,
     ) -> None:
         budget_s = max(0.02, min(float(timeout_s), 30.0))
-        deadline = time.monotonic() + budget_s
+        # Reserve a small scheduling margin so shutdown(timeout_ms=500) finishes
+        # strictly within the caller's wall-clock budget even under CI CPU load.
+        margin_s = min(0.07, budget_s * 0.2)
+        deadline = time.monotonic() + max(0.02, budget_s - margin_s)
         self._stop.set()
         self._wake.set()
 
         if flush and self.is_configured():
-            flush_margin = min(0.04, budget_s * 0.15)
-            flush_budget = max(0.02, deadline - time.monotonic() - flush_margin)
+            flush_budget = max(0.02, deadline - time.monotonic() - 0.02)
             flush_thread = threading.Thread(
                 target=self._safe_flush_for_shutdown,
                 args=(flush_budget,),
@@ -163,7 +185,7 @@ class EventReporter:
             flush_thread.join(timeout=flush_budget)
 
         thread = self._thread
-        remaining = max(0.0, deadline - time.monotonic() - 0.01)
+        remaining = max(0.0, deadline - time.monotonic())
         if (
             thread is not None
             and thread.is_alive()
@@ -246,12 +268,13 @@ class EventReporter:
 
             if self.is_configured():
                 try:
-                    self.flush_once()
-                    hb_interval = self._effective_heartbeat_interval_s()
-                    if self._last_heartbeat_at == 0.0 or (
-                        time.monotonic() - self._last_heartbeat_at >= hb_interval
-                    ):
-                        self.flush_heartbeat()
+                    with self._io_lock:
+                        self.flush_once()
+                        hb_interval = self._effective_heartbeat_interval_s()
+                        if self._last_heartbeat_at == 0.0 or (
+                            time.monotonic() - self._last_heartbeat_at >= hb_interval
+                        ):
+                            self.flush_heartbeat()
                 except Exception as exc:
                     self._runtime.internal_errors += 1
                     log_safe(
