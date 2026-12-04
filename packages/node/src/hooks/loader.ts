@@ -1,8 +1,26 @@
 import moduleApi, { createRequire } from "node:module";
 import { hookExpressModule } from "../middleware/express.js";
+import {
+  hookFastifyModule,
+  installFastifyChannelHook,
+} from "../middleware/fastify.js";
+import { hookBetterSqlite3Module } from "./better-sqlite3.js";
+import { installChildProcessHook } from "./child-process.js";
+import { installDnsHook } from "./dns.js";
+import { installFetchHook } from "./fetch.js";
+import { installFsHook } from "./fs.js";
+import { hookMysql2Module } from "./mysql2.js";
+import { installNetHook } from "./net.js";
 import { hookPgModule } from "./pg.js";
 
 const LOADER_INSTALLED = Symbol.for("zasp.firewall.nodeLoader.v1");
+
+type TargetPackage =
+  | "express"
+  | "fastify"
+  | "pg"
+  | "mysql2"
+  | "better-sqlite3";
 
 interface CjsModuleConstructor {
   _load: (request: string, parent: unknown, isMain: boolean) => unknown;
@@ -13,7 +31,7 @@ function normalizePath(specifier: string): string {
   return specifier.replace(/\\/g, "/");
 }
 
-function matchTargetPackage(specifier: string): "express" | "pg" | undefined {
+function matchTargetPackage(specifier: string): TargetPackage | undefined {
   const norm = normalizePath(specifier);
   if (
     norm === "express" ||
@@ -23,6 +41,14 @@ function matchTargetPackage(specifier: string): "express" | "pg" | undefined {
     return "express";
   }
   if (
+    norm === "fastify" ||
+    norm.endsWith("/node_modules/fastify/fastify.js") ||
+    norm.endsWith("/node_modules/fastify/index.js") ||
+    norm.endsWith("/node_modules/fastify")
+  ) {
+    return "fastify";
+  }
+  if (
     norm === "pg" ||
     norm.endsWith("/node_modules/pg/lib/index.js") ||
     norm.endsWith("/node_modules/pg/index.js") ||
@@ -30,18 +56,47 @@ function matchTargetPackage(specifier: string): "express" | "pg" | undefined {
   ) {
     return "pg";
   }
+  if (
+    norm === "mysql2" ||
+    norm === "mysql2/promise" ||
+    norm.endsWith("/node_modules/mysql2/index.js") ||
+    norm.endsWith("/node_modules/mysql2/promise.js") ||
+    norm.endsWith("/node_modules/mysql2")
+  ) {
+    return "mysql2";
+  }
+  if (
+    norm === "better-sqlite3" ||
+    norm.endsWith("/node_modules/better-sqlite3/lib/index.js") ||
+    norm.endsWith("/node_modules/better-sqlite3/index.js") ||
+    norm.endsWith("/node_modules/better-sqlite3")
+  ) {
+    return "better-sqlite3";
+  }
   return undefined;
 }
 
-function applyHook(pkg: "express" | "pg", exportsObj: unknown): void {
+function applyHook(pkg: TargetPackage, exportsObj: unknown): unknown {
   try {
-    if (pkg === "express") {
-      hookExpressModule(exportsObj);
-    } else if (pkg === "pg") {
-      hookPgModule(exportsObj);
+    switch (pkg) {
+      case "express":
+        hookExpressModule(exportsObj);
+        return exportsObj;
+      case "fastify":
+        return hookFastifyModule(exportsObj);
+      case "pg":
+        hookPgModule(exportsObj);
+        return exportsObj;
+      case "mysql2":
+        hookMysql2Module(exportsObj);
+        return exportsObj;
+      case "better-sqlite3":
+        hookBetterSqlite3Module(exportsObj);
+        return exportsObj;
     }
   } catch {
     // Fail open: hook failure must never break loading host modules.
+    return exportsObj;
   }
 }
 
@@ -53,7 +108,7 @@ function hookAlreadyLoadedCache(cjsModule: CjsModuleConstructor): void {
   for (const [filename, mod] of Object.entries(cache)) {
     const target = matchTargetPackage(filename);
     if (target && mod?.exports) {
-      applyHook(target, mod.exports);
+      mod.exports = applyHook(target, mod.exports);
     }
   }
 }
@@ -74,7 +129,7 @@ function installCjsLoadHook(): void {
     const exported = origLoad.call(this, request, parent, isMain);
     const target = matchTargetPackage(request);
     if (target) {
-      applyHook(target, exported);
+      return applyHook(target, exported);
     }
     return exported;
   };
@@ -105,6 +160,24 @@ function installEsmRegisterHooks(): void {
   });
 }
 
+function installBuiltinHooks(): void {
+  const installers = [
+    installChildProcessHook,
+    installFsHook,
+    installDnsHook,
+    installNetHook,
+    installFetchHook,
+    installFastifyChannelHook,
+  ];
+  for (const install of installers) {
+    try {
+      install();
+    } catch {
+      // Fail open: each hook installs independently.
+    }
+  }
+}
+
 export function installNodeModuleHooks(): void {
   const g = globalThis as Record<symbol, unknown>;
   if (g[LOADER_INSTALLED]) {
@@ -113,8 +186,9 @@ export function installNodeModuleHooks(): void {
       const req = createRequire(import.meta.url);
       hookAlreadyLoadedCache(req("node:module") as CjsModuleConstructor);
     } catch {
-      return;
+      // Fail open.
     }
+    installBuiltinHooks();
     return;
   }
   g[LOADER_INSTALLED] = true;
@@ -129,4 +203,5 @@ export function installNodeModuleHooks(): void {
   } catch {
     // Fail open.
   }
+  installBuiltinHooks();
 }

@@ -116,6 +116,78 @@
       "attack_test": "packages/node/test/pg-hook.test.mjs::pg Client.prototype.query blocks SQL injection before touching network",
       "benign_test": "packages/node/test/pg-hook.test.mjs::pg Pool.prototype.query blocks query-object SQLi, allows benign, and fails open on fault",
       "fault_injection_test": "packages/node/test/pg-hook.test.mjs::pg Pool.prototype.query blocks query-object SQLi, allows benign, and fails open on fault"
+    },
+    {
+      "id": "node:mysql2",
+      "language": "node",
+      "package": "mysql2",
+      "kind": "sql",
+      "attack_test": "packages/node/test/sql-drivers-m2.test.mjs::mysql2 blocks MySQL SQLi on Connection and PromiseConnection before network",
+      "benign_test": "packages/node/test/sql-drivers-m2.test.mjs::mysql2 allows benign MySQL queries and fails open on injected error",
+      "fault_injection_test": "packages/node/test/sql-drivers-m2.test.mjs::mysql2 allows benign MySQL queries and fails open on injected error"
+    },
+    {
+      "id": "node:better-sqlite3",
+      "language": "node",
+      "package": "better-sqlite3",
+      "kind": "sql",
+      "attack_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 blocks SQLi attack before executing against in-memory DB",
+      "benign_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 allows benign parameterized/escaped queries and fails open on fault",
+      "fault_injection_test": "packages/node/test/sql-drivers-m2.test.mjs::better-sqlite3 allows benign parameterized/escaped queries and fails open on fault"
+    },
+    {
+      "id": "node:child_process",
+      "language": "node",
+      "package": "child_process",
+      "kind": "shell",
+      "attack_test": "packages/node/test/child-process-hook.test.mjs::child_process blocks shell injection in exec/execSync and argv option injection",
+      "benign_test": "packages/node/test/child-process-hook.test.mjs::child_process allows shell metacharacters in argv data args and benign shell commands",
+      "fault_injection_test": "packages/node/test/child-process-hook.test.mjs::child_process fails open when core throws unexpected error"
+    },
+    {
+      "id": "node:fs",
+      "language": "node",
+      "package": "fs",
+      "kind": "path",
+      "attack_test": "packages/node/test/fs-hook.test.mjs::fs and fs/promises block path traversal attacks across sync, callback, and promise APIs",
+      "benign_test": "packages/node/test/fs-hook.test.mjs::fs allows benign files, double-dots inside filenames, and fails open on fault",
+      "fault_injection_test": "packages/node/test/fs-hook.test.mjs::fs allows benign files, double-dots inside filenames, and fails open on fault"
+    },
+    {
+      "id": "node:dns",
+      "language": "node",
+      "package": "dns",
+      "kind": "ssrf",
+      "attack_test": "packages/node/test/network-hooks.test.mjs::dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open",
+      "benign_test": "packages/node/test/network-hooks.test.mjs::dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open",
+      "fault_injection_test": "packages/node/test/network-hooks.test.mjs::dns blocks private/metadata hostname and DNS rebinding, allows benign, and fails open"
+    },
+    {
+      "id": "node:net",
+      "language": "node",
+      "package": "net",
+      "kind": "ssrf",
+      "attack_test": "packages/node/test/network-hooks.test.mjs::net blocks connect to user-controlled loopback IP before TCP connect, allows benign, fails open",
+      "benign_test": "packages/node/test/network-hooks.test.mjs::net blocks connect to user-controlled loopback IP before TCP connect, allows benign, fails open",
+      "fault_injection_test": "packages/node/test/network-hooks.test.mjs::net blocks connect to user-controlled loopback IP before TCP connect, allows benign, fails open"
+    },
+    {
+      "id": "node:fetch",
+      "language": "node",
+      "package": "fetch",
+      "kind": "ssrf",
+      "attack_test": "packages/node/test/network-hooks.test.mjs::fetch blocks SSRF including HTTP redirects to private/metadata IPs, allows benign, fails open",
+      "benign_test": "packages/node/test/network-hooks.test.mjs::fetch blocks SSRF including HTTP redirects to private/metadata IPs, allows benign, fails open",
+      "fault_injection_test": "packages/node/test/network-hooks.test.mjs::fetch blocks SSRF including HTTP redirects to private/metadata IPs, allows benign, fails open"
+    },
+    {
+      "id": "node:fastify",
+      "language": "node",
+      "package": "fastify",
+      "kind": "middleware",
+      "attack_test": "packages/node/test/fastify-middleware.test.mjs::Fastify auto-hook blocks SQLi attacks with 403 and never leaks rule_id",
+      "benign_test": "packages/node/test/fastify-middleware.test.mjs::Fastify middleware allows benign requests and fails open on injected fault",
+      "fault_injection_test": "packages/node/test/fastify-middleware.test.mjs::Fastify middleware allows benign requests and fails open on injected fault"
     }
   ]
 }

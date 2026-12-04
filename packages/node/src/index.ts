@@ -10,15 +10,21 @@ import {
   zaspExpressErrorMiddleware,
   zaspExpressMiddleware,
 } from "./middleware/express.js";
+import {
+  attachFastifyHooks,
+  zaspFastifyPlugin,
+} from "./middleware/fastify.js";
 import { type BlockHandler, getRuntime } from "./runtime.js";
 
 export {
   FirewallBlockedError,
+  attachFastifyHooks,
   getRuntime,
   runWithContext,
   setFaultInjector,
   zaspExpressErrorMiddleware,
   zaspExpressMiddleware,
+  zaspFastifyPlugin,
 };
 export type { BlockHandler, FaultInjector, RequestContextInit };
 

@@ -1,5 +1,6 @@
 import zlib from "node:zlib";
 import { logSafe } from "./config.js";
+import { runBypassingHooks } from "./context.js";
 import type { FirewallRuntime } from "./runtime.js";
 import type { CoreEventBatch } from "./wasm.js";
 
@@ -215,17 +216,19 @@ export class EventReporter {
 
     const body = zlib.gzipSync(Buffer.from(JSON.stringify(batch), "utf8"));
     try {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          "Content-Encoding": "gzip",
-          "User-Agent": "zasp-firewall-node/0.1.0",
-        },
-        body,
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
+      const resp = await runBypassingHooks(() =>
+        fetch(url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "Content-Encoding": "gzip",
+            "User-Agent": "zasp-firewall-node/0.1.0",
+          },
+          body,
+          signal: AbortSignal.timeout(this.timeoutMs),
+        }),
+      );
 
       if (resp.status >= 200 && resp.status < 300) {
         return { status: "ok" };

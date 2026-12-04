@@ -7,7 +7,7 @@ A fresh session can resume directly from the first unfinished task below.
 
 - **M0. Loop and contracts**: COMPLETED (5 / 5 tasks completed — 100%)
 - **M1. One rule, end to end, both languages**: COMPLETED (6 / 6 tasks completed — 100%)
-- **M2. Classic rules and sinks**: IN_PROGRESS (4 / 8 tasks completed — 50.0%)
+- **M2. Classic rules and sinks**: IN_PROGRESS (5 / 8 tasks completed — 62.5%)
 - **M3–M9**: TODO
 
 ## Milestone M0: Loop and contracts
@@ -191,6 +191,19 @@ A fresh session can resume directly from the first unfinished task below.
   - Web framework middleware & auto-hooks: `middleware/wsgi.py` + `hooks/flask_hook.py` (Flask WSGI middleware + exception passthrough) and `middleware/django.py` + `hooks/django_hook.py` (Django sync/async request wrapping + `403` `{"error": "request_blocked", "request_id": "..."}` without leaking `rule_id`).
   - Registered all 10 new Python sinks in `e2e/sinks.json` (`python:psycopg`, `python:asyncpg`, `python:pymysql`, `python:subprocess`, `python:os_exec`, `python:file_open`, `python:socket`, `python:dns`, `python:flask`, `python:django`) with 25 new integration tests (`test_sql_drivers_m2.py`, `test_shell_hooks.py`, `test_file_hook.py`, `test_network_hooks.py`, `test_flask_django_middleware.py`) covering blocking, benign, and fault-injection behavior for every sink.
 - **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=118` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`).
+
+### Task 2.5 — Node sinks: `mysql2`, `better-sqlite3`, `child_process`, `fs`, `dns` and `net`, `fetch`; Fastify middleware
+- **Status**: COMPLETED
+- **Timestamp**: 2026-12-04
+- **What was built**:
+  - Updated `packages/node/src/context.ts` (`resolvedHosts` DNS-to-socket tracking, `runBypassingHooks`/`isBypassingHooks` re-entrancy/internal bypass, Fastify request metadata extraction), `packages/node/src/fail-open.ts` (forwarding `argv` and `resolved_ips` to Rust WASM core inside `runBypassingHooks`), and `packages/node/src/reporter.ts` (telemetry `fetch` wrapped in `runBypassingHooks`).
+  - Added MIT devDependencies `mysql2`, `better-sqlite3`, and `fastify` in `packages/node/package.json`.
+  - SQL driver hooks: `packages/node/src/hooks/mysql2.ts` (callback `Connection`/`Pool`/`PoolConnection` + `mysql2/promise` `PromiseConnection`/`PromisePool`/`PromisePoolConnection`, `mysql` dialect) and `packages/node/src/hooks/better-sqlite3.ts` (`Database.prototype.prepare`/`exec`, `sqlite` dialect).
+  - Shell & file builtin hooks (with `module.syncBuiltinESMExports()` for CJS + ESM parity): `packages/node/src/hooks/child-process.ts` (`exec`, `execSync`, `execFile`, `execFileSync`, `spawn`, `spawnSync` separating shell vs `argv` mode) and `packages/node/src/hooks/fs.ts` (`fs` sync/callback/streams + `fs/promises`, active only inside request context with non-empty inputs).
+  - Network/SSRF hooks: `packages/node/src/hooks/dns.ts` (`dns` & `dns/promises` `lookup`/`resolve*` with DNS rebinding check), `packages/node/src/hooks/net.ts` (`Socket.prototype.connect` with connect-time IP & custom-lookup rebinding check), and `packages/node/src/hooks/fetch.ts` (`globalThis.fetch` checking initial URL and intercepting HTTP 301/302/303/307/308 `Location` redirect hops before connecting).
+  - Fastify middleware: `packages/node/src/middleware/fastify.ts` (`attachFastifyHooks`, `zaspFastifyPlugin`, auto-hooked via `diagnostics_channel` `fastify.initialization` and CJS factory wrapping; returns `403` `{"error": "request_blocked", "request_id": "..."}` without leaking `rule_id`).
+  - Wired all hooks in `packages/node/src/hooks/loader.ts` & `packages/node/src/index.ts`, registered all 8 new Node sinks in `e2e/sinks.json` (`node:mysql2`, `node:better-sqlite3`, `node:child_process`, `node:fs`, `node:dns`, `node:net`, `node:fetch`, `node:fastify`), and added 14 new Node integration tests (`sql-drivers-m2.test.mjs`, `child-process-hook.test.mjs`, `fs-hook.test.mjs`, `network-hooks.test.mjs`, `fastify-middleware.test.mjs`).
+- **Report summary (`evals/reports/latest.json`)**: `tier=verify`, `passed=true`; `g0_hygiene` PASS (`tests_total=132` vs baseline `17`, `core_safety_violations=0`, `threshold_violations=0`, `package_detector_violations=0`), `g1_detection` PASS (`sql_injection.block_rate=1.0`, `sink_coverage=1.0`), `g4_privacy` PASS (`canary_hits=0`, `token_in_logs=0`), `g5_parity` PASS (`mismatches=0`). Direct corpus runs across all 4 classic rules: `sql_injection` `35/35`, `shell_injection` `35/35`, `path_traversal` `35/35`, `ssrf` `35/35`, `fp=0/60`, parity `checked=200 mismatches=0`.
 
 ## M0 Honesty Proofs
 
