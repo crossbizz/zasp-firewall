@@ -12,6 +12,7 @@ import { installDnsHook } from "./dns.js";
 import { installFetchHook } from "./fetch.js";
 import { installFsHook } from "./fs.js";
 import { hookGoogleGenAIModule } from "./google-genai.js";
+import { hookLangChainToolsModule } from "./langchain.js";
 import {
   ESM_HOOK_RULES,
   type TargetPackage,
@@ -77,6 +78,9 @@ function applyHook(
         return exportsObj;
       case "@mistralai/mistralai":
         hookMistralModule(exportsObj, opts);
+        return exportsObj;
+      case "@langchain/core/tools":
+        hookLangChainToolsModule(exportsObj, opts);
         return exportsObj;
       case "@modelcontextprotocol/sdk/client":
         hookMcpClientModule(exportsObj, opts);

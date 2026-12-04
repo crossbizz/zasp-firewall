@@ -14,6 +14,7 @@ import { hookAnthropicModule } from "./hooks/anthropic.js";
 import { hookBedrockModule } from "./hooks/bedrock.js";
 import { hookBetterSqlite3Module } from "./hooks/better-sqlite3.js";
 import { hookGoogleGenAIModule } from "./hooks/google-genai.js";
+import { hookLangChainToolsModule } from "./hooks/langchain.js";
 import {
   HOOK_COMPATIBILITY_TABLE,
   type HookCompatCheckOptions,
@@ -99,6 +100,7 @@ export {
   hookExpressModule,
   hookFastifyModule,
   hookGoogleGenAIModule,
+  hookLangChainToolsModule,
   hookMcpClientModule,
   hookMcpServerModule,
   hookMistralModule,

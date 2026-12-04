@@ -154,6 +154,12 @@ HOOK_COMPATIBILITY_TABLE: dict[str, HookCompatibility] = {
         VersionRange((1, 0, 0), (5, 0, 0), ">=1.0.0,<5.0.0"),
         dist_names=("mistralai",),
     ),
+    "langchain-core": HookCompatibility(
+        "langchain-core",
+        "mcp",
+        VersionRange((0, 1, 0), (3, 0, 0), ">=0.1.0,<3.0.0"),
+        dist_names=("langchain-core",),
+    ),
 }
 
 

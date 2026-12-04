@@ -18,6 +18,7 @@ export const ZASP_EXTERNAL_PACKAGES: readonly string[] = Object.freeze([
   "@aws-sdk/client-bedrock-runtime",
   "@google/genai",
   "@mistralai/mistralai",
+  "@langchain/core",
   "@modelcontextprotocol/sdk",
   "express",
   "fastify",

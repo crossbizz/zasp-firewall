@@ -48,6 +48,7 @@
     "@anthropic-ai/sdk": "^1.17.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1184.0",
     "@google/genai": "^3.7.0",
+    "@langchain/core": "^1.5.2",
     "@mistralai/mistralai": "^4.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentelemetry/api": "^1.10.0",

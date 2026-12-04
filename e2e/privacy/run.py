@@ -230,6 +230,18 @@ def _run_node_probe(
         )
         results.append({"canary": "mcp_block", "status": status_m, "body": body_m})
 
+        # Exercise Node LangChain tool argument redaction & poisoned tool output blocking.
+        status_lc, body_lc = _http_request(
+            f"{base_url}/langchain/probe",
+            method="POST",
+            json_body={
+                "api_key": api_key_canary,
+                "prompt": prompt_canary,
+                "ssn": DEFAULT_CANARIES["ssn"],
+            },
+        )
+        results.append({"canary": "langchain_block", "status": status_lc, "body": body_lc})
+
         # Repeatedly flush until the injected 503 is exercised and all Node events are delivered
         # BEFORE terminating the Node process (eliminates background-timer/shutdown races).
         flush_deadline = time.monotonic() + 5.0
@@ -271,7 +283,7 @@ def run_privacy_audit() -> dict[str, Any]:
             "/api/v1/firewall/events",
             FaultConfig(status=503, remaining=1),
         )
-        expected_min_events = len(DEFAULT_CANARIES) * 2 + 18
+        expected_min_events = len(DEFAULT_CANARIES) * 2 + 20
         node_logs, node_results, node_failures = _run_node_probe(
             mock_zasp.url,
             PRIVACY_TEST_TOKEN,

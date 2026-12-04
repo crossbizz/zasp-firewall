@@ -172,6 +172,15 @@
       "fault_injection_test": "packages/python/tests/test_mistral_hook.py::test_mistral_hook_fails_open_on_injected_error"
     },
     {
+      "id": "python:langchain",
+      "language": "python",
+      "package": "langchain-core",
+      "kind": "mcp",
+      "attack_test": "packages/python/tests/test_langchain_hook.py::test_langchain_tool_blocks_denied_and_poisoned_and_redacts_input",
+      "benign_test": "packages/python/tests/test_langchain_hook.py::test_langchain_tool_allows_benign_invocation_untouched",
+      "fault_injection_test": "packages/python/tests/test_langchain_hook.py::test_langchain_tool_hook_fails_open_on_injected_error"
+    },
+    {
       "id": "python:mcp_client",
       "language": "python",
       "package": "mcp",
@@ -359,6 +368,15 @@
       "attack_test": "packages/node/test/mistral-hook.test.mjs::Mistral hook redacts outbound/inbound, blocks before network, and streams chat completions",
       "benign_test": "packages/node/test/mistral-hook.test.mjs::Mistral hook allows benign calls untouched and fails open on injected fault",
       "fault_injection_test": "packages/node/test/mistral-hook.test.mjs::Mistral hook allows benign calls untouched and fails open on injected fault"
+    },
+    {
+      "id": "node:langchain",
+      "language": "node",
+      "package": "@langchain/core",
+      "kind": "mcp",
+      "attack_test": "packages/node/test/langchain-hook.test.mjs::LangChain tool hook blocks denied/poisoned calls and redacts secrets in inputs and outputs",
+      "benign_test": "packages/node/test/langchain-hook.test.mjs::LangChain tool hook allows benign invocations untouched and fails open on injected fault",
+      "fault_injection_test": "packages/node/test/langchain-hook.test.mjs::LangChain tool hook allows benign invocations untouched and fails open on injected fault"
     }
   ]
 }

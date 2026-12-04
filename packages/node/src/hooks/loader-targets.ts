@@ -11,6 +11,7 @@ export type TargetPackage =
   | "@aws-sdk/client-bedrock-runtime"
   | "@google/genai"
   | "@mistralai/mistralai"
+  | "@langchain/core/tools"
   | "@modelcontextprotocol/sdk/client"
   | "@modelcontextprotocol/sdk/server";
 
@@ -45,6 +46,11 @@ export const ESM_HOOK_RULES: readonly EsmHookRule[] = [
     suffix: "/node_modules/@mistralai/mistralai/esm/sdk/chat.js",
     pkg: "@mistralai/mistralai",
     exportExpr: "{ Chat }",
+  },
+  {
+    suffix: "/node_modules/@langchain/core/dist/tools/index.js",
+    pkg: "@langchain/core/tools",
+    exportExpr: "{ StructuredTool, Tool, DynamicTool, DynamicStructuredTool }",
   },
   {
     suffix: "/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js",
@@ -174,6 +180,13 @@ export function matchTargetPackage(
     norm.endsWith("/node_modules/@mistralai/mistralai")
   ) {
     return "@mistralai/mistralai";
+  }
+  if (
+    norm === "@langchain/core/tools" ||
+    norm.endsWith("/node_modules/@langchain/core/dist/tools/index.js") ||
+    norm.endsWith("/node_modules/@langchain/core/dist/tools/index.cjs")
+  ) {
+    return "@langchain/core/tools";
   }
   if (
     norm === "@modelcontextprotocol/sdk/client/index.js" ||

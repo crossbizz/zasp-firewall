@@ -232,6 +232,15 @@ export const HOOK_COMPATIBILITY_TABLE: Record<string, HookCompatibility> = {
       spec: ">=1.0.0,<6.0.0",
     },
   },
+  "@langchain/core": {
+    package: "@langchain/core",
+    kind: "mcp",
+    versionRange: {
+      minInclusive: [0, 1, 0],
+      maxExclusive: [3, 0, 0],
+      spec: ">=0.1.0,<3.0.0",
+    },
+  },
 };
 
 function readPackageJsonVersionFromPath(

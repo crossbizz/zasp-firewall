@@ -8,6 +8,7 @@ from zasp_firewall.hooks.fastapi_hook import install_fastapi_hook
 from zasp_firewall.hooks.file_hook import install_file_open_hook
 from zasp_firewall.hooks.flask_hook import install_flask_hook
 from zasp_firewall.hooks.google_genai_hook import install_google_genai_hook
+from zasp_firewall.hooks.langchain_hook import install_langchain_hook
 from zasp_firewall.hooks.mcp_client_hook import install_mcp_client_hook
 from zasp_firewall.hooks.mcp_server_hook import install_mcp_server_hook
 from zasp_firewall.hooks.mistral_hook import install_mistral_hook
@@ -44,6 +45,7 @@ def install_default_hooks() -> None:
     install_bedrock_hook()
     install_google_genai_hook()
     install_mistral_hook()
+    install_langchain_hook()
     install_mcp_client_hook()
     install_mcp_server_hook()
 
@@ -58,6 +60,7 @@ __all__ = [
     "install_file_open_hook",
     "install_flask_hook",
     "install_google_genai_hook",
+    "install_langchain_hook",
     "install_mcp_client_hook",
     "install_mcp_server_hook",
     "install_mistral_hook",
