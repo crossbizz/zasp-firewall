@@ -124,7 +124,7 @@ curl -i "http://127.0.0.1:3000/users?name=alice%27%20OR%201%3D1--"
 ## Documentation
 
 - [Quickstart](docs/quickstart.md): 3-step Python and Node.js setup, repo checkout usage, and first blocked request.
-- [Zasp Firewall in practice](docs/in-practice.md): 17 measured baseline-vs-enforced checks across SQL, LLM guardrails, MCP, SSRF, ingress, live reload, and fail-open boundaries.
+- [Zasp Firewall in practice](docs/in-practice.md): A 2-minute walkthrough of 17 before-and-after checks across SQL, LLMs, MCP, and HTTP traffic, including honest limits and full verifiable results.
 - [Configuration](docs/configuration.md): Environment variables, full `zasp-firewall.toml` reference, live reload, JSONL export, and optional remote policy polling.
 - [Protection Rules](docs/protection-rules.md): Technical behavior of classic detectors, the 11 AI guardrail rules, streaming redaction, optional ONNX classifier, MCP governance, ingress controls, and tenant IDOR.
 - [Integrations](docs/integrations.md): Framework hooks, Next.js setup, Prisma, database drivers, LLM SDKs, MCP, APM coexistence, C ABI, and Java FFM.
